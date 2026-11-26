@@ -75,6 +75,10 @@ pub struct SandboxArgs {
     /// kernel's ephemeral range, its own or not, and starting takes seconds longer. Linux: no effect.
     #[arg(long)]
     pub ephemeral_ports: bool,
+    /// macOS: let the command have the system check TLS certificates (two Apple services). For a program that trusts
+    /// the system's store, like Codex; no keychain item opens. Linux: no effect, its certificates are files in /etc.
+    #[arg(long)]
+    pub system_tls: bool,
     /// Linux only: `shared` leaves the command in the host's network, where nothing is enforced.
     #[arg(long, value_enum, default_value_t = LinuxNet::Isolated)]
     pub linux_net: LinuxNet,

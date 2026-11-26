@@ -43,6 +43,8 @@ pub struct Policy {
     pub own_ro: Vec<PathBuf>,
     /// Where the command starts, relative to own_dir.
     pub workdir: Option<PathBuf>,
+    /// macOS: the system may be asked to check TLS certificates (--system-tls).
+    pub system_tls: bool,
     /// Resolved, sorted, none inside another, none inside own_dir.
     pub read_only: Vec<ReadOnly>,
     pub links: Vec<Link>,
@@ -109,6 +111,7 @@ impl Policy {
             own_at: own.clone(),
             own_ro: Vec::new(),
             workdir: None,
+            system_tls: false,
             own_dir: own,
             read_only,
             links,

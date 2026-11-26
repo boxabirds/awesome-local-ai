@@ -781,6 +781,36 @@ fn a_tmp_that_is_a_link_out_of_the_run_opens_nothing() {
     assert!(!tmp.is_symlink() && tmp.join("planted").is_file());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_can_judge_a_certificate_only_when_system_tls_is_asked_for() {
+    // A program that uses macOS to check certificates (Codex, the judge) cannot connect without it.
+    let test = "the_system_can_judge_a_certificate_only_when_system_tls_is_asked_for";
+    if skip(test, &[]) {
+        return;
+    }
+    const ROOTS: &str = "/System/Library/Keychains/SystemRootCertificates.keychain";
+    let bench = Bench::new();
+    // one self-signed root the system trusts, copied into the run
+    let made = bench.bash_outside(&format!(
+        "security find-certificate -c 'ISRG Root X1' -p {ROOTS} > root.pem && test -s root.pem"
+    ));
+    assert!(made.status.success(), "{}", describe(&made));
+    let verify = "/usr/bin/security verify-cert -c root.pem -p basic -l -L";
+    let control = bench.bash_outside(verify);
+    assert!(control.status.success(), "{}", describe(&control));
+    let closed = bench.bash(&[], verify);
+    assert!(!closed.status.success(), "{}", describe(&closed));
+    let open = bench.bash(&["--system-tls"], verify);
+    assert!(open.status.success(), "{}", describe(&open));
+    // and it opens no keychain item of the user's
+    let items = bench.bash(
+        &["--system-tls"],
+        "/usr/bin/security dump-keychain 2>/dev/null | grep -c '^class:'; true",
+    );
+    assert_eq!(stdout(&items).trim(), "0", "{}", describe(&items));
+}
+
 #[test]
 fn the_workspace_is_writable_and_temp_files_land_in_the_runs_own_tmp() {
     if skip(

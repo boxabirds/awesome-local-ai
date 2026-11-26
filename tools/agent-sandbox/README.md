@@ -16,7 +16,7 @@ It replaces a policy of "allow everything, deny a list of paths". Every leak und
 agent-sandbox run --own-dir <dir> [--own-at <path>] [--own-ro <rel>]… [--workdir <rel>] [--keep-env <NAME,NAME…>] \
                   [--ro <path>]… [--preset <name>]… [--allow-host <host[:port]>]… \
                   [--host-port <port>]… [--agent-ports <port|first-last>]… [--ephemeral-ports] \
-                  [--proxy-log <file>] -- <command…>
+                  [--proxy-log <file>] [--system-tls] -- <command…>
 agent-sandbox print  <the same options> -- <command…>   # the Seatbelt profile, or the bwrap argv one per line
 agent-sandbox proxy  [--preset <name>]… [--allow <host[:port]>]… [--log <file>] [--port <n>]
 agent-sandbox identity                                   # {"version", "platform", "policy_hash"} as JSON
@@ -40,6 +40,7 @@ agent-sandbox identity                                   # {"version", "platform
 | **Read and execute** | the system's programs and libraries; each `--ro` path; the install of the command itself and of `node`, as found on `PATH` | the toolchain |
 | **Stat only** | the directories above those | tools resolve real paths by stat-ing every ancestor; nothing beside the allowed path can be listed or read |
 | **Network** | the loopback ports that were named: `--host-port` (connect), `--agent-ports` (serve and connect), the proxy; outbound only through the allow-listing proxy, to hosts named with `--preset` or `--allow-host` | the model server; the agent's own dev servers; npm needs its registry |
+| **System TLS** (`--system-tls`, macOS) | two Apple services that check certificate chains | a program that trusts the system's store cannot connect without them (Codex, the judge). Off for the coding agents |
 | **Everything else** | denied | the home directory, the repository, other runs, `/tmp`, the per-user temp directory, `node_modules` and `package.json` above the run, every other host, every other loopback port (other runs' dev servers, the harness's services, databases) |
 
 Rules that hold on both platforms (tests/policy.rs):

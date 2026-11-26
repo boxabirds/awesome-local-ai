@@ -18,6 +18,7 @@ fn probe_policy() -> Policy {
         own_at: PathBuf::from(PROBE_OWN_DIR),
         own_ro: Vec::new(),
         workdir: None,
+        system_tls: false,
         read_only: Vec::new(),
         links: Vec::new(),
         missing: Vec::new(),

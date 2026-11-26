@@ -66,6 +66,10 @@ const ANY_LOOPBACK_PORT: &str = "localhost:*";
 const CONNECT_TO: &str = "connect-to";
 const LISTEN_ON: &str = "listen-on";
 
+/// What macOS asks when a program checks a TLS certificate with the system's store. Both were needed, neither alone
+/// was enough (Codex 0.157 and `security verify-cert`, 26 November 2026).
+const SYSTEM_TLS_SERVICES: [&str; 2] = ["com.apple.trustd.agent", "com.apple.SecurityServer"];
+
 /// A path or name as an SBPL string literal.
 pub fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -190,6 +194,14 @@ pub fn profile(policy: &Policy, net: &Loopback) -> String {
         "(allow iokit-open (iokit-user-client-class {}))",
         quote(CHROMIUM_POWER_CLIENT)
     ));
+
+    if policy.system_tls {
+        rule("");
+        rule("; --system-tls: the system checks a certificate chain on the program's behalf.");
+        for service in SYSTEM_TLS_SERVICES {
+            rule(&format!("(allow mach-lookup (global-name {}))", quote(service)));
+        }
+    }
 
     network(&mut rule, net);
 

@@ -197,6 +197,7 @@ fn plan(args: &SandboxArgs) -> Result<Plan> {
         }
         policy = policy.shown_at(at)?;
     }
+    policy.system_tls = args.system_tls;
     make_own_tmp(&policy.own_tmp())?;
     for missing in &policy.missing {
         eprintln!(

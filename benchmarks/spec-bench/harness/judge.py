@@ -252,8 +252,10 @@ def run_judge(run_dir: Path, package: Path, args: argparse.Namespace) -> Path:
     for ro in (tool_root("codex"), tool_root("node"), browsers):
         if ro.exists():
             options += ["--ro", str(ro)]
-    if hostenv.IS_MAC:  # wrangler listens on ports the system picks; on Linux the sandbox has a loopback of its own
-        options.append("--ephemeral-ports")
+    if hostenv.IS_MAC:
+        # wrangler listens on ports the system picks (on Linux the sandbox has a loopback of its own), and Codex asks
+        # macOS to check its API's certificate
+        options += ["--ephemeral-ports", "--system-tls"]
     env = {"CODEX_HOME": str(codex_home), "HOME": str(scratch_home), "TMPDIR": str(box / sandbox_tmp.name),
            "PLAYWRIGHT_BROWSERS_PATH": str(browsers)}
     argv, full = sandboxed(box, cmd, env, options)

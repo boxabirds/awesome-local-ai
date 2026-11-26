@@ -69,6 +69,18 @@ fn rules(text: &str) -> Vec<&str> {
 }
 
 #[test]
+fn certificate_services_are_closed_unless_system_tls_is_asked_for() {
+    let f = fixture();
+    let mut policy = Policy::new(&f.own, &[], Some(&f.home)).unwrap();
+    for service in ["com.apple.trustd.agent", "com.apple.SecurityServer"] {
+        assert!(!f.text.contains(service), "{service}");
+        policy.system_tls = true;
+        let open = profile(&policy, &Loopback::default());
+        assert!(open.contains(&format!("(allow mach-lookup (global-name \"{service}\"))")), "{service}");
+    }
+}
+
+#[test]
 fn it_denies_by_default() {
     let f = fixture();
     let r = rules(&f.text);
