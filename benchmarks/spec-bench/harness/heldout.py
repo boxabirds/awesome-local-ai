@@ -47,13 +47,12 @@ def repo_of(d: Path) -> tuple[Path, str] | None:
 def lake_name(d: Path) -> str | None:
     """A directory in the lake as the private repo names it (story 23): the run id, the same on every machine that
     holds a copy, then the path below the run folder ("" for a folder above any run). None outside the lake."""
-    d, lake = d.resolve(), benchlake.state().resolve()
-    if d.is_relative_to(lake / benchlake.COLLECTED):
-        return "/".join(d.relative_to(lake / benchlake.COLLECTED).parts[1:])   # without the machine's folder
-    if d.is_relative_to(lake / benchlake.REFERENCE):
-        rel = d.relative_to(lake / benchlake.REFERENCE).as_posix()
-        return "" if rel == "." else f"{benchlake.REFERENCE_ID_PREFIX}/{rel}"
-    if d.is_relative_to(lake):
+    state = benchlake.state()
+    if (rel := benchlake.under(d, state / benchlake.COLLECTED)) is not None:
+        return "/".join(rel.parts[1:])   # without the machine's folder
+    if (rel := benchlake.under(d, state / benchlake.REFERENCE)) is not None:
+        return "" if rel.as_posix() == "." else f"{benchlake.REFERENCE_ID_PREFIX}/{rel.as_posix()}"
+    if benchlake.under(d, state) is not None:
         return ""
     return None
 

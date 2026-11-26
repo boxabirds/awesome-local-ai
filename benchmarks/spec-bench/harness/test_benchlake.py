@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import benchlake
+import heldout
 import lake_testing
 
 
@@ -30,6 +31,26 @@ def test_the_lakes_name_for_a_run_folder(tmp_path, monkeypatch):
     assert benchlake.run_id(state / "reference" / "vidi" / "opus-5.5" / "r1") == "benchmarks/reference/vidi/opus-5.5/r1"
     assert benchlake.run_id(benchlake.REPO / lake_testing.RUN_ID) == lake_testing.RUN_ID
     assert benchlake.run_id(tmp_path / "elsewhere") is None
+
+
+def test_a_run_is_named_when_the_lakes_roots_are_links_to_another_disk(tmp_path, monkeypatch):
+    # 26 Nov 2026: on the collecting host `collected` is a link to the storage box's share; every run then went
+    # unrecognised, and the judge reported that the lake had no code for it
+    state = lake_testing.lake(tmp_path, monkeypatch)
+    for root in ("collected", "reference"):
+        (state / root).rmdir()
+        (tmp_path / "share" / root).mkdir(parents=True)
+        (state / root).symlink_to(tmp_path / "share" / root)
+    collected = state / "collected" / "node-t" / lake_testing.RUN_ID
+    reference = state / "reference" / "vidi" / "opus-5.5" / "r1"
+    for folder in (collected, reference):
+        folder.mkdir(parents=True)
+    for form in (collected, collected.resolve()):
+        assert benchlake.run_id(form) == f"node-t@{lake_testing.RUN_ID}"
+        assert heldout.lake_name(form) == lake_testing.RUN_ID
+    for form in (reference, reference.resolve()):
+        assert benchlake.run_id(form) == "benchmarks/reference/vidi/opus-5.5/r1"
+        assert heldout.lake_name(form) == "benchmarks/reference/vidi/opus-5.5/r1"
 
 
 def test_a_workspace_is_the_story_refs_commit_with_its_history(tmp_path, monkeypatch):

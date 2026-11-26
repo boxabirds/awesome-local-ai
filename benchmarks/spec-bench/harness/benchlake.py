@@ -63,19 +63,24 @@ def preferred_runs() -> list[tuple[str, Path]]:
     return [(r["id"], state() / r["dir"]) for r in answer["runs"]]
 
 
+def under(path: Path, root: Path) -> Path | None:
+    """`path`'s place below `root`, else None, comparing the real folders: a root of the lake may be a link to another
+    disk (`collected/` on the storage box's share)."""
+    path, root = path.resolve(), root.resolve()
+    return path.relative_to(root) if path.is_relative_to(root) else None
+
+
 def run_id(run: Path) -> str | None:
     """The lake's name for a run folder: its path in this checkout (the id bench-lake gives the preferred copy), or,
     for a folder in the lake itself, `<node>@<id>` (a collected copy) or `benchmarks/reference/...`. None for a folder
     in neither, which the lake cannot hold."""
-    run = run.resolve()
-    lake = state().resolve()
-    if run.is_relative_to(lake / COLLECTED):
-        node, *rest = run.relative_to(lake / COLLECTED).parts
+    if (rel := under(run, state() / COLLECTED)) is not None:
+        node, *rest = rel.parts
         return f"{node}{NODE_SEPARATOR}{'/'.join(rest)}"
-    if run.is_relative_to(lake / REFERENCE):
-        return f"{REFERENCE_ID_PREFIX}/{run.relative_to(lake / REFERENCE).as_posix()}"
-    if run.is_relative_to(REPO):
-        return run.relative_to(REPO).as_posix()
+    if (rel := under(run, state() / REFERENCE)) is not None:
+        return f"{REFERENCE_ID_PREFIX}/{rel.as_posix()}"
+    if (rel := under(run, REPO)) is not None:
+        return rel.as_posix()
     return None
 
 
