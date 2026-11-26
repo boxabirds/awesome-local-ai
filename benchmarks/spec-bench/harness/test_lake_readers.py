@@ -263,7 +263,6 @@ def test_the_held_out_results_are_found_as_they_were_from_the_checkout(tmp_path,
     assert heldout_of(w) == golden("heldout")
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="judge.py needs macOS (sandbox-exec)")
 def test_judge_builds_the_package_it_built_from_the_checkout(tmp_path, monkeypatch, capsys):
     w = world(tmp_path, monkeypatch, "lake")
     assert package_of(w, monkeypatch, capsys) == golden("judge")
@@ -314,7 +313,6 @@ def test_judge_stops_with_bench_lakes_message(tmp_path, monkeypatch):
     import judge
     w = world(tmp_path, monkeypatch, "lake")
     line = failing_bench_lake(tmp_path, monkeypatch)
-    monkeypatch.setattr(judge.sys, "platform", "darwin")
     monkeypatch.setattr("sys.argv", ["judge.py", "--name", "x", "--label", "fake", "--build", f"pi={RUNS['pi']}",
                                      "--build", f"alt={RUNS['alt']}", "--prepare-only"])
     with pytest.raises(SystemExit) as stop:

@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""Grade two finished runs blind, end to end, with a sandboxed judge. macOS only.
+"""Grade two finished runs blind, end to end, with a sandboxed judge. macOS and Linux.
 
     uv run judge.py --name <name> \\
         --build opus=benchmarks/reference/vidi/opus-5.5/run-2 \\
@@ -16,11 +16,12 @@ One command does the whole flow, so no human has to type an instruction to the j
    the private repo's copy under the run id).
 2. Builds the blinded package (grading_package.py) in <private>/state/judging/<name>/package. The
    key goes to <private>/state/keys/<name>.json. state/ is git-ignored, so neither is ever committed.
-3. Installs the builds' and the held-out suite's dependencies, because the judge gets no internet.
+3. Installs the builds' and the held-out suite's dependencies, because the judge gets no internet. Each install
+   runs in tools/agent-sandbox with the npm registry only: a build's install scripts are the model's.
 4. For each repeat, clones the package and runs the judge (Codex, non-interactive) inside
-   judge_sandbox's allowlist: it can read and write only its package, its own tool config and a
-   scratch home. Its only network route is egress_proxy.py, which forwards to the model API's hosts
-   and nothing else. It gets the kickoff message and nothing more.
+   tools/agent-sandbox: it can read and write only its package, its own tool config and a scratch
+   home. Its only route out is the sandbox's proxy, to the model API's hosts and nothing else. It
+   gets the kickoff message and nothing more.
 5. Collects its four output files and its transcript into state/judging/<name>/results/<label>-rN/,
    and un-blinds them with judge_collect.py (which also checks the transcript for reads outside the
    package).
@@ -49,15 +50,19 @@ import gates  # noqa: E402
 import heldout  # noqa: E402
 import hostenv  # noqa: E402
 import judge_prep  # noqa: E402
-import judge_sandbox  # noqa: E402
 import packdir  # noqa: E402
+import sandbox  # noqa: E402
 
 OUTPUTS = ("build-A.jsonl", "build-B.jsonl", "test-faults.jsonl", "summary.md")
 JUDGE_ACCEPT_PORT = 19787
 BUSY_PORTS = "8787, 18787 and 18788"
 MODEL_API_HOSTS = ("chatgpt.com", "openai.com")
+# The ports a judge may serve on and reach (macOS; the range the kickoff's ACCEPT_PORT is in).
+JUDGE_PORTS = f"{JUDGE_ACCEPT_PORT}-{JUDGE_ACCEPT_PORT + 12}"
+NPM_PRESET = "npm"  # tools/agent-sandbox/presets.toml: the npm registry and nothing else
+ENV_PASSED = ("PATH", "LANG", "LC_ALL")  # the only things taken from the caller's environment
+sandbox_tmp = Path("tmp")  # agent-sandbox's name for a run's own temp directory
 ACCEPTANCE_FILES = ("package.json", "package-lock.json", "playwright.config.ts")
-PROXY_START_TIMEOUT_S = 10
 
 KICKOFF = f"""Read `GRADING.md` in this folder and follow it exactly. Work only from files in this folder.
 Write your output files (`build-A.jsonl`, `build-B.jsonl`, `test-faults.jsonl`, `summary.md`) in
@@ -167,9 +172,42 @@ def commits_oldest_first(log: str) -> str:
     return "".join(reversed([b for b in blocks if b.strip()]))
 
 
+def sandboxed(own: Path, cmd: list[str], env: dict, options: list[str]) -> tuple[list[str], dict]:
+    """`cmd` inside tools/agent-sandbox (deny by default): it reads and writes `own` and nothing else of the user's,
+    and has only the environment named here. The same policy on macOS (Seatbelt) and Linux (bubblewrap)."""
+    full = {k: os.environ[k] for k in ENV_PASSED if k in os.environ} | env
+    argv = [str(sandbox.binary()), "run", "--own-dir", str(own), "--keep-env", ",".join(sorted(full)), *options]
+    return [*argv, "--", *cmd], full
+
+
 def npm_ci(where: Path) -> None:
-    if (where / "package-lock.json").exists():
-        subprocess.run(["npm", "ci", "--no-audit", "--no-fund", "--loglevel=error"], cwd=where, check=True)
+    """Install a package's dependencies. A build's package.json is the model's, and npm runs its install scripts, so
+    the install is sandboxed: it sees its own folder and the npm registry."""
+    if not (where / "package-lock.json").exists():
+        return
+    where = where.resolve()
+    had_tmp = (where / sandbox_tmp.name).exists()
+    # a new name each time: the folder's content is not ours, so nothing already in it is trusted
+    scratch = Path(tempfile.mkdtemp(prefix=".judge-install-", dir=where))
+    try:
+        env = {"HOME": str(scratch), "TMPDIR": str(scratch), "npm_config_cache": str(scratch / "cache"),
+               "npm_config_update_notifier": "false", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1"}
+        argv, full = sandboxed(where, ["npm", "ci", "--no-audit", "--no-fund", "--loglevel=error"], env,
+                               ["--preset", NPM_PRESET])
+        subprocess.run(argv, cwd=where, env=full, check=True)
+    finally:
+        remove_own(scratch)
+        if not had_tmp:
+            remove_own(where / sandbox_tmp.name)
+
+
+def remove_own(path: Path) -> None:
+    """Remove a folder this process or the sandbox made inside a folder an untrusted command could write: a link
+    left in its place is removed, never followed."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
 
 
 def tool_root(binary: str) -> Path:
@@ -180,41 +218,25 @@ def tool_root(binary: str) -> Path:
     return Path(path).resolve().parents[1]
 
 
-def start_proxy(log: Path) -> tuple[subprocess.Popen, int]:
-    cmd = [sys.executable, str(HERE / "egress_proxy.py"), "--log", str(log)]
-    for h in MODEL_API_HOSTS:
-        cmd += ["--allow", h]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
-    deadline = time.time() + PROXY_START_TIMEOUT_S
-    line = p.stdout.readline()
-    if not line.strip().isdigit() or time.time() > deadline:
-        p.terminate()
-        raise SystemExit("egress proxy did not start")
-    return p, int(line)
+def clone_tree(src: Path, dest: Path) -> None:
+    """A copy of the package; copy-on-write where the file system has it (APFS, btrfs)."""
+    how = ["-Rc"] if hostenv.IS_MAC else ["-a", "--reflink=auto"]
+    subprocess.run(["cp", *how, str(src), str(dest)], check=True)
 
 
 def run_judge(run_dir: Path, package: Path, args: argparse.Namespace) -> Path:
     """One independent judging of a clone of the package. Returns the results folder."""
-    pkg = run_dir / "package"
-    run_dir.mkdir(parents=True)
-    subprocess.run(["cp", "-Rc", str(package), str(pkg)], check=True)  # APFS clone: instant, no extra space
-    out, codex_home, scratch_home = run_dir / "out", run_dir / "codex-home", run_dir / "home"
-    for d in (out, codex_home, scratch_home):
+    run_dir = run_dir.resolve()
+    box = run_dir / "box"  # all the judge can write
+    pkg, out = box / "package", run_dir / "out"  # `out` is outside it: the transcript and the proxy's log
+    codex_home, scratch_home = box / "codex-home", box / "home"
+    for d in (out, codex_home, scratch_home, box / sandbox_tmp.name):
         d.mkdir(parents=True)
+    clone_tree(package, pkg)
     auth = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "auth.json"
     shutil.copy(auth, codex_home / "auth.json")
     (codex_home / "auth.json").chmod(0o600)
-    ro = [tool_root("codex"), tool_root("node"), hostenv.playwright_cache(Path.home())]
-    profile_file = run_dir / "profile.sb"  # outside every allowed path: the judge can't read it
-    profile_file.write_text(judge_sandbox.profile(home=Path.home(), rw=[pkg, out, codex_home, scratch_home],
-                                                  ro=[p for p in ro if p.exists()]))
-    proxy, port = start_proxy(out / "proxy.jsonl")
-    proxy_url = f"http://127.0.0.1:{port}"
-    env = {**os.environ, "CODEX_HOME": str(codex_home), "HOME": str(scratch_home),
-           "HTTPS_PROXY": proxy_url, "HTTP_PROXY": proxy_url, "ALL_PROXY": proxy_url,
-           "https_proxy": proxy_url, "http_proxy": proxy_url, "NO_PROXY": "localhost,127.0.0.1",
-           "PLAYWRIGHT_BROWSERS_PATH": str(hostenv.playwright_cache(Path.home()))}
-    cmd = ["sandbox-exec", "-f", str(profile_file), "codex", "exec", "--skip-git-repo-check",
+    cmd = ["codex", "exec", "--skip-git-repo-check",
            "--ignore-user-config", "--ignore-rules", "--ephemeral", "-C", str(pkg),
            "-s", "danger-full-access",  # its own sandbox can't nest inside ours; ours is the boundary
            "--json"]
@@ -223,11 +245,20 @@ def run_judge(run_dir: Path, package: Path, args: argparse.Namespace) -> Path:
     if args.effort:
         cmd += ["-c", f'model_reasoning_effort="{args.effort}"']
     cmd.append(KICKOFF)
-    try:
-        with (out / "transcript.jsonl").open("w") as t, (out / "stderr.txt").open("w") as e:
-            rc = subprocess.run(cmd, cwd=pkg, env=env, stdin=subprocess.DEVNULL, stdout=t, stderr=e).returncode
-    finally:
-        proxy.terminate()
+    browsers = hostenv.playwright_cache(Path.home())
+    options = ["--workdir", "package", "--proxy-log", str(out / "proxy.jsonl"), "--agent-ports", JUDGE_PORTS]
+    for host in MODEL_API_HOSTS:
+        options += ["--allow-host", host]
+    for ro in (tool_root("codex"), tool_root("node"), browsers):
+        if ro.exists():
+            options += ["--ro", str(ro)]
+    if hostenv.IS_MAC:  # wrangler listens on ports the system picks; on Linux the sandbox has a loopback of its own
+        options.append("--ephemeral-ports")
+    env = {"CODEX_HOME": str(codex_home), "HOME": str(scratch_home), "TMPDIR": str(box / sandbox_tmp.name),
+           "PLAYWRIGHT_BROWSERS_PATH": str(browsers)}
+    argv, full = sandboxed(box, cmd, env, options)
+    with (out / "transcript.jsonl").open("w") as t, (out / "stderr.txt").open("w") as e:
+        rc = subprocess.run(argv, cwd=pkg, env=full, stdin=subprocess.DEVNULL, stdout=t, stderr=e).returncode
     results = run_dir.parent / "results" / f"{args.label}-{run_dir.name}"
     results.mkdir(parents=True)
     missing = [f for f in OUTPUTS if not (pkg / f).exists()]
@@ -252,8 +283,6 @@ def main() -> None:
     ap.add_argument("--audit", action="append", default=[], help="label=<audit.jsonl>, passed to judge_collect")
     ap.add_argument("--prepare-only", action="store_true", help="build the package and install dependencies, then stop")
     a = ap.parse_args()
-    if sys.platform != "darwin":
-        raise SystemExit("judge.py needs macOS (sandbox-exec)")
     if len(a.build) != 2:
         raise SystemExit("exactly two --build entries")
     private = packdir.private_checkout()

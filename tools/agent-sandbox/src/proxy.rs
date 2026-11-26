@@ -5,7 +5,7 @@
 //! port the rule names (443 unless it says otherwise). Everything else gets 403: other hosts, other
 //! ports, and every plain-HTTP request, since a GET through a proxy needs no tunnel and could be
 //! sent anywhere. Every request is logged either way, one JSON object per line, in the same shape
-//! as the judge's proxy (benchmarks/spec-bench/harness/egress_proxy.py). The proxy resolves names
+//! as the judge's former proxy wrote it. The proxy resolves names
 //! itself, so the sandboxed command needs no DNS.
 
 use anyhow::{bail, Context, Result};

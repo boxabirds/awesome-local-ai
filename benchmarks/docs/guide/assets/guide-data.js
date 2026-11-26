@@ -1367,7 +1367,7 @@ GUIDE_DATA.components = [
   {
     id: "judging", name: "Judging and blinded grading", lang: "Python (macOS)",
     status: { state: "built" },
-    what: "`judge.py` grades two finished runs blind with a sandboxed judge model. Each build is named by its run id and read from the lake's preferred copy (`bench-lake preferred`, since 6 November 2026; never a checkout), and its code comes from the lake's code repository through `bench-lake workspace` (since 5 November 2026; a hand-built run without code there is read from its `workspace/` folder). It builds a package in which the builds are A and B in random order, with names scrubbed, runs the judge inside an allow-list sandbox whose only network route is an allow-listing proxy, and un-blinds the result. `annotate.py` is a local page for labelling attempts pass, fail or skip; it lists the runs through `bench-lake records` and reads each story's compact log.",
+    what: "`judge.py` grades two finished runs blind with a sandboxed judge model. Each build is named by its run id and read from the lake's preferred copy (`bench-lake preferred`, since 6 November 2026; never a checkout), and its code comes from the lake's code repository through `bench-lake workspace` (since 5 November 2026; a hand-built run without code there is read from its `workspace/` folder). It builds a package in which the builds are A and B in random order, with names scrubbed, runs the judge inside `tools/agent-sandbox` (the agent's sandbox; macOS and Linux), whose only network route is its allow-listing proxy. The builds' dependencies are installed in the same sandbox with the npm registry only, since their install scripts are the model's. Then it un-blinds the result. `annotate.py` is a local page for labelling attempts pass, fail or skip; it lists the runs through `bench-lake records` and reads each story's compact log.",
     why: "Code quality cannot be scored by tests alone. A blinded grader compares two builds without knowing which setup made which.",
     inputs: "Two runs' final workspaces, claims and held-out results; the private grading brief.",
     outputs: "Gradings and the key, in the private repo (git-ignored state), never in the package.",
@@ -2122,7 +2122,7 @@ GUIDE_DATA.flows = [
       "Scoring is automatic: the held-out suite passes or fails each test. Judging asks whether those verdicts were right, and what tests cannot say. There are two kinds. A person watches a recording of each held-out test and gives a verdict before seeing the automated one. Separately, a blinded AI grader reads two builds' code and scores them against a rubric without knowing which setup made which.",
     ],
     status: {
-      built: ["The story-by-story review in the gallery, with blind verdicts saved to the private repo.", "The blinded grader (`judge.py`), on macOS only."],
+      built: ["The story-by-story review in the gallery, with blind verdicts saved to the private repo.", "The blinded grader (`judge.py`)."],
     },
     caption: "Neither kind of judging changes a score: one checks the scoring, the other describes the code.",
     diagram: {

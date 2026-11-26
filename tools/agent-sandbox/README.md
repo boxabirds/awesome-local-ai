@@ -91,7 +91,7 @@ Deliberately closed, with what that buys:
 
 Deny by default. The sandboxed command reaches the loopback ports that were named and nothing else; `--preset` and `--allow-host` start an allow-listing proxy on loopback and set `HTTPS_PROXY`, `HTTP_PROXY` (and lower-case forms), `NO_PROXY=localhost,127.0.0.1` and `NODE_USE_ENV_PROXY=1` for the command.
 
-The proxy (src/proxy.rs) tunnels `CONNECT host:port` when the host is an allowed name or a subdomain of one, on port 443 unless the rule names another. Everything else gets 403: other hosts, look-alikes (`registry.npmjs.org.attacker.com`), other ports, addresses that were not listed exactly, and every request that is not CONNECT. Each request is logged as a JSON line (`t`, `request`, `allowed`), the same shape as the judge's proxy in `benchmarks/spec-bench/harness/egress_proxy.py`.
+The proxy (src/proxy.rs) tunnels `CONNECT host:port` when the host is an allowed name or a subdomain of one, on port 443 unless the rule names another. Everything else gets 403: other hosts, look-alikes (`registry.npmjs.org.attacker.com`), other ports, addresses that were not listed exactly, and every request that is not CONNECT. Each request is logged as a JSON line (`t`, `request`, `allowed`).
 
 Presets are data: `presets.toml`. `npm` (registry.npmjs.org), `playwright` (its two browser CDNs), `claude` (api.anthropic.com). No preset, alone or combined, reaches github.com or its content hosts (tests/presets.rs).
 
@@ -250,8 +250,8 @@ launcher, and kills what is left at the end of a story), the checks after a stor
 benchmarker's reads. The agent's directory is reached by its real path (`~/.w/<id>`); the harness never uses `/w`, and no published
 record names it as a path. `logscan` still runs after each story as a backstop: in a sandboxed run it finds nothing by construction.
 
-The one thing the old permissive path still serves is the judge (`harness/judge_sandbox.py`, macOS, a Codex session that grades two
-finished runs): it is not a coding agent's run and has its own profile; moving it here is a separate job.
+The judge (`harness/judge.py`, a Codex session that grades two finished runs) runs in this sandbox too, on macOS and Linux, with the
+model API's hosts as its only route out; so does the install of the dependencies of the builds it grades, with the `npm` preset.
 
 ### What is not enforced, and why
 

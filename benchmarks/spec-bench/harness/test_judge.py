@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,22 @@ import judge
 import lake_testing
 import packdir
 
-mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="sandbox-exec is macOS only")
+
+
+@pytest.fixture
+def tool_home():
+    """Where a stand-in tool is installed: under the home directory, like the real ones. pytest's own temp folder is
+    under /tmp on Linux, which the sandbox replaces with the run's."""
+    with tempfile.TemporaryDirectory(prefix=".judge-test-", dir=Path.home()) as d:
+        yield Path(d)
+
+
+def fake_codex(tool_home: Path, script: str) -> Path:
+    bindir = tool_home / "tools" / "bin"
+    bindir.mkdir(parents=True)
+    (bindir / "codex").write_text(script)
+    (bindir / "codex").chmod(0o755)
+    return bindir
 
 
 def test_work_dir_name_drops_the_combinations_prefix():
@@ -33,28 +49,21 @@ def test_last_accept_is_the_final_story_with_results(tmp_path):
 
 FAKE_JUDGE = """#!/bin/sh
 # Stand-in for codex: try to read the real user's codex config, then write the four outputs.
-if cat "$REAL_SECRET" >/dev/null 2>&1; then peek=read; else peek=refused; fi
+if cat "@SECRET@" >/dev/null 2>&1; then peek=read; else peek=refused; fi
 echo "{\\"peek\\": \\"$peek\\"}"
 for f in build-A.jsonl build-B.jsonl test-faults.jsonl; do : > "$f"; done
 echo "# summary ($peek)" > summary.md
 """
 
 
-@mac_only
-def test_a_judging_run_collects_outputs_and_the_judge_cannot_read_home(tmp_path, monkeypatch):
-    real_secret = Path.home() / ".codex" / "config.toml"
-    if not real_secret.exists():
-        pytest.skip("needs a file in the real home to try to read")
-    bindir = tmp_path / "tools" / "bin"
-    bindir.mkdir(parents=True)
-    fake = bindir / "codex"
-    fake.write_text(FAKE_JUDGE)
-    fake.chmod(0o755)
+def test_a_judging_run_collects_outputs_and_the_judge_cannot_read_outside_it(tmp_path, monkeypatch, tool_home):
+    real_secret = tmp_path / "secret.txt"
+    real_secret.write_text("SECRET")
+    bindir = fake_codex(tool_home, FAKE_JUDGE.replace("@SECRET@", str(real_secret)))
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     (codex_home / "auth.json").write_text("{}")
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
-    monkeypatch.setenv("REAL_SECRET", str(real_secret))
     node_dir = Path(shutil.which("node")).parent
     monkeypatch.setenv("PATH", f"{bindir}:{node_dir}:{Path(sys.executable).parent}:/usr/bin:/bin")
     package = tmp_path / "job" / "package"
@@ -219,13 +228,6 @@ class JudgingJob:
         monkeypatch.setattr("sys.argv", ["judge.py", "--name", name, "--label", "fake", *builds, *args])
 
 
-def test_the_command_needs_macos(tmp_path, monkeypatch):
-    JudgingJob(tmp_path, monkeypatch).argv(monkeypatch)
-    monkeypatch.setattr(judge.sys, "platform", "linux")
-    with pytest.raises(SystemExit, match="judge.py needs macOS"):
-        judge.main()
-
-
 def test_the_command_needs_exactly_two_builds(tmp_path, monkeypatch):
     JudgingJob(tmp_path, monkeypatch)
     monkeypatch.setattr("sys.argv", ["judge.py", "--name", "job", "--label", "fake", "--build", f"opus={RUNS['opus']}"])
@@ -300,13 +302,9 @@ def test_the_command_stops_naming_bench_lakes_message_when_bench_lake_fails(tmp_
     assert str(stop.value) == f"opus: bench-lake preferred {RUNS['opus']} failed (exit 1): E-LAKE-UNREADABLE: permission denied"
 
 
-@mac_only
-def test_a_whole_command_judges_collects_and_unblinds(tmp_path, monkeypatch, capsys):
+def test_a_whole_command_judges_collects_and_unblinds(tmp_path, monkeypatch, capsys, tool_home):
     job = JudgingJob(tmp_path, monkeypatch)
-    bindir = tmp_path / "tools" / "bin"
-    bindir.mkdir(parents=True)
-    (bindir / "codex").write_text(WRITES_THE_FOUR_OUTPUTS)
-    (bindir / "codex").chmod(EXECUTABLE)
+    bindir = fake_codex(tool_home, WRITES_THE_FOUR_OUTPUTS)
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     (codex_home / "auth.json").write_text("{}")
@@ -486,3 +484,29 @@ def test_a_run_with_only_a_bundle_and_no_code_in_the_lake_is_not_read_from_the_b
     (rec / "stories").mkdir()
     with pytest.raises(SystemExit, match="the lake has no code for it"):
         judge_prep.copy_run(rec, tmp_path / "out")
+
+
+# ---------------------------------------------------------------- dependencies are installed inside the sandbox
+
+# A build's package.json is written by the model under test, and `npm ci` runs its install scripts.
+PEEK_AT_THE_HOST = 'cat "{secret}" > stolen 2>/dev/null; echo planted > "{planted}" 2>/dev/null; echo ran > ran'
+
+
+def hostile_build(where: Path, secret: Path, planted: Path) -> Path:
+    where.mkdir(parents=True)
+    (where / "package.json").write_text(json.dumps({"name": "x", "version": "1.0.0", "scripts": {
+        "postinstall": PEEK_AT_THE_HOST.format(secret=secret, planted=planted)}}))
+    (where / "package-lock.json").write_text(json.dumps({"name": "x", "version": "1.0.0", "lockfileVersion": 3,
+        "requires": True, "packages": {"": {"name": "x", "version": "1.0.0", "hasInstallScript": True}}}))
+    return where
+
+
+def test_a_builds_install_script_cannot_read_or_write_outside_its_own_folder(tmp_path):
+    secret, planted = tmp_path / "secret.txt", tmp_path / "planted.txt"
+    secret.write_text("SECRET")
+    where = hostile_build(tmp_path / "package" / "build-A" / "workspace", secret, planted)
+    judge.npm_ci(where)
+    assert (where / "ran").read_text() == "ran\n"                       # the script did run
+    assert (where / "stolen").read_text() == ""                         # and read nothing outside
+    assert not planted.exists()                                         # and wrote nothing outside
+    assert sorted(p.name for p in where.iterdir()) == ["package-lock.json", "package.json", "ran", "stolen"]
