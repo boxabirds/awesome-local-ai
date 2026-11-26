@@ -10,7 +10,7 @@
 //! D2 what the node's AUTHORITY says (`stream_cells`): the lake becomes the node's complete event lines, byte for byte, and
 //!   the cells where it is NOT the node's bytes are the declared ones (d2_*): torn tail, non-event lines, surrounding blanks
 //! D3 the cursor memory (`note_cursor_*`): trusted while the length matches, scanned when it does not, never a duplicate
-//! D4 the pass limit (`a_pass_stops_at_its_page_cap_and_the_next_continues`)
+//! D4 where a look stops (`a_long_finished_stream_arrives_whole_in_one_look`, `a_stream_still_being_written_does_not_hold_the_pass`)
 //! D5 the run's STATE x the job (`completion_by_state_and_job`): started/finished/failed/stopped/none x none/queued/running/
 //!   done/failed/cancelled, three looks each, and the cells that reopen (`a_resumed_run_reopens`, `a_line_after_the_final_look`)
 //! D6 the CLASSES (`records_only_takes_no_raw_stream_or_file`)
@@ -27,7 +27,7 @@ mod replay;
 use dbench::client::{Api, Ctx, NodeEntry};
 use dbench::collect::{self, Class};
 use dbench::collector::{self, Cadence, Collection, Config, Lake};
-use dbench::scope_collect::{self, pull_stream, StreamTarget, E_BAD_EVENTS, MAX_PAGES_PER_STREAM_PASS};
+use dbench::scope_collect::{self, pull_stream, StreamTarget, E_BAD_EVENTS};
 use replay::{Node, TOKEN};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -302,21 +302,86 @@ async fn note_cursor_is_trusted_while_the_length_matches_and_scanned_when_it_doe
 
 // ------------------------------------------------------------------ D4
 
+/// More pages than one look used to take (64): the fault showed on logs over 640,000 lines, 64 pages of 10,000.
+const MANY_PAGES: usize = 70;
+
 #[tokio::test]
-async fn a_pass_stops_at_its_page_cap_and_the_next_continues() {
+async fn a_long_finished_stream_arrives_whole_in_one_look() {
     let fx = Fx::new().await;
-    fx.status("started");
-    fx.job(Some("running"));
-    let total = MAX_PAGES_PER_STREAM_PASS + 6;
-    let all: Vec<String> = (1..=total).map(|n| ag(&format!("{n}.5"), n)).collect();
+    fx.status("finished");
+    let all: Vec<String> = (1..=MANY_PAGES).map(|n| ag(&format!("{n}.5"), n)).collect();
     fx.write(AGENT, &lines(&all));
     let target = fx.target("agent", Some("01")).await;
     let dest = fx.dest().join(AGENT);
-    let first = pull_stream(&fx.api(), &fx.rel(), &target, &dest, None, 1).await.unwrap();
-    assert_eq!((first.events as usize, first.drained), (MAX_PAGES_PER_STREAM_PASS, false), "one page of one event per request, capped");
-    let second = pull_stream(&fx.api(), &fx.rel(), &target, &dest, None, 1).await.unwrap();
-    assert!(second.drained && second.events as usize == total - MAX_PAGES_PER_STREAM_PASS,"{second:?}");
+    let got = pull_stream(&fx.api(), &fx.rel(), &target, &dest, None, 1).await.unwrap();
+    assert_eq!((got.events as usize, got.drained, got.final_), (MANY_PAGES, true, true), "{got:?}");
     assert_eq!(std::fs::read(&dest).unwrap(), lines(&all));
+}
+
+/// A node whose agent stream gives one event for every request, however many were asked for, up to `end` events, and
+/// calls itself final or not. Returns its address and the count of event requests.
+async fn drip_node(end: usize, final_: bool) -> (String, Arc<Mutex<usize>>) {
+    let calls = Arc::new(Mutex::new(0usize));
+    let seen = calls.clone();
+    let events = move |Query(q): Query<BTreeMap<String, String>>| {
+        let seen = seen.clone();
+        async move {
+            *seen.lock().unwrap() += 1;
+            let held: usize = q.get("after").map_or(0, |c| c.split('.').next().unwrap().parse().unwrap());
+            let body = if held < end {
+                let n = held + 1;
+                format!("{{\"events\":[\n{{\"_rx\":{n}.5,\"n\":{n}}}\n],\"next\":\"{n}.5:1\",\"final\":{final_}}}")
+            } else {
+                format!("{{\"events\":[],\"next\":\"{held}.5:1\",\"final\":{final_}}}")
+            };
+            (StatusCode::OK, body).into_response()
+        }
+    };
+    let scopes = move || async move {
+        let mut l = listing_with_stream(final_);
+        if final_ {
+            l["run_state"] = "finished".into();
+        }
+        Json(l)
+    };
+    let app = Router::new()
+        .route("/v1/runs", get(runs_route()))
+        .route("/v1/runs/scopes", get(scopes))
+        .route("/v1/runs/events", get(events))
+        .route("/v1/runs/code", get(|| async { StatusCode::NO_CONTENT }))
+        // a feed with nothing new in it, so the collector keeps a change point
+        .route("/v1/changes", get(|| async { Json(serde_json::json!({"node_id": "n1", "changes": [], "runs": [], "next": "drip.1", "more": false})) }));
+    (serve(app).await, calls)
+}
+
+/// 25 Nov 2026: four finished runs were left cut short, and the collector's change point moved past them.
+#[tokio::test]
+async fn one_pass_leaves_no_finished_run_cut_short_behind_its_change_point() {
+    let lake = Lakedir::new();
+    let none = BTreeSet::new();
+    let store = lake.0.join("collected");
+    let l = Lake { store: &store, reference: &store };
+    let (url, _) = drip_node(MANY_PAGES, true).await;
+    let out = collector::collect_node_with(&ctx_for(url), NODE, l, &[], &none, &cadence(0), T0, true).await;
+    assert!(out.problems.is_empty(), "{:?}", out.problems);
+    assert!(lake.0.join(collector::POINTS_DIR).join(format!("{NODE}.json")).is_file(), "the change point moved: nothing will name this run again");
+    let dest = collector::store_dir(&store, NODE, FAKE_RUN).unwrap();
+    assert_eq!(std::fs::read_to_string(dest.join(AGENT)).unwrap().lines().count(), MANY_PAGES);
+    assert!(out.runs[0].complete, "{:?}", out.runs);
+}
+
+#[tokio::test]
+async fn a_stream_still_being_written_does_not_hold_the_pass() {
+    let lake = Lakedir::new();
+    let none = BTreeSet::new();
+    // the store is a folder inside, so that the node's change point stays inside this test's own folder
+    let store = lake.0.join("collected");
+    let l = Lake { store: &store, reference: &store };
+    let (url, calls) = drip_node(usize::MAX, false).await;
+    let ctx = ctx_for(url);
+    let out = tokio::time::timeout(Duration::from_secs(20), collector::collect_node_with(&ctx, NODE, l, &[], &none, &cadence(0), T0, true)).await.expect("the pass ended");
+    assert!(out.problems.is_empty() && !out.runs[0].complete, "{out:?}");
+    assert_eq!(*calls.lock().unwrap(), 2, "a part-filled page means caught up: ask once more, then move on");
 }
 
 // ------------------------------------------------------------------ D5

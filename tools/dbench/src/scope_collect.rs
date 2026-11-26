@@ -33,9 +33,6 @@ use crate::scopes::stream;
 pub const E_BAD_EVENTS: &str = "E-BAD-EVENTS";
 /// Events asked for in one request: the most a node gives.
 pub const PAGE_EVENTS: usize = stream::MAX_LIMIT;
-/// Pages one stream gets in one pass. A stream that is still not at its end goes on in the next pass, so one busy stream
-/// cannot hold a pass over every other node and run.
-pub const MAX_PAGES_PER_STREAM_PASS: usize = 64;
 /// The story folders are numbered with two digits.
 const STORY_DIGITS: usize = 2;
 const STREAM_AGENT: &str = "agent";
@@ -201,6 +198,11 @@ fn lake_is_not_a_prefix(lake: &(Value, Value), node: &ListedStream) -> bool {
 
 /// Bring the lake's file for `target` up to the node's, by cursor, `page_events` at a time. `known` is what the note
 /// recorded for it: the file's record and its cursor.
+///
+/// The read has no size limit: a stream the node calls final is read until a page comes empty. One still being written may
+/// never come empty, so two part-filled pages in a row (the reader has caught up) end the read; the node's change feed
+/// names the run again when more is written. A limit on pages left finished runs cut short for good, because the change
+/// point moved past them (25 Nov 2026: four logs stopped at 640,000 lines).
 pub async fn pull_stream(api: &Api, run: &str, target: &StreamTarget, dest: &Path, known: Option<(&Collected, &str)>, page_events: usize) -> Result<StreamPull> {
     let key = stream::time_key_of(target.stream).context("a stream with no time key")?;
     if let Some(dir) = dest.parent() {
@@ -234,10 +236,10 @@ pub async fn pull_stream(api: &Api, run: &str, target: &StreamTarget, dest: &Pat
             (cursor, held) = (None, 0);
         }
     }
-    let (mut pulled, mut events, mut pages) = (0u64, 0u64, 0usize);
+    let (mut pulled, mut events) = (0u64, 0u64);
     let (mut final_, mut drained) = (false, false);
-    while pages < MAX_PAGES_PER_STREAM_PASS {
-        pages += 1;
+    let mut was_caught_up = false;
+    loop {
         let page = api.run_events(run, target.stream, target.story.as_deref(), cursor.as_deref(), page_events).await?;
         if page.events.is_empty() {
             (final_, drained) = (page.final_, true);
@@ -256,6 +258,11 @@ pub async fn pull_stream(api: &Api, run: &str, target: &StreamTarget, dest: &Pat
         events += page.events.len() as u64;
         held += text.len() as u64;
         cursor = page.next;
+        let caught_up = !page.final_ && page.events.len() < page_events;
+        if caught_up && was_caught_up {
+            break;
+        }
+        was_caught_up = caught_up;
     }
     if replaced {
         if held > 0 {
