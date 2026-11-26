@@ -125,7 +125,7 @@ impl Drop for Busy {
 /// Install and build a workspace so that opening it only has to start wrangler. Starts from clean
 /// (no dist/ or .wrangler/, which can hold a stale config). node_modules is shared between
 /// workspaces with the same package-lock.json: installed once into `<cache>/modules/<hash>`, then
-/// cloned (APFS copy-on-write, `cp -c`), so 99 builds don't need 99 copies of ~500 MB. Each use of
+/// cloned (copy-on-write where the filesystem has it), so 99 builds don't need 99 copies of ~500 MB. Each use of
 /// a store is recorded, and stores beyond MODULE_STORES_KEPT are evicted, least recently used first.
 pub async fn prepare(ws: &Path, cache: &Path) -> anyhow::Result<()> {
     if is_prepared(ws) {
@@ -145,10 +145,10 @@ pub async fn prepare(ws: &Path, cache: &Path) -> anyhow::Result<()> {
             run("npm", &["ci", "--ignore-scripts", "--no-audit", "--no-fund"], ws).await?;
             let tmp = modules.join(format!("{key}{TMP_SUFFIX}"));
             let _ = std::fs::remove_dir_all(&tmp);
-            run("cp", &["-Rc", "node_modules", &tmp.display().to_string()], ws).await?;
+            clone_tree("node_modules", &tmp.display().to_string(), ws).await?;
             let _ = std::fs::rename(&tmp, &shared); // another prepare may have won the race; either copy is fine
         } else {
-            run("cp", &["-Rc", &shared.display().to_string(), "node_modules"], ws).await?;
+            clone_tree(&shared.display().to_string(), "node_modules", ws).await?;
         }
         touch_store(&modules, &key);
         run("npm", &["run", "build"], ws).await?;
@@ -156,6 +156,15 @@ pub async fn prepare(ws: &Path, cache: &Path) -> anyhow::Result<()> {
     }
     tidy(cache.to_path_buf()).await;
     Ok(())
+}
+
+/// `cp` flags for a copy-on-write copy of a folder that keeps its links: APFS clones on macOS; elsewhere a reflink where
+/// the filesystem can, else a plain copy.
+const CLONE_FLAGS: &[&str] = if cfg!(target_os = "macos") { &["-Rc"] } else { &["-a", "--reflink=auto"] };
+
+/// Copy the folder `from` to `to` (relative paths are from `cwd`).
+async fn clone_tree(from: &str, to: &str, cwd: &Path) -> anyhow::Result<()> {
+    run("cp", &[CLONE_FLAGS, &[from, to]].concat(), cwd).await
 }
 
 /// Record a use of the store `key`.
@@ -560,6 +569,20 @@ async fn kill_group(pgid: i32) {
 
 #[cfg(test)]
 mod tests {
+    // 26 Nov 2026: `cp -c` is a macOS option; on Linux it is refused and no build could be prepared
+    #[tokio::test]
+    async fn a_module_store_can_be_cloned_on_this_system() {
+        let dir = std::env::temp_dir().join(format!("vidi-gallery-clone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
+        std::fs::write(dir.join("node_modules/pkg/index.js"), "x").unwrap();
+        std::os::unix::fs::symlink("pkg/index.js", dir.join("node_modules/link")).unwrap();
+        super::clone_tree("node_modules", "store", &dir).await.unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("store/pkg/index.js")).unwrap(), "x");
+        assert!(dir.join("store/link").symlink_metadata().unwrap().file_type().is_symlink());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::*;
     use std::time::{Duration, SystemTime};
 

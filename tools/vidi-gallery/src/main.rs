@@ -806,8 +806,13 @@ async fn trace_viewer(State(app): State<Arc<App>>, UrlPath(rel): UrlPath<String>
 
 fn utc_now() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let out = std::process::Command::new("date").args(["-u", "-r", &secs.to_string(), "+%Y-%m-%dT%H:%M:%SZ"]).output();
-    out.ok().and_then(|o| String::from_utf8(o.stdout).ok()).map(|s| s.trim().to_string()).unwrap_or_else(|| secs.to_string())
+    // `date -u +FORMAT` reads the same on BSD and GNU; their ways of formatting a given time do not
+    let out = std::process::Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output();
+    out.ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| secs.to_string())
 }
 
 #[tokio::main]
@@ -894,6 +899,14 @@ async fn main() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    // 26 Nov 2026: `date -r <seconds>` is the BSD form; GNU date reads -r as a file, so a verdict was saved with no time
+    #[test]
+    fn a_verdict_gets_a_time_on_this_system() {
+        let now = super::utc_now();
+        let shape: String = now.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+        assert_eq!(shape, "0000-00-00T00:00:00Z", "got {now:?}");
+    }
+
     use super::*;
 
     #[test]
