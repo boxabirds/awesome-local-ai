@@ -759,6 +759,29 @@ fn a_command_found_on_path_through_a_symlink_starts_by_its_name() {
 // ---------- b) what must work: the run's own directory ----------
 
 #[test]
+fn a_tmp_that_is_a_link_out_of_the_run_opens_nothing() {
+    // A command can replace its run's tmp with a link; the next sandbox of that run must not follow it.
+    if skip("a_tmp_that_is_a_link_out_of_the_run_opens_nothing", &[]) {
+        return;
+    }
+    let bench = Bench::new();
+    let other = bench.path("work/run-b");
+    let tmp = bench.own.join("tmp");
+    std::fs::remove_dir(&tmp).unwrap();
+    std::os::unix::fs::symlink(&other, &tmp).unwrap();
+    let control = bench.bash_outside("cat \"$TMPDIR/workspace/answer.txt\"");
+    assert!(stdout(&control).contains(SECRET), "{}", describe(&control));
+    let out = bench.bash(
+        &[],
+        "cat /tmp/workspace/answer.txt \"$TMPDIR/workspace/answer.txt\"; echo planted > \"$TMPDIR/planted\"",
+    );
+    assert!(!stdout(&out).contains(SECRET), "{}", describe(&out));
+    assert!(!other.join("planted").exists(), "{}", describe(&out));
+    assert!(out.status.success(), "{}", describe(&out));
+    assert!(!tmp.is_symlink() && tmp.join("planted").is_file());
+}
+
+#[test]
 fn the_workspace_is_writable_and_temp_files_land_in_the_runs_own_tmp() {
     if skip(
         "the_workspace_is_writable_and_temp_files_land_in_the_runs_own_tmp",

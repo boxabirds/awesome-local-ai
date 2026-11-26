@@ -84,7 +84,7 @@ Deliberately closed, with what that buys:
 | System | `--ro-bind` of `/usr`, `/etc` and `/sys`, whole; `/bin`, `/sbin`, `/lib*` recreated as symlinks or bound | the operating system's own directories, never listed file by file: programs and libraries, the machine's configuration, the kernel's view of the hardware (cgroup limits, CPU topology). Nothing of the user's is in them. What is hidden is what is the user's: the home, `/tmp`, `/var`, `/run`, mounted disks |
 | Kernel | `--proc /proc --dev /dev` | a private `/proc` and a minimal `/dev` |
 | Toolchain | `--ro-bind` per `--ro` and discovered path; `--symlink` for links on the way | |
-| Temp | `--bind <own>/tmp /tmp` and `/var/tmp` | a hard-coded `/tmp` path works, privately |
+| Temp | `--bind <own>/tmp /tmp` and `/var/tmp`. A link at `<own>/tmp` is removed and a directory made: following it would bind its target | a hard-coded `/tmp` path works, privately |
 | Own directory | `--bind <own> <own-at>` (`<own>` when no `--own-at`), then `--ro-bind` over each `--own-ro` path, the last mounts | a later mount covers an earlier one, and own_dir may be under `/tmp`; the spec is read-only whatever its mode; `--chdir` starts the command in `--workdir` |
 
 ### Network

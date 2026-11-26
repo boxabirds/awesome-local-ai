@@ -197,8 +197,7 @@ fn plan(args: &SandboxArgs) -> Result<Plan> {
         }
         policy = policy.shown_at(at)?;
     }
-    std::fs::create_dir_all(policy.own_tmp())
-        .with_context(|| format!("creating {}", policy.own_tmp().display()))?;
+    make_own_tmp(&policy.own_tmp())?;
     for missing in &policy.missing {
         eprintln!(
             "agent-sandbox: --ro {} does not exist here; it stays closed",
@@ -209,6 +208,20 @@ fn plan(args: &SandboxArgs) -> Result<Plan> {
         policy,
         path: path_with(&found.path_prepend, Path::new(SYSTEM_BIN), &path_var),
     })
+}
+
+/// The run's temp directory, as a real directory. A command can replace it with a link, and a later
+/// sandbox of the same run would bind whatever the link points at: the link goes, not its target.
+fn make_own_tmp(tmp: &Path) -> Result<()> {
+    if tmp.is_symlink() {
+        std::fs::remove_file(tmp)
+            .with_context(|| format!("removing the link at {}", tmp.display()))?;
+        eprintln!(
+            "agent-sandbox: {} was a link; replaced with a directory",
+            tmp.display()
+        );
+    }
+    std::fs::create_dir_all(tmp).with_context(|| format!("creating {}", tmp.display()))
 }
 
 /// The loopback ports the command gets: `ports` (--host-port and the proxy) to connect to,
