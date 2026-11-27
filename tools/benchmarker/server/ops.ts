@@ -15,6 +15,8 @@ const TIMEOUT_MS = 60_000;
 const SSH_TIMEOUT_S = 8;
 const PROBE_MS = 8_000;
 const PRIVATE = 0o600;
+/** dbench keeps a reason with every cancelled job. */
+const CANCEL_REASON = "cancelled from the benchmarker page";
 const TOKEN = /^[A-Za-z0-9_-]{16,}$/;
 
 export interface Machine {
@@ -117,7 +119,7 @@ export function realOps(): Ops {
     },
     async cancel(node, id) {
       if (!NAME.test(node) || !NAME.test(id)) return { ok: false, message: "invalid machine or job" };
-      try { return { ok: true, message: (await dbench("cancel", node, id)).trim() }; } catch (e) { return { ok: false, message: why(e) }; }
+      try { return { ok: true, message: (await dbench("cancel", node, id, "--reason", CANCEL_REASON)).trim() }; } catch (e) { return { ok: false, message: why(e) }; }
     },
     async restart(node, id) {
       if (!NAME.test(node) || !NAME.test(id)) return { ok: false, message: "invalid machine or job" };
