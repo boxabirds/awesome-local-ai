@@ -3,7 +3,7 @@
 //! banner proxy in front of it. Stopped by the gallery, and all stopped when the gallery exits.
 
 use std::collections::{HashMap, HashSet};
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock};
@@ -31,13 +31,15 @@ const WATCH_MISSES: u32 = 2;
 const STOP_GRACE: Duration = Duration::from_secs(3);
 const LOG_TAIL_BYTES: usize = 1500;
 const HTTP_SERVER_ERROR: u16 = 500;
-const LOCALHOST: [u8; 4] = [127, 0, 0, 1];
+/// Where `wrangler dev` listens: only the banner proxy talks to it.
+const LOCALHOST: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum State {
     Preparing { step: String },
-    Running { url: String },
+    /// The port its proxy is on. A page opens it on the host the page itself was reached by.
+    Running { port: u16 },
     Failed { error: String },
 }
 
@@ -63,6 +65,8 @@ struct Inner {
 #[derive(Clone)]
 pub struct Builds {
     cache: PathBuf,
+    /// The address each build's proxy listens on.
+    listen: IpAddr,
     inner: Arc<Mutex<Inner>>,
 }
 
@@ -267,7 +271,13 @@ pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
 
 impl Builds {
     pub fn new(cache: PathBuf) -> Self {
-        Self { cache, inner: Arc::new(Mutex::new(Inner::default())) }
+        Self { cache, listen: LOCALHOST.into(), inner: Arc::new(Mutex::new(Inner::default())) }
+    }
+
+    /// Builds opened from now on are served on `address` (otherwise only this machine can reach them).
+    pub fn listening_on(mut self, address: IpAddr) -> Self {
+        self.listen = address;
+        self
     }
 
     pub async fn states(&self) -> HashMap<String, State> {
@@ -378,13 +388,13 @@ impl Builds {
         }
 
         let proxy_port = PROXY_BASE + slot;
-        let listener = TcpListener::bind(SocketAddr::from((LOCALHOST, proxy_port))).await?;
+        let listener = TcpListener::bind(SocketAddr::new(self.listen, proxy_port)).await?;
         let proxy = tokio::spawn(proxy::serve(listener, upstream, spec.banner));
         let mut inner = self.inner.lock().await;
         inner.starting.remove(&spec.slug);
         inner.live.insert(spec.slug.clone(), Live { pgid, proxy, slot });
         std::mem::forget(group); // live now: `stop` and the watch end it from here
-        inner.states.insert(spec.slug.clone(), State::Running { url: format!("http://127.0.0.1:{proxy_port}/") });
+        inner.states.insert(spec.slug.clone(), State::Running { port: proxy_port });
         drop(inner);
         drop(child); // its process group is tracked by pgid; the watch below notices if it dies
         let me = self.clone();
@@ -637,7 +647,7 @@ mod tests {
 
     async fn serve_in_place(b: &Builds, slug: &str, ws: &Path) {
         let mut inner = b.inner.lock().await;
-        inner.states.insert(slug.into(), State::Running { url: "http://127.0.0.1:1/".into() });
+        inner.states.insert(slug.into(), State::Running { port: 1 });
         inner.in_place.insert(slug.into(), ws.to_path_buf());
     }
 

@@ -479,13 +479,13 @@ async function judge(v) {
 // ---------- building tabs, saving, reveal ----------
 async function openTab(key) {
   const sid = sidNow(), name = `vidi-build-${key}`;  // one tab per build, reused across stories
-  if (status[key]?.state === "running") { window.open(status[key].url, name); return; }
+  if (status[key]?.state === "running") { window.open(buildAddress(location.hostname, status[key].port), name); return; }
   const w = window.open("about:blank", name);  // open now, while this is still a user action
   const st = await (await fetch(`/api/review/open/${sid}/${key}`, {method: "POST"})).json();
   status[key] = st; renderBuilds();
   const wait = async () => {
     await poll();
-    if (status[key]?.state === "running") { if (w) w.location = status[key].url; }
+    if (status[key]?.state === "running") { if (w) w.location = buildAddress(location.hostname, status[key].port); }
     else if (status[key]?.state !== "failed") setTimeout(wait, POLL_MS / 2);
   };
   wait();

@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const { frameAt, timeline, defaultSpeed, nextCheck, nextSpot, keyAction, nextFrame, scrubStep, placeToHash, placeFromHash, SCRUB, FINE_SCRUB,
-  answered, ownOf, pathView, stepMark, bulkTargets, KEYS, describeBuildFailure } = require("../src/player.js");
+  answered, ownOf, pathView, stepMark, bulkTargets, KEYS, describeBuildFailure, buildAddress } = require("../src/player.js");
 
 test("the frame shown at t is the last one at or before t, for each page separately", () => {
   const p1 = [[10, "a"], [20, "b"], [30, "c"]], p2 = [[25, "x"]];
@@ -365,4 +365,20 @@ test("something that is not a build step is passed through, never lost", () => {
 
 test("nothing to go on is still a sentence", () => {
   for (const none of [undefined, null, "", "failed:"]) assert.strictEqual(describeBuildFailure(none).headline, "could not be prepared");
+});
+
+test("a running build is opened on the host the page itself was reached by", () => {
+  assert.strictEqual(buildAddress("fc", 7801), "http://fc:7801/");
+  assert.strictEqual(buildAddress("100.64.0.1", 7840), "http://100.64.0.1:7840/");
+  assert.strictEqual(buildAddress("[fd00::1]", 7802), "http://[fd00::1]:7802/");   // location.hostname keeps the brackets
+});
+
+test("both pages open builds through buildAddress, never at an address the server chose", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  for (const page of ["page.html", "review.html"]) {
+    const text = fs.readFileSync(path.join(__dirname, "../src", page), "utf8");
+    assert.match(text, /<script src="\/review\/player\.js"><\/script>/, page);
+    assert.match(text, /buildAddress\(location\.hostname,/, page);
+    assert.doesNotMatch(text, /(st|status\[key\])\.url\b/, page);
+  }
 });

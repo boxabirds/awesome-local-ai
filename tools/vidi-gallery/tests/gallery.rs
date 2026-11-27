@@ -3,7 +3,7 @@
 //! Nothing outside the temp directory is read or written: the cache, the keys and the private checkout are all under it.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -88,11 +88,12 @@ fn start_with(repo: &Path, home: &Path, extra: &[&str], env: &[(&str, &std::ffi:
         }
     }
     let port = first
-        .split("http://127.0.0.1:")
+        .split("http://")
         .nth(1)
         .and_then(|rest| rest.split('/').next())
-        .and_then(|p| p.parse().ok())
-        .unwrap_or_else(|| panic!("no port in {first:?}"));
+        .and_then(|a| a.parse::<SocketAddr>().ok())
+        .map(|a| a.port())
+        .unwrap_or_else(|| panic!("no address in {first:?}"));
     assert_ne!(port, 0, "the gallery says the port it is listening on, not the one it was asked for: {first}");
     g.port = port;
     (g, first, second)
@@ -106,6 +107,15 @@ fn get(port: u16, path: &str) -> (u16, String) {
     s.read_to_string(&mut raw).unwrap();
     let status = raw.split_whitespace().nth(1).unwrap().parse().unwrap();
     (status, raw.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default())
+}
+
+/// This machine's address on its network. Connecting a UDP socket sends nothing: it only picks the route.
+fn network_address() -> IpAddr {
+    let s = UdpSocket::bind("0.0.0.0:0").unwrap();
+    s.connect(("192.0.2.1", 9)).unwrap(); // an address reserved for documentation
+    let ip = s.local_addr().unwrap().ip();
+    assert!(!ip.is_loopback() && !ip.is_unspecified(), "this test needs the machine to have a network address, found {ip}");
+    ip
 }
 
 /// A POST with no body over a plain connection: the status.
@@ -178,6 +188,32 @@ fn started_blind_the_gallery_says_so() {
     assert!(second.trim_end().ends_with("(0  builds, blind)"), "{second}");
     let (_, state) = get(g.port, "/api/review/state");
     assert_eq!(serde_json::from_str::<serde_json::Value>(&state).unwrap()["blind"], true);
+    let (ok, rest) = stop(g);
+    assert!(ok, "{rest}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn unless_told_otherwise_the_gallery_answers_only_on_this_machine() {
+    let (root, repo, home) = world("loopback");
+    let (g, first, _) = start(&repo, &home, &[]);
+    assert!(first.starts_with("vidi-gallery: http://127.0.0.1:"), "{first}");
+    assert!(TcpStream::connect((network_address(), g.port)).is_err(), "reachable from the network without being asked to be");
+    let (ok, rest) = stop(g);
+    assert!(ok, "{rest}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn bound_to_every_address_the_gallery_answers_on_the_network() {
+    let (root, repo, home) = world("bind-all");
+    let (g, first, _) = start(&repo, &home, &["--bind", "0.0.0.0"]);
+    assert!(first.starts_with("vidi-gallery: http://0.0.0.0:"), "{first}");
+    let mut s = TcpStream::connect((network_address(), g.port)).expect("the page's port on the network address");
+    write!(s, "GET /review HTTP/1.0\r\n\r\n").unwrap();
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    assert!(raw.starts_with("HTTP/1.0 200"), "{raw:.80}");
     let (ok, rest) = stop(g);
     assert!(ok, "{rest}");
     std::fs::remove_dir_all(&root).unwrap();

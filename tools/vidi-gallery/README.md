@@ -11,6 +11,10 @@ cargo run --release -- --repo /path/to/awesome-local-ai --lake /path/to/state --
 
 Ctrl-C stops the gallery and every build it started.
 
+By default only this machine can reach it. `--bind 0.0.0.0` serves the page and every opened build to other machines
+too (each build on its own port, from 7801 up). There is no login: whoever can reach it can open builds, which installs
+and runs agent-written code on this machine with no sandbox, and can save verdicts.
+
 The runs come from the lake (story 23), read with bench-lake as a library: each vidi run's preferred copy, its
 records and held-out results from that copy, its code from the lake's code repository (`state/code.git`). `--lake`
 names the lake's state folder; by default it is the private checkout's `state/`, beside `--repo`. The checkout

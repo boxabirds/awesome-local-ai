@@ -46,6 +46,7 @@
   <p>Final build of every run. Scoring: the held-out suite (per-story strip, own tests). Judging: counted audit rows. Open runs the build locally in its own window, labelled.</p>
 </header>
 <main id="main"><p class="empty">Loading…</p></main>
+<script src="/review/player.js"></script>
 <script>
 const STATUS_POLL_MS = 1500;
 const windows = {};
@@ -118,7 +119,7 @@ function paintStates() {
     el.className = "state" + (st?.state === "failed" ? " failed" : "");
     el.textContent = !st ? "" : st.state === "running" ? "running" : st.state === "preparing" ? st.step + "…" : st.error;
     const w = windows[slug];
-    if (st?.state === "running" && w && !w.closed && !w.__navigated) { w.location = st.url; w.__navigated = true; }
+    if (st?.state === "running" && w && !w.closed && !w.__navigated) { w.location = buildAddress(location.hostname, st.port); w.__navigated = true; }
   }
 }
 

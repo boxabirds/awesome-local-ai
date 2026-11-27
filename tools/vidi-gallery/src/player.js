@@ -269,5 +269,9 @@ function describeBuildFailure(raw) {
            errors: shown.slice(0, BUILD_ERROR_LINES), more: Math.max(0, shown.length - BUILD_ERROR_LINES) };
 }
 
+// Where a running build is: the host this page was reached by, on the build's own port (location.hostname keeps the
+// brackets of an IPv6 address).
+function buildAddress(host, port) { return `http://${host}:${port}/`; }
+
 if (typeof module !== "undefined") module.exports = { frameAt, timeline, defaultSpeed, nextCheck, nextSpot, nextFrame, keyAction, scrubStep, placeToHash, placeFromHash, PANES, SCRUB, FINE_SCRUB,
-  answered, ownOf, pathView, stepMark, bulkTargets, KEYS, describeBuildFailure };
+  answered, ownOf, pathView, stepMark, bulkTargets, KEYS, describeBuildFailure, buildAddress };

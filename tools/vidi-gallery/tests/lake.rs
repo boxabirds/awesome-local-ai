@@ -4,7 +4,7 @@
 //! checkout and only reads the lake's code repository.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -108,11 +108,16 @@ impl Drop for Gallery {
 
 /// Starts the gallery on a port the system picks and reads it from the gallery's first line.
 fn start(w: &World) -> Gallery {
+    start_with(w, &[])
+}
+
+fn start_with(w: &World, extra: &[&str]) -> Gallery {
     let path = format!("{}:{}", w.bin.display(), std::env::var("PATH").unwrap_or_default());
     let mut child = Command::new(env!("CARGO_BIN_EXE_vidi-gallery"))
         .arg("--repo")
         .arg(&w.repo)
         .args(["--port", "0"])
+        .args(extra)
         .env("HOME", &w.home)
         .env("PATH", path)
         .stdout(Stdio::piped())
@@ -125,8 +130,8 @@ fn start(w: &World) -> Gallery {
     loop {
         let mut line = String::new();
         assert_ne!(out.read_line(&mut line).unwrap(), 0, "the gallery ended before it said where it listens");
-        if let Some(rest) = line.strip_prefix("vidi-gallery: http://127.0.0.1:") {
-            g.port = rest.split('/').next().and_then(|p| p.parse().ok()).expect("a port");
+        if let Some(rest) = line.strip_prefix("vidi-gallery: http://") {
+            g.port = rest.split('/').next().and_then(|a| a.parse::<SocketAddr>().ok()).expect("an address").port();
         }
         if line.starts_with("story review: ") {
             break;
@@ -148,6 +153,61 @@ fn request(port: u16, method: &str, path: &str) -> (u16, serde_json::Value) {
     let status = raw.split_whitespace().nth(1).unwrap().parse().unwrap();
     let body = raw.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
     (status, serde_json::from_str(&body).unwrap_or(serde_json::Value::Null))
+}
+
+/// This machine's address on its network. Connecting a UDP socket sends nothing: it only picks the route.
+fn network_address() -> IpAddr {
+    let s = UdpSocket::bind("0.0.0.0:0").unwrap();
+    s.connect(("192.0.2.1", 9)).unwrap(); // an address reserved for documentation
+    let ip = s.local_addr().unwrap().ip();
+    assert!(!ip.is_loopback() && !ip.is_unspecified(), "this test needs the machine to have a network address, found {ip}");
+    ip
+}
+
+/// An `npm` that installs and builds nothing, and an `npx wrangler dev` that serves the checkout on the port it is given.
+fn fake_node(w: &World) {
+    let npm = "#!/bin/sh\n[ \"$1\" = ci ] && mkdir -p node_modules\nexit 0\n";
+    let npx = "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --port ] && port=$2; shift; done\nexec python3 -m http.server \"$port\" --bind 127.0.0.1\n";
+    for (name, text) in [("npm", npm), ("npx", npx)] {
+        std::fs::write(w.bin.join(name), text).unwrap();
+        Command::new("chmod").arg("+x").arg(w.bin.join(name)).status().unwrap();
+    }
+}
+
+/// Opens `slug` and waits for its server: the build's state once it is no longer being prepared.
+fn opened(port: u16, slug: &str) -> serde_json::Value {
+    let (status, v) = request(port, "POST", &format!("/api/open/{slug}"));
+    assert_eq!(status, 200, "{v}");
+    let started = Instant::now();
+    loop {
+        let (_, all) = request(port, "GET", "/api/status");
+        if all[slug]["state"] != "preparing" || started.elapsed() > START_DEADLINE {
+            return all[slug].clone();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn bound_to_every_address_an_opened_build_answers_on_the_network_with_its_banner() {
+    let w = World::new("bind-build");
+    w.add_run("built", &[1], true);
+    fake_node(&w);
+    let g = start_with(&w, &["--bind", "0.0.0.0"]);
+    let slug = format!("{SLUG_PREFIX}built");
+    let state = opened(g.port, &slug);
+    let page = state["port"].as_u64().map(|p| {
+        let mut s = TcpStream::connect((network_address(), p as u16))?;
+        write!(s, "GET / HTTP/1.0\r\n\r\n")?;
+        let mut raw = String::new();
+        s.read_to_string(&mut raw)?;
+        std::io::Result::Ok(raw)
+    });
+    // stopped before anything is asserted, so a failure leaves no server holding its port
+    let _ = request(g.port, "POST", &format!("/api/stop/{slug}"));
+    assert_eq!(state["state"], "running", "{state}");
+    let page = page.unwrap_or_else(|| panic!("a running build says which port it is on: {state}")).expect("the build's port on the network address");
+    assert!(page.contains("vidi-gallery-banner"), "{page:.300}");
 }
 
 #[test]

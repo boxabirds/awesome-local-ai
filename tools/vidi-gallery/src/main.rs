@@ -11,7 +11,7 @@ mod stories;
 mod testlake;
 mod trace;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -48,6 +48,10 @@ struct Cli {
     lake: Option<PathBuf>,
     #[arg(long, default_value_t = DEFAULT_PORT)]
     port: u16,
+    /// The address the page and every opened build listen on. `0.0.0.0` lets other machines reach them: anyone who can
+    /// may open builds (which runs their code here) and save verdicts, as there is no login.
+    #[arg(long, default_value_t = IpAddr::V4(Ipv4Addr::LOCALHOST))]
+    bind: IpAddr,
     /// Story review: hide each build's setup and run behind a shuffled letter, revealed once every
     /// path of the story has a verdict (default: labelled, so the reviewer sees what they judge).
     #[arg(long)]
@@ -824,7 +828,7 @@ async fn main() -> anyhow::Result<()> {
         .canonicalize()?;
     let lake = bench_lake::Lake::in_state_dir(&cli.lake.unwrap_or_else(|| private_repo(&repo).join(LAKE_STATE)));
     let cache = home().join(".cache/awesome-local-ai/vidi-gallery");
-    let builds = Builds::new(cache.clone());
+    let builds = Builds::new(cache.clone()).listening_on(cli.bind);
     let blind = cli.blind;
     let family = runs::family(&private_version(&private_repo(&repo)));
     let listing = runs::load(&repo, &lake);
@@ -874,7 +878,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/trace/{*path}", get(trace_viewer))
         .with_state(app.clone());
     let app_for_shutdown = app.clone();
-    let addr = SocketAddr::from(([127, 0, 0, 1], cli.port));
+    let addr = SocketAddr::new(cli.bind, cli.port);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     // The address it got: with --port 0 the system picks the port, and this line is how a caller learns it.
     let addr = listener.local_addr()?;
