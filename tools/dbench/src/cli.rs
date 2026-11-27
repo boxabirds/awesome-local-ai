@@ -194,6 +194,13 @@ pub enum Cmd {
     /// are left in place.
     #[command(name = "code-import")]
     CodeImport(CodeImportArgs),
+    /// Set the lake's story refs from the commits the runs' records name. A dry run unless --apply.
+    ///
+    /// For every copy of every run, refs/runs/<node>/<run>/story/NN is compared with the commit the record gives for
+    /// story NN. A missing ref is listed as ADD, one naming another commit as MOVE, and a story whose commit the lake
+    /// does not hold as CANNOT. Only refs are written; no object, record or head changes. Safe to repeat.
+    #[command(name = "code-story-refs")]
+    CodeStoryRefs(CodeStoryRefsArgs),
     /// Validate pre-labels in a browser: accept or correct each, with blind items, agreement and kappa.
     Label(LabelArgs),
     /// End the running story as PARTIAL; the run continues with the next story.
@@ -327,6 +334,16 @@ pub struct AnalyseArgs {
     /// Only this story run (`<run dir>/stories/NN`) or every story of this run dir; repeatable.
     #[arg(long = "only")]
     pub only: Vec<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct CodeStoryRefsArgs {
+    /// The lake's state folder, holding collected/ and reference/ (default: the parent of [collect] store in nodes.toml).
+    #[arg(long)]
+    pub state: Option<PathBuf>,
+    /// Write the refs. Without it nothing is changed.
+    #[arg(long)]
+    pub apply: bool,
 }
 
 #[derive(Args, Debug, Clone)]

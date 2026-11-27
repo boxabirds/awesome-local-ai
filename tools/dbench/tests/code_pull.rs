@@ -594,6 +594,106 @@ async fn a_collector_pass_pulls_a_runs_files_then_its_code_into_the_lake_beside_
     std::fs::remove_dir_all(state).unwrap();
 }
 
+/// The run's record on the node as the harness keeps it after story `upto`: the real metrics.json, cut at that story,
+/// with `commits` in place of the real ones where given.
+fn record_stories(n: &Node, run: &str, upto: u32, commits: &[(u32, &str)]) {
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(fixture_run(run).join("metrics.json")).unwrap()).unwrap();
+    let stories = m["stories"].as_object_mut().unwrap();
+    stories.retain(|k, _| k.parse::<u32>().unwrap() <= upto);
+    for (story, commit) in commits {
+        stories.get_mut(&story.to_string()).unwrap()["commit"] = serde_json::json!(commit);
+    }
+    std::fs::write(n.run_dir(run).join("metrics.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+}
+
+/// What the node writes while it scores a story: a file of the run changes, the story's record does not yet.
+fn scoring(n: &Node, run: &str, note: &str) {
+    std::fs::write(n.run_dir(run).join("progress.json"), format!(r#"{{"note":"{note}"}}"#)).unwrap();
+}
+
+/// One collector pass over the node into the lake in `state`, which must look at the run and report nothing wrong. The
+/// node's change feed leaves out writes newer than its settle margin, so the pass waits that long first.
+async fn pass(n: &Node, state: &Path, at: u64) {
+    tokio::time::sleep(Duration::from_nanos(dbench::changes::SETTLE_MARGIN_NS as u64) + POLL).await;
+    let store = state.join("collected");
+    let l = dbench::collector::Lake {
+        store: &store,
+        reference: &state.join("reference"),
+    };
+    let out = dbench::collector::collect_node_with(&ctx_for(n.base.clone()), NODE, l, &[], &Default::default(), &cadence(), at, true).await;
+    assert!(out.problems.is_empty(), "{:?}", out.problems);
+    assert!(out.runs.iter().any(|r| r.run == RUN), "the pass looked at the run: {out:?}");
+}
+
+fn story_ref_in(state: &Path, story: u32) -> Option<String> {
+    refs(&state.join(lake_code::CODE_REPO), &lake_code::story_ref(NODE, RUN, story))
+        .into_values()
+        .next()
+}
+
+#[tokio::test]
+async fn a_story_whose_commit_reached_the_lake_before_its_tag_still_gets_its_story_ref() {
+    // The harness commits a story's work, scores it, and only then tags the commit. A pass in between takes the commit;
+    // every later bundle leaves a tag out when the lake already holds what it points at.
+    let n = Node::start().await;
+    let ws = n.run_repo_at(RUN, 1);
+    std::fs::write(n.shared.cfg.repo.join(RUN_COMBINATION).join("config.sh"), "").unwrap();
+    record_stories(&n, RUN, 1, &[]);
+    let state = lake("tag-after").parent().unwrap().to_path_buf();
+    pass(&n, &state, 1).await;
+    let stories = story_commits(RUN);
+
+    n.run_repo_at(RUN, 2);
+    git(&ws, &["tag", "-d", "story-02"]); // being scored: committed, not yet tagged or recorded
+    scoring(&n, RUN, "story 2");
+    pass(&n, &state, 2).await;
+    let main = lake_code::head_ref(NODE, RUN, "main");
+    assert_eq!(
+        refs(&state.join(lake_code::CODE_REPO), &main).into_values().next().as_ref(),
+        Some(&stories[&2]),
+        "the lake took story 2's commit"
+    );
+    assert_eq!(story_ref_in(&state, 2), None, "no record of story 2 yet");
+
+    git(&ws, &["tag", "story-02", &stories[&2]]);
+    record_stories(&n, RUN, 2, &[]);
+    pass(&n, &state, 3).await;
+    assert_eq!(story_ref_in(&state, 2).as_ref(), Some(&stories[&2]));
+    assert_eq!(story_ref_in(&state, 1).as_ref(), Some(&stories[&1]));
+    std::fs::remove_dir_all(state).unwrap();
+}
+
+#[tokio::test]
+async fn a_story_run_again_whose_commit_reached_the_lake_before_its_tag_moved_has_its_story_ref_moved() {
+    let n = Node::start().await;
+    let ws = n.run_repo_at(RUN, 2);
+    std::fs::write(n.shared.cfg.repo.join(RUN_COMBINATION).join("config.sh"), "").unwrap();
+    record_stories(&n, RUN, 2, &[]);
+    let state = lake("moved-after").parent().unwrap().to_path_buf();
+    pass(&n, &state, 1).await;
+    let first = story_commits(RUN)[&2].clone();
+    assert_eq!(story_ref_in(&state, 2).as_ref(), Some(&first));
+
+    std::fs::write(ws.join("restart.txt"), "story 2 again\n").unwrap();
+    git(&ws, &["add", "restart.txt"]);
+    git(&ws, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "story 2: again"]);
+    let again = git(&ws, &["rev-parse", "HEAD"]).trim().to_string();
+    scoring(&n, RUN, "story 2 again");
+    pass(&n, &state, 2).await;
+    assert_eq!(
+        refs(&state.join(lake_code::CODE_REPO), &lake_code::head_ref(NODE, RUN, "main")).into_values().next().as_ref(),
+        Some(&again),
+        "the lake took the new commit"
+    );
+    assert_eq!(story_ref_in(&state, 2).as_ref(), Some(&first), "the record still names the first commit");
+
+    git(&ws, &["tag", "-f", "story-02", &again]);
+    record_stories(&n, RUN, 2, &[(2, &again)]);
+    pass(&n, &state, 3).await;
+    assert_eq!(story_ref_in(&state, 2).as_ref(), Some(&again));
+    std::fs::remove_dir_all(state).unwrap();
+}
+
 #[tokio::test]
 async fn a_node_without_the_code_route_still_has_its_files_pulled_and_the_missing_route_is_logged() {
     // TC-B2

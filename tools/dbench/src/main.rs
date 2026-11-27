@@ -107,15 +107,12 @@ async fn main() -> Result<()> {
         Cmd::Analyse(args) => dbench::analytics::cmd_analyse(&args, cli.json),
         Cmd::Stalls(args) => dbench::stalls::cmd_stalls(&args, cli.json),
         Cmd::CodeImport(args) => {
-            let state = match args.state {
-                Some(s) => s,
-                None => {
-                    let ctx = Ctx::load(cli.config, cli.json)?;
-                    let store = ctx.collect.store.clone().context("--state, or [collect] store in nodes.toml")?;
-                    store.parent().context("[collect] store has no parent folder")?.to_path_buf()
-                }
-            };
+            let state = lake_state(args.state, cli.config, cli.json)?;
             dbench::lake_code::cmd_code_import(&state, cli.json)
+        }
+        Cmd::CodeStoryRefs(args) => {
+            let state = lake_state(args.state, cli.config, cli.json)?;
+            dbench::lake_code::cmd_code_story_refs(&state, args.apply, cli.json)
         }
         Cmd::Collect(args) => dbench::collector::cmd_collect(&Ctx::load(cli.config, cli.json)?, &args).await,
         Cmd::Release { node } => client::cmd_release(&Ctx::load(cli.config, cli.json)?, &node).await,
@@ -141,4 +138,14 @@ async fn main() -> Result<()> {
             .await
         }
     }
+}
+
+/// The lake's state folder: the one given, else the parent of `[collect] store` in nodes.toml.
+fn lake_state(given: Option<std::path::PathBuf>, config: Option<std::path::PathBuf>, json: bool) -> Result<std::path::PathBuf> {
+    if let Some(state) = given {
+        return Ok(state);
+    }
+    let ctx = Ctx::load(config, json)?;
+    let store = ctx.collect.store.clone().context("--state, or [collect] store in nodes.toml")?;
+    Ok(store.parent().context("[collect] store has no parent folder")?.to_path_buf())
 }

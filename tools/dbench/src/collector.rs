@@ -829,13 +829,24 @@ async fn collect_one(api: &Api, node: &str, lake: Lake<'_>, run: &str, cadence: 
 async fn pull_run_code(api: &crate::client::Api, lake: Lake<'_>, node: &str, run: &str) -> Option<String> {
     use crate::lake_code::{self, Pulled};
     let (code, segment) = code_place(lake, node, run);
-    let (owed, problem) = match lake_code::pull_code(api, &code, segment, run).await {
+    let (mut owed, mut problem) = match lake_code::pull_code(api, &code, segment, run).await {
         Ok(Pulled::NothingNew | Pulled::Applied { .. } | Pulled::NoCode(_)) => (false, None),
         Ok(Pulled::EndpointMissing) => {
             (true, Some(format!("{}: {run}: needs the new dbench (no /v1/runs/code)", lake_code::E_CODE_ENDPOINT_MISSING)))
         }
         Err(e) => (true, Some(format!("{run}: code: {e:#}"))),
     };
+    // A bundle can leave a story's tag out (lake_code): the record, pulled just before, says where each story ended.
+    if let (false, Some(dir)) = (owed, dest_dir(lake.store, lake.reference, node, run)) {
+        let (at, segment, name) = (code.clone(), segment.to_string(), run.to_string());
+        let set = tokio::task::spawn_blocking(move || lake_code::refs_from_record(&at, &segment, &name, &dir))
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|r| r);
+        if let Err(e) = set {
+            (owed, problem) = (true, Some(format!("{run}: code: story refs: {e:#}")));
+        }
+    }
     let noted = if owed { lake_code::mark_pending(&code, segment, run) } else { lake_code::clear_pending(&code, segment, run) };
     match (problem, noted) {
         (p, Ok(())) => p,

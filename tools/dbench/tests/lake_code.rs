@@ -279,3 +279,73 @@ fn a_short_recorded_commit_is_the_one_commit_of_the_run_it_begins_and_one_of_ano
     assert_eq!((listed[0].code, listed[0].story), (E_CODE_STORY_MISSING, Some(2)));
     fs::remove_dir_all(s).unwrap();
 }
+
+/// The lake as the collector could leave it: the run's commits taken, story 1's label with them, story 2's lost, and
+/// story 3's naming an earlier commit than the record does.
+fn lake_with_lost_and_stale_story_refs(tag: &str) -> (PathBuf, BTreeMap<u32, String>) {
+    let s = state(tag);
+    import(&s);
+    let code = s.join(lake_code::CODE_REPO);
+    let stories = story_commits(&run_dir(&s, MLX));
+    git(&code, &["update-ref", "-d", &lake_code::story_ref(NODE, MLX, 2)]);
+    git(&code, &["update-ref", &lake_code::story_ref(NODE, MLX, 3), &stories[&1]]);
+    (s, stories)
+}
+
+fn repair(s: &Path, apply: bool) -> lake_code::RepairReport {
+    lake_code::repair_story_refs(&bench_lake::Lake::in_state_dir(s), &s.join(lake_code::CODE_REPO), apply).unwrap()
+}
+
+fn of_run<'a>(r: &'a lake_code::RepairReport, run: &str) -> Vec<&'a lake_code::StoryRefChange> {
+    r.changes.iter().filter(|c| c.run == run).collect()
+}
+
+#[test]
+fn a_repair_lists_lost_and_stale_story_refs_and_writes_nothing_until_applied() {
+    let (s, stories) = lake_with_lost_and_stale_story_refs("repair");
+    let code = s.join(lake_code::CODE_REPO);
+    let before = (refs(&code), objects(&code));
+
+    let dry = repair(&s, false);
+    assert!(!dry.applied);
+    let found: Vec<(u32, Option<&String>, &String)> =
+        of_run(&dry, MLX).iter().map(|c| (c.story, c.from.as_ref(), &c.to)).collect();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.contains(&(2, None, &stories[&2])), "{found:?}");
+    assert!(found.contains(&(3, Some(&stories[&1]), &stories[&3])), "{found:?}");
+    assert_eq!((refs(&code), objects(&code)), before, "a dry run writes nothing");
+
+    let applied = repair(&s, true);
+    assert_eq!(applied.changes, dry.changes);
+    for (n, commit) in &stories {
+        assert_eq!(refs(&code).get(&lake_code::story_ref(NODE, MLX, *n)), Some(commit), "story {n}");
+    }
+    assert_eq!(objects(&code), before.1, "only refs are written");
+    assert!(repair(&s, true).changes.is_empty(), "nothing left to do");
+    fs::remove_dir_all(s).unwrap();
+}
+
+#[test]
+fn a_story_whose_commit_the_lake_does_not_hold_is_listed_and_given_no_ref() {
+    let (s, _) = lake_with_lost_and_stale_story_refs("repair-gap");
+    let code = s.join(lake_code::CODE_REPO);
+    let metrics = run_dir(&s, MLX).join("metrics.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&fs::read(&metrics).unwrap()).unwrap();
+    m["stories"]["2"]["commit"] = serde_json::json!("0000000000000000000000000000000000000000");
+    fs::write(&metrics, serde_json::to_vec(&m).unwrap()).unwrap();
+
+    let report = repair(&s, true);
+    assert!(report.gaps.iter().any(|g| g.run == MLX && g.story == 2), "{:?}", report.gaps);
+    assert!(!refs(&code).contains_key(&lake_code::story_ref(NODE, MLX, 2)));
+    assert!(of_run(&report, MLX).iter().all(|c| c.story != 2));
+    fs::remove_dir_all(s).unwrap();
+}
+
+#[test]
+fn a_repair_of_a_state_without_a_code_repository_fails_and_makes_none() {
+    let s = state("repair-none");
+    let code = s.join(lake_code::CODE_REPO);
+    assert!(lake_code::repair_story_refs(&bench_lake::Lake::in_state_dir(&s), &code, false).is_err());
+    assert!(!code.exists());
+    fs::remove_dir_all(s).unwrap();
+}

@@ -7,6 +7,10 @@
 //! Two writers fill it: `import_bundles`, once, from the `workspace.bundle` files already in the lake, and the
 //! collector (`apply_code`), from each node's code endpoint. git runs through bench-lake's `git_command`, which sees
 //! no user or system configuration.
+//!
+//! A bundle cannot be relied on for the story tags: git leaves a tag out when the commit it names is one the caller
+//! said it holds, and the harness tags a story's commit after the collector may already have taken it. So the story
+//! refs are also set from the run's record (`refs_from_record`, after each pull; `repair_story_refs`, over the lake).
 
 use anyhow::{bail, Context, Result};
 use bench_lake::code::{git_command, BUNDLE_FILE};
@@ -24,6 +28,8 @@ const BRANCH_PREFIX: &str = "refs/heads/";
 pub const FULL_COMMIT_LEN: usize = 40;
 /// The shortest recorded commit taken as a prefix; shorter could match by chance.
 pub const MIN_COMMIT_PREFIX: usize = 7;
+/// The run's record of its stories, each with the commit it ended on.
+const METRICS_FILE: &str = "metrics.json";
 
 /// The bundle does not verify, or git could not take it.
 pub const E_CODE_BAD_BUNDLE: &str = "E-CODE-BAD-BUNDLE";
@@ -261,6 +267,170 @@ fn story_updates(code: &Path, lake: &Lake, copy: &RunRef, node: &str, problems: 
         }
     }
     Ok(out)
+}
+
+/// Every commit reachable from the run's own heads; none when the run has no head (git refuses a pattern that matches
+/// nothing).
+fn commits_if_any(code: &Path, node: &str, run: &str) -> Result<BTreeSet<String>> {
+    if refs_under(code, &format!("{}/{HEADS}", run_prefix(node, run)))?.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    run_commits(code, node, run)
+}
+
+/// One story ref that differs from the run's record: missing (`from` is None) or naming another commit.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct StoryRefChange {
+    pub node: String,
+    pub run: String,
+    pub story: u32,
+    pub from: Option<String>,
+    pub to: String,
+}
+
+/// A story the record names whose ref cannot be made from what the lake holds.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct StoryRefGap {
+    pub node: String,
+    pub run: String,
+    pub story: u32,
+    pub detail: String,
+}
+
+/// The story refs of one run set against its record. Nothing is written.
+fn compare_with_record(
+    code: &Path,
+    node: &str,
+    run: &str,
+    metrics: &serde_json::Value,
+) -> Result<(Vec<StoryRefChange>, Vec<StoryRefGap>, usize)> {
+    let (mut changes, mut gaps, mut right) = (Vec::new(), Vec::new(), 0);
+    let Some(stories) = metrics.get("stories").and_then(|s| s.as_object()) else {
+        return Ok((changes, gaps, right));
+    };
+    let held = refs_under(code, &format!("{}/{STORY}", run_prefix(node, run)))?;
+    let commits = commits_if_any(code, node, run)?;
+    for (key, story) in stories {
+        let Ok(n) = key.parse::<u32>() else { continue };
+        let gap = |detail: String| StoryRefGap { node: node.to_string(), run: run.to_string(), story: n, detail };
+        let Some(recorded) = story.get("commit").and_then(|c| c.as_str()) else {
+            if !held.contains_key(&story_ref(node, run, n)) {
+                gaps.push(gap("no commit recorded".to_string()));
+            }
+            continue;
+        };
+        let from = held.get(&story_ref(node, run, n));
+        match resolve_commit(recorded, &commits) {
+            Some(to) if from == Some(&to) => right += 1,
+            Some(to) => changes.push(StoryRefChange {
+                node: node.to_string(),
+                run: run.to_string(),
+                story: n,
+                from: from.cloned(),
+                to,
+            }),
+            // A ref that already names the recorded commit is right, whether or not a head still reaches it.
+            None if recorded.len() >= MIN_COMMIT_PREFIX && from.is_some_and(|c| c.starts_with(&recorded.to_ascii_lowercase())) => right += 1,
+            None => gaps.push(gap(format!("the lake does not hold {recorded} for this run"))),
+        }
+    }
+    Ok((changes, gaps, right))
+}
+
+fn write_changes(code: &Path, changes: &[StoryRefChange]) -> Result<()> {
+    let updates = changes.iter().map(|c| (story_ref(&c.node, &c.run, c.story), c.to.clone())).collect();
+    update_refs(code, &updates)
+}
+
+/// Sets the run's story refs to the commits its record in `run_dir` names, for those the lake holds. A story whose commit
+/// has not arrived is left for a later look; a run with no record yet has nothing to set. Returns how many refs moved.
+pub fn refs_from_record(lake_code: &Path, node: &str, run: &str, run_dir: &Path) -> Result<usize> {
+    check_names(node, run)?;
+    if !run_dir.join(METRICS_FILE).exists() {
+        return Ok(0);
+    }
+    let bytes = bench_lake::read_regular(run_dir, Path::new(METRICS_FILE))
+        .map_err(|e| anyhow::anyhow!("{E_CODE_NO_RECORD}: {METRICS_FILE}: {e:?}"))?;
+    let metrics = serde_json::from_slice(&bytes).with_context(|| format!("{E_CODE_NO_RECORD}: {METRICS_FILE}"))?;
+    let (changes, _, _) = compare_with_record(lake_code, node, run, &metrics)?;
+    write_changes(lake_code, &changes)?;
+    Ok(changes.len())
+}
+
+/// What a repair of the lake's story refs found and, with `apply`, wrote.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RepairReport {
+    pub applied: bool,
+    pub copies: usize,
+    pub already_right: usize,
+    pub changes: Vec<StoryRefChange>,
+    pub gaps: Vec<StoryRefGap>,
+    /// Copies whose record could not be read.
+    pub unread: Vec<String>,
+}
+
+/// Sets every copy's story refs from its record. Without `apply` nothing is written.
+pub fn repair_story_refs(lake: &Lake, lake_code: &Path, apply: bool) -> Result<RepairReport> {
+    if !lake_code.join("HEAD").is_file() {
+        bail!("no code repository at {}", lake_code.display());
+    }
+    let mut report = RepairReport { applied: apply, ..Default::default() };
+    for copy in &lake.discover().runs {
+        let node = node_of(copy).to_string();
+        if check_names(&node, &copy.id).is_err() {
+            report.unread.push(format!("{node} {}: not a name the code repository takes", copy.id));
+            continue;
+        }
+        let metrics = match lake.value(copy, &Record::Metrics) {
+            Ok(m) => m,
+            Err(a) => {
+                report.unread.push(format!("{node} {}: {a:?}", copy.id));
+                continue;
+            }
+        };
+        report.copies += 1;
+        let (changes, gaps, right) = compare_with_record(lake_code, &node, &copy.id, &metrics)?;
+        if apply {
+            write_changes(lake_code, &changes)?;
+        }
+        report.already_right += right;
+        report.changes.extend(changes);
+        report.gaps.extend(gaps);
+    }
+    Ok(report)
+}
+
+/// `dbench code-story-refs`: the report on stdout (JSON with --json).
+pub fn cmd_code_story_refs(state: &Path, apply: bool, json: bool) -> Result<()> {
+    let report = repair_story_refs(&Lake::in_state_dir(state), &state.join(CODE_REPO), apply)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    let (add, moved): (Vec<_>, Vec<_>) = report.changes.iter().partition(|c| c.from.is_none());
+    for c in &add {
+        println!("ADD    {} {} story {}: {}", c.node, c.run, c.story, c.to);
+    }
+    for c in &moved {
+        println!("MOVE   {} {} story {}: {} to {}", c.node, c.run, c.story, c.from.as_deref().unwrap_or_default(), c.to);
+    }
+    for g in &report.gaps {
+        println!("CANNOT {} {} story {}: {}", g.node, g.run, g.story, g.detail);
+    }
+    for u in &report.unread {
+        println!("UNREAD {u}");
+    }
+    println!(
+        "{}: {} run copies; {} story refs right, {} to add, {} to move, {} cannot be made, {} copies unread",
+        if report.applied { "applied" } else { "dry run, nothing written" },
+        report.copies,
+        report.already_right,
+        add.len(),
+        moved.len(),
+        report.gaps.len(),
+        report.unread.len()
+    );
+    Ok(())
 }
 
 /// Takes every `workspace.bundle` in the lake into the code repository at `lake_code`, with a story ref for each story
