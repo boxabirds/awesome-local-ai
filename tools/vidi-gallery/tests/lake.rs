@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const NODE: &str = "node-t";
@@ -172,6 +173,13 @@ fn network_address() -> IpAddr {
     ip
 }
 
+/// Every gallery gives its first build the same ports, so tests that start a build's server take turns.
+static BUILD_PORTS: Mutex<()> = Mutex::new(());
+
+fn own_the_build_ports() -> MutexGuard<'static, ()> {
+    BUILD_PORTS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// An `npm` that installs and builds nothing, and an `npx wrangler dev` that serves the checkout on the port it is given.
 fn fake_node(w: &World) {
     let npm = "#!/bin/sh\n[ \"$1\" = ci ] && mkdir -p node_modules\nexit 0\n";
@@ -197,6 +205,7 @@ fn failing_build(w: &World, exec_status: i32) -> PathBuf {
 /// Opens a run whose package.json has this build command, with an npm that fails `run build`: the build's state, its
 /// page if it is running, and the npm calls.
 fn open_failing(tag: &str, build: &str, exec_status: i32) -> (serde_json::Value, Option<String>, String) {
+    let _ports = own_the_build_ports();
     let w = World::new(tag);
     let package = serde_json::json!({ "scripts": { "build": build } }).to_string();
     w.add_run_with("built", &[1], true, &[("package.json", &package)]);
@@ -241,6 +250,119 @@ fn a_failed_build_with_no_type_check_is_not_retried() {
     assert!(!calls.contains("exec"), "{calls}");
 }
 
+/// More install output than the gallery quotes in an error, so the conflict's code is not in the quoted tail.
+const LONG_OUTPUT_BYTES: usize = 4000;
+const PEER_NOTE: &str = "installed without the peer check";
+
+/// An `npm` whose plain `ci` fails with `code`, and whose `ci --legacy-peer-deps` ends with `legacy_status`; every call
+/// is logged. Everything else succeeds.
+fn conflicting_install(w: &World, code: &str, legacy_status: i32) -> PathBuf {
+    fake_node(w);
+    let log = w.root.join("npm-calls.log");
+    let npm = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n[ \"$1\" = ci ] || exit 0\ncase \"$*\" in\n  *--legacy-peer-deps*) [ {legacy_status} = 0 ] && mkdir -p node_modules; echo 'second failure'; exit {legacy_status} ;;\nesac\necho 'npm error code {code}'\nprintf '%{LONG_OUTPUT_BYTES}s\\n' end\nexit 1\n",
+        log.display()
+    );
+    std::fs::write(w.bin.join("npm"), npm).unwrap();
+    log
+}
+
+fn page_of(state: &serde_json::Value) -> String {
+    let port = state["port"].as_u64().unwrap_or_else(|| panic!("not running: {state}"));
+    let mut s = TcpStream::connect(("127.0.0.1", port as u16)).expect("the build's port");
+    write!(s, "GET / HTTP/1.0\r\n\r\n").unwrap();
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    raw
+}
+
+/// Everything the story review asks of a run: a scope in the checkout, all its stories finished, and a final score.
+fn make_reviewable(w: &World, run: &Path, stories: &[u64]) {
+    let scope = w.repo.join("benchmarks/vidi/scope");
+    std::fs::create_dir_all(&scope).unwrap();
+    std::fs::write(scope.join("canvas.json"), serde_json::json!({"stories": stories}).to_string()).unwrap();
+    let mut metrics: serde_json::Value = serde_json::from_slice(&std::fs::read(run.join("metrics.json")).unwrap()).unwrap();
+    for story in stories {
+        metrics["stories"][story.to_string()]["finished"] = serde_json::json!(1.0);
+    }
+    std::fs::write(run.join("metrics.json"), metrics.to_string()).unwrap();
+    std::fs::write(run.join("run-status.json"), r#"{"state": "finished"}"#).unwrap();
+    std::fs::write(run.join("accept-final-summary.json"), r#"{"passed": 3, "total": 4}"#).unwrap();
+    // the story review compares one spec family, taken from the private checkout's latest tag
+    let private = w.root.join("awesome-local-ai-bench-private");
+    git(&private, &["init", "-q"]);
+    git(&private, &["commit", "-q", "--allow-empty", "-m", "pack"]);
+    git(&private, &["tag", "vidi-v2.0"]);
+}
+
+/// Opens a run's final build with such an npm: the build's state, its page if it is running, and the npm calls.
+fn open_conflicting(tag: &str, code: &str, legacy_status: i32) -> (serde_json::Value, Option<String>, String) {
+    let _ports = own_the_build_ports();
+    let w = World::new(tag);
+    w.add_run("built", &[1], true);
+    let log = conflicting_install(&w, code, legacy_status);
+    let g = start(&w);
+    let slug = format!("{SLUG_PREFIX}built");
+    let state = opened(g.port, &slug);
+    let page = state["port"].is_u64().then(|| page_of(&state));
+    let _ = request(g.port, "POST", &format!("/api/stop/{slug}"));
+    (state, page, std::fs::read_to_string(log).unwrap_or_default())
+}
+
+// 27 Nov 2026: builds whose agent-written dependencies conflict could not be opened at all
+#[test]
+fn a_build_with_conflicting_dependencies_is_installed_without_the_peer_check_and_says_so() {
+    let (state, page, calls) = open_conflicting("peers", "ERESOLVE", 0);
+    assert_eq!(state["state"], "running", "{state}");
+    assert!(page.as_deref().is_some_and(|p| p.contains(PEER_NOTE)), "{page:?}");
+    assert!(calls.lines().any(|c| c == "ci --ignore-scripts --no-audit --no-fund --legacy-peer-deps"), "{calls}");
+}
+
+#[test]
+fn conflicting_dependencies_that_also_fail_without_the_peer_check_report_the_first_failure() {
+    let (state, _, _) = open_conflicting("peers-bad", "ERESOLVE", 1);
+    assert_eq!(state["state"], "failed", "{state}");
+    assert!(state["error"].as_str().is_some_and(|e| !e.contains("second failure")), "{state}");
+}
+
+#[test]
+fn an_install_that_fails_for_another_reason_is_not_retried() {
+    let (state, _, calls) = open_conflicting("no-registry", "E404", 0);
+    assert_eq!(state["state"], "failed", "{state}");
+    assert!(!calls.contains("legacy"), "{calls}");
+}
+
+#[test]
+fn a_story_build_cloned_from_a_store_installed_without_the_peer_check_says_so_too() {
+    let _ports = own_the_build_ports();
+    let w = World::new("peers-stories");
+    make_reviewable(&w, &w.add_run("built", &[1, 2], true), &[1, 2]);
+    let log = conflicting_install(&w, "ERESOLVE", 0);
+    let g = start(&w);
+    let pages: Vec<String> = [1, 2]
+        .iter()
+        .map(|story| {
+            let (status, v) = request(g.port, "POST", &format!("/api/review/open/{story}/0"));
+            assert_eq!(status, 200, "{v}");
+            let slug = format!("{SLUG_PREFIX}built@{story:02}");
+            let started = Instant::now();
+            let state = loop {
+                let (_, all) = request(g.port, "GET", "/api/status");
+                if all[&slug]["state"] != "preparing" || started.elapsed() > START_DEADLINE {
+                    break all[&slug].clone();
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            let page = page_of(&state);
+            let _ = request(g.port, "POST", &format!("/api/stop/{slug}"));
+            page
+        })
+        .collect();
+    let calls = std::fs::read_to_string(log).unwrap_or_default();
+    assert!(pages.iter().all(|p| p.contains(PEER_NOTE)), "{pages:?}");
+    assert_eq!(calls.lines().filter(|c| c.contains("legacy")).count(), 1, "the second story reuses the first one's store: {calls}");
+}
+
 /// Opens `slug` and waits for its server: the build's state once it is no longer being prepared.
 fn opened(port: u16, slug: &str) -> serde_json::Value {
     let (status, v) = request(port, "POST", &format!("/api/open/{slug}"));
@@ -257,6 +379,7 @@ fn opened(port: u16, slug: &str) -> serde_json::Value {
 
 #[test]
 fn bound_to_every_address_an_opened_build_answers_on_the_network_with_its_banner() {
+    let _ports = own_the_build_ports();
     let w = World::new("bind-build");
     w.add_run("built", &[1], true);
     fake_node(&w);

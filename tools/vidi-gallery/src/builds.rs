@@ -98,6 +98,15 @@ pub const MODULE_STORES_KEPT: usize = 6;
 const USED_SUFFIX: &str = ".used";
 /// A store being made: `<key>.tmp`, renamed to `<key>` when complete.
 const TMP_SUFFIX: &str = ".tmp";
+/// Installs exactly what package-lock.json names, running none of the packages' scripts.
+const INSTALL: [&str; 4] = ["ci", "--ignore-scripts", "--no-audit", "--no-fund"];
+/// Added when the packages' declared peer dependencies contradict each other, which npm otherwise refuses to install.
+const NO_PEER_CHECK: &str = "--legacy-peer-deps";
+/// npm's code for that refusal.
+const PEER_CONFLICT: &str = "ERESOLVE";
+/// Marks a node_modules installed that way. Inside it, so a copy of a shared store carries the mark with it.
+const PEERS_MARKER: &str = "node_modules/.gallery-peers-unchecked";
+const PEERS_NOTE: &str = "dependencies conflict: installed without the peer check";
 /// Marks a workspace that was built with its type check left out, because the full build failed.
 const UNCHECKED_MARKER: &str = ".gallery-unchecked";
 /// Put before such a build's banner text, so a reviewer sees it first.
@@ -156,7 +165,7 @@ pub async fn prepare(ws: &Path, cache: &Path) -> anyhow::Result<()> {
         let _busy = Busy::new(&key);
         std::fs::create_dir_all(&modules)?;
         if !shared.is_dir() {
-            run("npm", &["ci", "--ignore-scripts", "--no-audit", "--no-fund"], ws).await?;
+            install(ws).await?;
             let tmp = modules.join(format!("{key}{TMP_SUFFIX}"));
             let _ = std::fs::remove_dir_all(&tmp);
             clone_tree("node_modules", &tmp.display().to_string(), ws).await?;
@@ -169,6 +178,27 @@ pub async fn prepare(ws: &Path, cache: &Path) -> anyhow::Result<()> {
         std::fs::write(ws.join(PREPARED_MARKER), &key)?;
     }
     tidy(cache.to_path_buf()).await;
+    Ok(())
+}
+
+/// `npm ci`. When npm refuses because of conflicting peer dependencies (an agent that installed with the check off
+/// leaves such a lock file), the same packages are installed without the check and node_modules is marked so the banner
+/// says so. If that fails too, the first failure is the one reported.
+async fn install(ws: &Path) -> anyhow::Result<()> {
+    let (ok, output) = outcome("npm", &INSTALL, ws).await?;
+    if ok {
+        return Ok(());
+    }
+    let failed = failure("npm", &INSTALL, &output);
+    if !output.contains(PEER_CONFLICT) {
+        return Err(failed);
+    }
+    if run("npm", &[&INSTALL[..], &[NO_PEER_CHECK]].concat(), ws).await.is_err() {
+        return Err(failed);
+    }
+    let marker = ws.join(PEERS_MARKER);
+    std::fs::create_dir_all(marker.parent().unwrap_or(ws))?;
+    std::fs::write(marker, format!("{failed:#}"))?;
     Ok(())
 }
 
@@ -421,8 +451,10 @@ impl Builds {
             ws
         };
         let mut banner = spec.banner;
-        if ws.join(UNCHECKED_MARKER).is_file() {
-            banner.text = format!("{UNCHECKED_NOTE} · {}", banner.text);
+        for (marker, note) in [(UNCHECKED_MARKER, UNCHECKED_NOTE), (PEERS_MARKER, PEERS_NOTE)] {
+            if ws.join(marker).is_file() {
+                banner.text = format!("{note} · {}", banner.text);
+            }
         }
         self.step(&spec.slug, "starting wrangler dev").await;
 
@@ -507,7 +539,7 @@ impl Builds {
             let _ = std::fs::remove_dir_all(ws.join(leftover));
         }
         self.step(slug, "installing dependencies (no install scripts)").await;
-        run("npm", &["ci", "--ignore-scripts", "--no-audit", "--no-fund"], &ws).await?;
+        install(ws).await?;
         self.step(slug, "building").await;
         build(ws).await?;
         Ok(())
@@ -585,6 +617,20 @@ impl Drop for Group {
 
 /// Run a step of a build in its own process group, killed if the step is dropped before it ends.
 async fn run(cmd: &str, args: &[&str], cwd: &Path) -> anyhow::Result<()> {
+    match outcome(cmd, args, cwd).await? {
+        (true, _) => Ok(()),
+        (false, output) => Err(failure(cmd, args, &output)),
+    }
+}
+
+/// What a failed step says: the end of its output.
+fn failure(cmd: &str, args: &[&str], output: &str) -> anyhow::Error {
+    let tail = &output[output.len().saturating_sub(LOG_TAIL_BYTES)..];
+    anyhow::anyhow!("{cmd} {} failed: {tail}", args.join(" "))
+}
+
+/// Run a step as `run` does: whether it succeeded, and everything it printed.
+async fn outcome(cmd: &str, args: &[&str], cwd: &Path) -> anyhow::Result<(bool, String)> {
     let child = tokio::process::Command::new(cmd)
         .args(args)
         .current_dir(cwd)
@@ -598,12 +644,7 @@ async fn run(cmd: &str, args: &[&str], cwd: &Path) -> anyhow::Result<()> {
     // Reaped: its pid, and so its group id, can now be another process's.
     std::mem::forget(group);
     let out = out?;
-    if !out.status.success() {
-        let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).to_string();
-        let tail = &text[text.len().saturating_sub(LOG_TAIL_BYTES)..];
-        anyhow::bail!("{cmd} {} failed: {tail}", args.join(" "));
-    }
-    Ok(())
+    Ok((out.status.success(), String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).to_string()))
 }
 
 async fn wait_ready(upstream: SocketAddr, log: &Path) -> anyhow::Result<()> {

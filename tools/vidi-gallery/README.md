@@ -147,6 +147,11 @@ built outside the harness and has no per-story history).
 3. puts a proxy in front that adds a banner (setup, run, held-out score) in the setup's colour and
    prefixes the window title. HTTP and WebSockets (live sync) pass through untouched.
 
+When `npm ci` refuses because the packages' peer dependencies conflict (`ERESOLVE`, usual when the
+agent installed with `--legacy-peer-deps`), the same locked packages are installed with that flag,
+and the banner starts "dependencies conflict: installed without the peer check". Any other install
+failure leaves the build unopened.
+
 When `npm run build` fails and has a type check in it (`tsc`), the other steps are run without the
 check, and the banner starts "type check failed: built without the type check". A type error, often
 in the agent's own tests, doesn't stop the app being bundled. Any other failure leaves the build
