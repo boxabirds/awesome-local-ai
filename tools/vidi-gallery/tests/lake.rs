@@ -66,10 +66,18 @@ impl World {
     /// A run in the lake: run.json, metrics.json naming each story's commit, and (unless `code` is false) its code in code.git,
     /// one commit per story adding `story-NN.txt`, with the story refs dbench makes.
     fn add_run(&self, name: &str, stories: &[u64], code: bool) -> PathBuf {
+        self.add_run_with(name, stories, code, &[])
+    }
+
+    /// The same, with these files (name, contents) in the run's code.
+    fn add_run_with(&self, name: &str, stories: &[u64], code: bool, files: &[(&str, &str)]) -> PathBuf {
         let id = format!("{ID_PREFIX}{name}");
         let src = self.root.join("src").join(name);
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q"]);
+        for (file, text) in files {
+            std::fs::write(src.join(file), text).unwrap();
+        }
         let mut commits = serde_json::Map::new();
         for &s in stories {
             std::fs::write(src.join(format!("story-{s:02}.txt")), format!("{s}\n")).unwrap();
@@ -172,6 +180,65 @@ fn fake_node(w: &World) {
         std::fs::write(w.bin.join(name), text).unwrap();
         Command::new("chmod").arg("+x").arg(w.bin.join(name)).status().unwrap();
     }
+}
+
+/// An `npm` whose `run build` fails and whose `exec -c <command>` ends with `exec_status`; every call is logged.
+fn failing_build(w: &World, exec_status: i32) -> PathBuf {
+    fake_node(w);
+    let log = w.root.join("npm-calls.log");
+    let npm = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$1\" in\n  ci) mkdir -p node_modules ;;\n  run) echo \"error TS2339: Property 'style' does not exist\"; exit 2 ;;\n  exec) exit {exec_status} ;;\nesac\n",
+        log.display()
+    );
+    std::fs::write(w.bin.join("npm"), npm).unwrap();
+    log
+}
+
+/// Opens a run whose package.json has this build command, with an npm that fails `run build`: the build's state, its
+/// page if it is running, and the npm calls.
+fn open_failing(tag: &str, build: &str, exec_status: i32) -> (serde_json::Value, Option<String>, String) {
+    let w = World::new(tag);
+    let package = serde_json::json!({ "scripts": { "build": build } }).to_string();
+    w.add_run_with("built", &[1], true, &[("package.json", &package)]);
+    let log = failing_build(&w, exec_status);
+    let g = start(&w);
+    let slug = format!("{SLUG_PREFIX}built");
+    let state = opened(g.port, &slug);
+    let page = state["port"].as_u64().map(|p| {
+        let mut s = TcpStream::connect(("127.0.0.1", p as u16)).expect("the build's port");
+        write!(s, "GET / HTTP/1.0\r\n\r\n").unwrap();
+        let mut raw = String::new();
+        s.read_to_string(&mut raw).unwrap();
+        raw
+    });
+    // stopped before anything is asserted, so a failure leaves no server holding its port
+    let _ = request(g.port, "POST", &format!("/api/stop/{slug}"));
+    (state, page, std::fs::read_to_string(log).unwrap_or_default())
+}
+
+const NOTE: &str = "built without the type check";
+
+// 26 Nov 2026: a build whose agent-written test file failed the type check could not be opened at all
+#[test]
+fn a_build_whose_type_check_fails_is_built_without_it_and_says_so() {
+    let (state, page, calls) = open_failing("untyped", "tsc --noEmit && tsc -p tsconfig.worker.json && vite build", 0);
+    assert_eq!(state["state"], "running", "{state}");
+    assert!(page.as_deref().is_some_and(|p| p.contains(NOTE)), "{page:?}");
+    assert!(calls.lines().any(|c| c == "exec -c vite build"), "{calls}");
+}
+
+#[test]
+fn a_build_that_also_fails_without_the_type_check_reports_the_first_failure() {
+    let (state, _, _) = open_failing("untyped-bad", "tsc --noEmit && vite build", 1);
+    assert_eq!(state["state"], "failed", "{state}");
+    assert!(state["error"].as_str().is_some_and(|e| e.contains("TS2339")), "{state}");
+}
+
+#[test]
+fn a_failed_build_with_no_type_check_is_not_retried() {
+    let (state, _, calls) = open_failing("plain-bad", "vite build", 0);
+    assert_eq!(state["state"], "failed", "{state}");
+    assert!(!calls.contains("exec"), "{calls}");
 }
 
 /// Opens `slug` and waits for its server: the build's state once it is no longer being prepared.

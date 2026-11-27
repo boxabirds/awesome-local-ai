@@ -147,6 +147,16 @@ built outside the harness and has no per-story history).
 3. puts a proxy in front that adds a banner (setup, run, held-out score) in the setup's colour and
    prefixes the window title. HTTP and WebSockets (live sync) pass through untouched.
 
+When `npm run build` fails and has a type check in it (`tsc`), the other steps are run without the
+check, and the banner starts "type check failed: built without the type check". A type error, often
+in the agent's own tests, doesn't stop the app being bundled. Any other failure leaves the build
+unopened. Whether the scorer's build of the same code succeeded is a separate matter.
+
+Over plain `http` from another machine, a browser withholds `crypto.randomUUID` and the clipboard,
+which many builds call. The proxy puts a script first in every HTML page (`src/shim.js`) that
+supplies the ids and copying; reading the clipboard is refused there, as without permission. Where
+the browser provides them (this machine, or `https`) the script does nothing.
+
 The first open of a build installs and builds it, which takes about a minute; later opens reuse
 the cache. **Stop** ends it. Build *n* uses proxy port 7801+*n*, wrangler 7851+*n* and inspector
 7901+*n*, clear of the benchmark's ports (8787, 18010, 18787-18788, 19787). Each build holds its

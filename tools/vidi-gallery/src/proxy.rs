@@ -1,6 +1,7 @@
 //! A per-build reverse proxy: every request goes to the build's own `wrangler dev`, WebSocket
 //! upgrades are tunnelled through untouched (live sync), and HTML pages get a banner naming the
-//! setup and run, plus a title prefix. The build's own files are never modified.
+//! setup and run, plus a title prefix, and first of all a script supplying what a browser withholds
+//! over plain http. The build's own files are never modified.
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
@@ -17,6 +18,9 @@ use tokio::net::{TcpListener, TcpStream};
 type Body = BoxBody<Bytes, hyper::Error>;
 
 const BANNER_ID: &str = "vidi-gallery-banner";
+const SHIM_ID: &str = "vidi-gallery-shim";
+/// What the browser withholds from a page served over plain http to another machine (src/shim.js).
+const SHIM: &str = include_str!("shim.js");
 /// On top of anything the app draws.
 const BANNER_Z_INDEX: u64 = 2_147_483_647;
 const BANNER_OPACITY: f64 = 0.92;
@@ -46,13 +50,27 @@ pub fn snippet(b: &Banner) -> String {
     )
 }
 
-/// Insert the banner before the last `</body>` (any case), or append it if there is none.
+/// Insert the shim before anything the page runs, and the banner before the last `</body>` (any case) or at the end.
 pub fn inject(html: &str, b: &Banner) -> String {
     let lower = html.to_ascii_lowercase();
-    match lower.rfind("</body>") {
-        Some(at) => format!("{}{}{}", &html[..at], snippet(b), &html[at..]),
-        None => format!("{html}{}", snippet(b)),
-    }
+    let first = shim_place(&lower);
+    let last = lower.rfind("</body>").filter(|at| *at >= first).unwrap_or(html.len());
+    format!(
+        r#"{}<script id="{SHIM_ID}">{SHIM}</script>{}{}{}"#,
+        &html[..first],
+        &html[first..last],
+        snippet(b),
+        &html[last..]
+    )
+}
+
+/// Where the page's first script can go: just inside `<head>`, else after the doctype, else at the start.
+fn shim_place(lower: &str) -> usize {
+    let after_tag = |at: usize| lower[at..].find('>').map(|end| at + end + 1);
+    let head = lower.match_indices("<head").map(|(at, tag)| (at, lower[at + tag.len()..].chars().next()));
+    // `<header>` is not the head
+    let head = head.filter(|(_, next)| next.is_some_and(|c| c == '>' || c.is_ascii_whitespace())).map(|(at, _)| at).next();
+    head.and_then(after_tag).or_else(|| lower.find("<!doctype").and_then(after_tag)).unwrap_or(0)
 }
 
 fn full(b: Bytes) -> Body {
@@ -168,6 +186,25 @@ mod tests {
         assert!(at > out.find("<p>app</p>").unwrap() && at < out.find("</BODY>").unwrap());
         assert!(out.contains("qwen &lt;x&gt;") && out.contains("pointer-events:none"));
         assert!(out.contains(r#"var p="x run-1 · ""#));
+    }
+
+    /// The app's own scripts may call what the shim supplies as soon as they run, so it comes before all of them.
+    #[test]
+    fn the_shim_comes_first_in_the_head() {
+        let page = "<!DOCTYPE html><html><HEAD lang=\"en\"><script src=\"/app.js\"></script></head><body><header>h</header></body></html>";
+        let out = inject(page, &banner());
+        let at = out.find(SHIM_ID).expect("the shim");
+        assert!(at > out.find("<HEAD lang").unwrap() && at < out.find("/app.js").unwrap(), "{out}");
+        assert_eq!(out.matches(SHIM_ID).count(), 1);
+    }
+
+    #[test]
+    fn without_a_head_the_shim_follows_the_doctype_and_a_header_is_not_a_head() {
+        let out = inject("<!doctype html><header>h</header><script src=\"/app.js\"></script>", &banner());
+        let at = out.find(SHIM_ID).expect("the shim");
+        assert!(out.starts_with("<!doctype html><script"), "{out}");
+        assert!(at < out.find("<header>").unwrap(), "{out}");
+        assert!(inject("<div>fragment</div>", &banner()).starts_with("<script"));
     }
 
     #[test]

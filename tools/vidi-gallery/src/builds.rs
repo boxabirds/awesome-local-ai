@@ -98,6 +98,16 @@ pub const MODULE_STORES_KEPT: usize = 6;
 const USED_SUFFIX: &str = ".used";
 /// A store being made: `<key>.tmp`, renamed to `<key>` when complete.
 const TMP_SUFFIX: &str = ".tmp";
+/// Marks a workspace that was built with its type check left out, because the full build failed.
+const UNCHECKED_MARKER: &str = ".gallery-unchecked";
+/// Put before such a build's banner text, so a reviewer sees it first.
+const UNCHECKED_NOTE: &str = "type check failed: built without the type check";
+/// The commands that check types in these builds. The bundler does not need their output.
+const TYPE_CHECKERS: [&str; 2] = ["tsc", "vue-tsc"];
+const STEP_SEPARATOR: &str = "&&";
+const RUN_SCRIPT: &str = "npm run ";
+/// How far `npm run <script>` is followed when looking for a type check.
+const SCRIPT_DEPTH: usize = 3;
 /// What preparing adds to a checkout and stripping removes. The rest, its source and .git, stays:
 /// a few MB, and the review's task list reads its history.
 const PREPARED_PARTS: [&str; 3] = ["node_modules", "dist", ".wrangler"];
@@ -155,11 +165,60 @@ pub async fn prepare(ws: &Path, cache: &Path) -> anyhow::Result<()> {
             clone_tree(&shared.display().to_string(), "node_modules", ws).await?;
         }
         touch_store(&modules, &key);
-        run("npm", &["run", "build"], ws).await?;
+        build(ws).await?;
         std::fs::write(ws.join(PREPARED_MARKER), &key)?;
     }
     tidy(cache.to_path_buf()).await;
     Ok(())
+}
+
+/// `npm run build`. When it fails and has a type check in it, the other steps are run without it (a type error, often
+/// in the agent's own tests, does not stop the app from being bundled) and the workspace is marked so the banner says so.
+/// If those fail too, the first failure is the one reported.
+async fn build(ws: &Path) -> anyhow::Result<()> {
+    let marker = ws.join(UNCHECKED_MARKER);
+    let _ = std::fs::remove_file(&marker);
+    let Err(failed) = run("npm", &["run", "build"], ws).await else { return Ok(()) };
+    let package: serde_json::Value =
+        std::fs::read(ws.join("package.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let rest = package["scripts"].as_object().and_then(|s| without_type_check(s, s.get("build")?.as_str()?));
+    let Some(rest) = rest else { return Err(failed) };
+    if run("npm", &["exec", "-c", &rest], ws).await.is_err() {
+        return Err(failed);
+    }
+    std::fs::write(marker, format!("{failed:#}"))?;
+    Ok(())
+}
+
+type Scripts = serde_json::Map<String, serde_json::Value>;
+
+/// `command` with its type-check steps taken out; None when it has none, or nothing else.
+fn without_type_check(scripts: &Scripts, command: &str) -> Option<String> {
+    let (kept, checked) = unchecked_steps(scripts, command, 0);
+    (checked && !kept.is_empty()).then(|| kept.join(&format!(" {STEP_SEPARATOR} ")))
+}
+
+/// The steps of `command` that are not type checks, and whether any was. A script run by name is replaced by its own
+/// steps only when it has a type check in it.
+fn unchecked_steps(scripts: &Scripts, command: &str, depth: usize) -> (Vec<String>, bool) {
+    let (mut kept, mut checked) = (Vec::new(), false);
+    for step in command.split(STEP_SEPARATOR).map(str::trim).filter(|s| !s.is_empty()) {
+        if step.split_whitespace().next().is_some_and(|first| TYPE_CHECKERS.contains(&first)) {
+            checked = true;
+            continue;
+        }
+        let named = step.strip_prefix(RUN_SCRIPT).filter(|_| depth < SCRIPT_DEPTH);
+        if let Some(inner) = named.and_then(|n| scripts.get(n.trim())).and_then(|v| v.as_str()) {
+            let (inner_kept, inner_checked) = unchecked_steps(scripts, inner, depth + 1);
+            if inner_checked {
+                kept.extend(inner_kept);
+                checked = true;
+                continue;
+            }
+        }
+        kept.push(step.to_string());
+    }
+    (kept, checked)
 }
 
 /// `cp` flags for a copy-on-write copy of a folder that keeps its links: APFS clones on macOS; elsewhere a reflink where
@@ -196,6 +255,7 @@ fn to_trash(path: &Path, cache: &Path) {
 /// Fast (renames only); `empty_trash` does the slow part.
 pub fn strip(ws: &Path, cache: &Path) {
     let _ = std::fs::remove_file(ws.join(PREPARED_MARKER));
+    let _ = std::fs::remove_file(ws.join(UNCHECKED_MARKER));
     for part in PREPARED_PARTS {
         to_trash(&ws.join(part), cache);
     }
@@ -360,6 +420,10 @@ impl Builds {
             self.copy_install_build(&spec.slug, &spec.workspace, &ws, &dir).await?;
             ws
         };
+        let mut banner = spec.banner;
+        if ws.join(UNCHECKED_MARKER).is_file() {
+            banner.text = format!("{UNCHECKED_NOTE} · {}", banner.text);
+        }
         self.step(&spec.slug, "starting wrangler dev").await;
 
         let upstream_port = UPSTREAM_BASE + slot;
@@ -389,7 +453,7 @@ impl Builds {
 
         let proxy_port = PROXY_BASE + slot;
         let listener = TcpListener::bind(SocketAddr::new(self.listen, proxy_port)).await?;
-        let proxy = tokio::spawn(proxy::serve(listener, upstream, spec.banner));
+        let proxy = tokio::spawn(proxy::serve(listener, upstream, banner));
         let mut inner = self.inner.lock().await;
         inner.starting.remove(&spec.slug);
         inner.live.insert(spec.slug.clone(), Live { pgid, proxy, slot });
@@ -445,7 +509,7 @@ impl Builds {
         self.step(slug, "installing dependencies (no install scripts)").await;
         run("npm", &["ci", "--ignore-scripts", "--no-audit", "--no-fund"], &ws).await?;
         self.step(slug, "building").await;
-        run("npm", &["run", "build"], &ws).await?;
+        build(ws).await?;
         Ok(())
     }
 
@@ -649,6 +713,27 @@ mod tests {
         let mut inner = b.inner.lock().await;
         inner.states.insert(slug.into(), State::Running { port: 1 });
         inner.in_place.insert(slug.into(), ws.to_path_buf());
+    }
+
+    #[test]
+    fn the_type_check_is_taken_out_of_the_build_commands_agents_write() {
+        let scripts: Scripts = serde_json::from_value(serde_json::json!({
+            "build:client": "tsc -p tsconfig.json && vite build",
+            "build:worker": "wrangler deploy --dry-run",
+        }))
+        .unwrap();
+        for (command, rest) in [
+            ("tsc && vite build", Some("vite build")),
+            ("tsc -b && vite build --mode production", Some("vite build --mode production")),
+            ("tsc --noEmit && tsc --noEmit -p tsconfig.worker.json && vite build", Some("vite build")),
+            ("vue-tsc --noEmit && vite build", Some("vite build")),
+            ("npm run build:client && npm run build:worker", Some("vite build && npm run build:worker")),
+            ("vite build", None),
+            ("tsc --noEmit", None),
+            ("npm run build:worker", None),
+        ] {
+            assert_eq!(without_type_check(&scripts, command).as_deref(), rest, "{command}");
+        }
     }
 
     #[tokio::test]
