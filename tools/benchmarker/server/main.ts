@@ -1,6 +1,6 @@
 // benchmarker server: keeps the live state fresh in the background and serves the built React page.
 //
-//   node server/main.ts [--repo PATH] [--lake STATE] [--bench-lake PATH] [--port 7760] [--judge-url URL]
+//   node server/main.ts [--repo PATH] [--lake STATE] [--bench-lake PATH] [--port 7760] [--bind ADDRESS] [--judge-url URL]
 //   node server/main.ts --port 7769 --fixture e2e/fixture.json      (tests: fixed data, no lake, no dbench)
 //
 // The runs are read from the lake through bench-lake (`records`); the host checkout (--repo) gives the archived markers
@@ -27,6 +27,10 @@ const FETCH_EVERY_MS = 60_000;
 const DBENCH_EVERY_MS = 10_000;
 /** How often the warehouse is asked which story runs have a conversation. */
 const CONVERSATIONS_EVERY_MS = 10_000;
+const LOOPBACK = "127.0.0.1";
+/** What a machine is called on a private network: an address, a short name, mDNS or Tailscale. A public name made to
+ * point here (DNS rebinding) is none of these. */
+const PRIVATE_NAME = /^(\d+(\.\d+){3}|\[[0-9a-f:.]+\]|[a-z0-9-]+|[a-z0-9.-]+\.(local|ts\.net))$/i;
 const DEFAULT_CONVERSATIONS_URL = "http://127.0.0.1:7761";
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
@@ -41,6 +45,8 @@ const { values: args } = parseArgs({
     // The bench-lake command (default: the checkout's release build).
     "bench-lake": { type: "string" },
     port: { type: "string", default: String(DEFAULT_PORT) },
+    // the address listened on; 0.0.0.0 lets other machines use the page, its buttons included (there is no login)
+    bind: { type: "string", default: "127.0.0.1" },
     "judge-url": { type: "string", default: "http://127.0.0.1:7800/review" },
     // The private held-out suite, for the number of flows in each suite version (default: next to the repo).
     private: { type: "string" },
@@ -208,8 +214,11 @@ async function conversationsApi(req: import("node:http").IncomingMessage, res: i
 /** Changing requests come from the page only: its header, and its own origin when the browser sends one.
  * A page on another site can't set the header, so it can't queue or stop jobs through this server. */
 function fromPage(req: import("node:http").IncomingMessage): boolean {
+  if (req.headers["x-benchmarker"] !== "1") return false; // a header another site cannot send
   const origin = req.headers.origin;
-  return req.headers["x-benchmarker"] === "1" && (!origin || origin === `http://127.0.0.1:${args.port}` || origin === `http://localhost:${args.port}`);
+  if (!origin || origin === `http://${LOOPBACK}:${args.port}` || origin === `http://localhost:${args.port}`) return true;
+  // reached over the network: the page's own address, under a private name
+  return args.bind !== LOOPBACK && origin === `http://${req.headers.host}` && PRIVATE_NAME.test(new URL(origin).hostname);
 }
 
 async function body(req: import("node:http").IncomingMessage): Promise<Record<string, unknown>> {
@@ -296,6 +305,6 @@ createServer(async (req, res) => {
     "Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-store",
   });
   res.end(readFileSync(file));
-}).listen(Number(args.port), "127.0.0.1", () => {
-  console.log(`benchmarker: http://127.0.0.1:${args.port}  (build ${buildId()}${args.fixture ? ", fixture" : `, repo ${args.repo}, lake ${args.lake ?? "default"}`})`);
+}).listen(Number(args.port), args.bind, () => {
+  console.log(`benchmarker: http://${args.bind}:${args.port}  (build ${buildId()}${args.fixture ? ", fixture" : `, repo ${args.repo}, lake ${args.lake ?? "default"}`})`);
 });

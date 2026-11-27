@@ -124,7 +124,11 @@ same run under a new job id so it resumes at its first unfinished story.
 you to paste it (with the command to print it), checks the node answers, then saves it (mode 600).
 
 The job actions go through the `dbench` command line; the server accepts them only from the page (a
-header other sites can't send). **Setup** explains how to make a machine a node and what access each
+header other sites can't send).
+
+By default only this machine can reach the benchmarker. `--bind 0.0.0.0` lets other machines use it, buttons
+included, under an address, a short name, or a `.local` or `.ts.net` name. There is no login: whoever can reach it
+can queue and stop jobs, and read what the page shows. **Setup** explains how to make a machine a node and what access each
 part needs.
 
 ## By story

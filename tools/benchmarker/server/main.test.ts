@@ -3,9 +3,9 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
-import { createServer as listenOn } from "node:http";
+import { createServer as listenOn, request } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -65,6 +65,66 @@ afterAll(() => { process.env.PATH = PATH_BEFORE; delete process.env.GIT_ALLOW_PR
 afterAll(async () => {
   for (const s of started) await new Promise((ok) => { s.close(ok); s.closeAllConnections(); });
   rmSync(SCRATCH, { recursive: true, force: true });
+});
+
+/** This machine's address on its network. */
+function networkAddress(): string {
+  const found = Object.values(networkInterfaces()).flat().find((a) => a && a.family === "IPv4" && !a.internal);
+  if (!found) throw new Error("this test needs the machine to have a network address");
+  return found.address;
+}
+
+/** The status of a request sent to this machine under any Host name, as a browser that resolved that name to us would. */
+function statusAs(address: string, port: string, method: string, path: string, headers: Record<string, string>): Promise<number> {
+  return new Promise((ok, failed) => {
+    request({ host: address, port, method, path, headers }, (res) => { res.resume(); ok(res.statusCode ?? 0); }).on("error", failed).end();
+  });
+}
+
+const CANCEL = "/api/jobs/node-a/q/cancel";
+const fromThePage = (host: string) => ({ host, origin: `http://${host}`, "x-benchmarker": "1" });
+const REACHABLE = join(SCRATCH, "reachable.json");
+
+describe("by default only this machine reaches it", () => {
+  beforeAll(async () => {
+    writeFileSync(REACHABLE, j(BARE));
+    base = await startMain("--fixture", REACHABLE);
+  });
+
+  it("does not answer on the machine's network address, and takes changes from its own loopback page only", async () => {
+    const port = new URL(base).port;
+    await expect(statusAs(networkAddress(), port, "GET", "/api/state", {})).rejects.toThrow(/ECONNREFUSED/);
+    expect(await statusAs("127.0.0.1", port, "POST", CANCEL, fromThePage(`fc:${port}`))).toBe(403);
+    expect(await statusAs("127.0.0.1", port, "POST", CANCEL, fromThePage(`127.0.0.1:${port}`))).toBe(200);
+  });
+});
+
+describe("--bind: the page and its buttons from another machine", () => {
+  let port = "", address = "";
+  beforeAll(async () => {
+    writeFileSync(REACHABLE, j(BARE));
+    base = await startMain("--fixture", REACHABLE, "--bind", "0.0.0.0");
+    port = new URL(base).port;
+    address = networkAddress();
+  });
+
+  it("serves the page's data on the network address", async () => {
+    expect(await statusAs(address, port, "GET", "/api/state", {})).toBe(200);
+  });
+
+  it("takes a change from the page under every name the machine is reached by", async () => {
+    for (const name of [address, "fc", "box.local", "box.tail1234.ts.net", "[fd00::1]", "localhost"]) {
+      expect(await statusAs(address, port, "POST", CANCEL, fromThePage(`${name}:${port}`)), name).toBe(200);
+    }
+  });
+
+  it("still refuses a change another site sends, or one without the page's header", async () => {
+    const mine = `${address}:${port}`;
+    expect(await statusAs(address, port, "POST", CANCEL, { ...fromThePage(mine), origin: "http://elsewhere.example" })).toBe(403);
+    expect(await statusAs(address, port, "POST", CANCEL, { host: mine, origin: `http://${mine}` })).toBe(403);
+    // a public name pointed at this machine (DNS rebinding) makes Origin and Host agree: the name gives it away
+    expect(await statusAs(address, port, "POST", CANCEL, fromThePage(`rebound.example.com:${port}`))).toBe(403);
+  });
 });
 
 describe("loadFixture(): the fixed inputs of fixture mode", () => {
