@@ -4,7 +4,7 @@
 //! Playwright's own trace viewer, served locally, where each check is listed with its result and
 //! clicking it shows the page at that moment.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -203,7 +203,26 @@ pub struct Path_ {
     pub video: Option<String>,
 }
 
-fn walk(suite: &Value, out: &mut Vec<Path_>, root: &Path) {
+/// A reported file as a path relative to the recordings root. The report holds the full path the file had when it was
+/// recorded; when that isn't under `root` (the recordings were made elsewhere and copied here), it is the same file
+/// below the recording's own folder `dir`, if it is there. Nothing outside that folder is ever taken that way.
+fn recorded_file(reported: &Path, dir: &Path, root: &Path) -> Option<String> {
+    let here = if reported.starts_with(root) {
+        reported.to_path_buf()
+    } else {
+        let own = dir.file_name()?;
+        let parts: Vec<Component> = reported.components().collect();
+        let at = parts.iter().rposition(|c| c.as_os_str() == own)?;
+        let below = &parts[at + 1..];
+        if !below.iter().all(|c| matches!(c, Component::Normal(_))) {
+            return None;
+        }
+        Some(dir.join(below.iter().collect::<PathBuf>())).filter(|f| f.is_file())?
+    };
+    here.strip_prefix(root).ok().map(|r| r.to_string_lossy().to_string())
+}
+
+fn walk(suite: &Value, out: &mut Vec<Path_>, dir: &Path, root: &Path) {
     for spec in suite.get("specs").and_then(Value::as_array).into_iter().flatten() {
         let title = spec.get("title").and_then(Value::as_str).unwrap_or("").to_string();
         for test in spec.get("tests").and_then(Value::as_array).into_iter().flatten() {
@@ -212,7 +231,7 @@ fn walk(suite: &Value, out: &mut Vec<Path_>, root: &Path) {
                 result.get("attachments").and_then(Value::as_array).into_iter().flatten()
                     .find(|a| a.get("name").and_then(Value::as_str) == Some(name))
                     .and_then(|a| a.get("path").and_then(Value::as_str))
-                    .and_then(|p| Path::new(p).strip_prefix(root).ok().map(|r| r.to_string_lossy().to_string()))
+                    .and_then(|p| recorded_file(Path::new(p), dir, root))
             };
             let error = result.get("error").and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("");
             let error = strip_ansi(error).lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
@@ -226,7 +245,7 @@ fn walk(suite: &Value, out: &mut Vec<Path_>, root: &Path) {
         }
     }
     for s in suite.get("suites").and_then(Value::as_array).into_iter().flatten() {
-        walk(s, out, root);
+        walk(s, out, dir, root);
     }
 }
 
@@ -255,7 +274,7 @@ pub fn paths(out: &Path, root: &Path) -> Vec<Path_> {
     };
     let mut v = Vec::new();
     for s in doc.get("suites").and_then(Value::as_array).into_iter().flatten() {
-        walk(s, &mut v, root);
+        walk(s, &mut v, out, root);
     }
     v
 }
@@ -382,6 +401,35 @@ mod tests {
         assert!(app_never_started(&[path("failed", refused), path("failed", "expect(locator).toBeVisible()")]).is_none());
         assert!(app_never_started(&[path("passed", ""), path("failed", refused)]).is_none());
         assert!(app_never_started(&[]).is_none());
+    }
+
+    /// A report names its files by the full path they had when recorded. Recordings copied from another machine,
+    /// or from an earlier place on this one, are still found in their own folder.
+    #[test]
+    fn recordings_made_somewhere_else_are_found_in_their_own_folder() {
+        let root = std::env::temp_dir().join(format!("vidi-moved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let out = root.join("r1");
+        std::fs::create_dir_all(out.join("artifacts/a")).unwrap();
+        std::fs::create_dir_all(root.join("r2/artifacts/a")).unwrap();
+        for f in ["r1/artifacts/a/trace.zip", "r1/artifacts/a/video.webm", "r2/artifacts/a/trace.zip"] {
+            std::fs::write(root.join(f), b"x").unwrap();
+        }
+        let was = "/elsewhere/state/recordings";
+        let test = |title: &str, files: [(&str, String); 2]| {
+            serde_json::json!({"title": title, "tests": [{"results": [{"status": "passed",
+                "attachments": files.map(|(name, path)| serde_json::json!({"name": name, "path": path}))}]}]})
+        };
+        let report = serde_json::json!({"suites": [{"specs": [
+            test("moved", [("trace", format!("{was}/r1/artifacts/a/trace.zip")), ("video", format!("{was}/r1/artifacts/a/video.webm"))]),
+            test("gone", [("trace", format!("{was}/r1/artifacts/b/trace.zip")), ("video", format!("{was}/r1/artifacts/b/video.webm"))]),
+            test("not its own", [("trace", format!("{was}/r2/artifacts/a/trace.zip")), ("video", format!("{was}/r1/../r2/artifacts/a/trace.zip"))]),
+        ]}]});
+        std::fs::write(out.join("report.json"), report.to_string()).unwrap();
+        let got: Vec<(Option<String>, Option<String>)> = paths(&out, &root).into_iter().map(|p| (p.trace, p.video)).collect();
+        let found = |f: &str| Some(format!("r1/artifacts/a/{f}"));
+        assert_eq!(got, vec![(found("trace.zip"), found("video.webm")), (None, None), (None, None)]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
