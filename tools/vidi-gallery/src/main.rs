@@ -201,10 +201,23 @@ async fn record_build(app: &App, run: &runs::Run, build: u64) {
         if ready {
             record_story(app, run, story, &ws).await;
         } else {
-            app.rec.lock().await.insert(rec_key(run, story), "failed: its build could not be prepared".into());
+            // a recording made when the build could still be prepared stands
+            let state = if recorded(app, run, story) { "done" } else { "failed: its build could not be prepared" };
+            app.rec.lock().await.insert(rec_key(run, story), state.into());
         }
     }
     app.builds.release(&slug, &ws).await;
+}
+
+/// Every story of every run, as it stands before the walk over the builds starts: a recording that is already there is
+/// shown at once, and only the others wait their turn.
+async fn queue_recordings(app: &App, runs: &[runs::Run]) {
+    for s in &app.stories {
+        for r in runs {
+            let state = if recorded(app, r, s.id) { "done" } else { "queued" };
+            app.rec.lock().await.insert(rec_key(r, s.id), state.into());
+        }
+    }
 }
 
 /// Prepare and record every (build, run) the review can open, story 1's builds first: a few builds
@@ -218,11 +231,7 @@ async fn prepare_all(app: Arc<App>, runs: Vec<runs::Run>) {
             builds_needed.push(s.review_build); // in review order, so the first story's builds come first
         }
     }
-    for s in &app.stories {
-        for r in &runs {
-            app.rec.lock().await.insert(rec_key(r, s.id), "queued".into());
-        }
-    }
+    queue_recordings(&app, &runs).await;
     let mut jobs = Vec::new();
     for b in builds_needed {
         for r in &runs {
@@ -1471,6 +1480,47 @@ mod tests {
         let other = f.app.rec.lock().await.len();
         record_build(&f.app, &run, NEXT + 7).await;
         assert_eq!(f.app.rec.lock().await.len(), other, "no story is reviewed on a build nothing names");
+    }
+
+    /// A story with a finished recording, as a restart finds it on disk.
+    fn with_a_recording(app: &App, run: &runs::Run, story: u64) {
+        let out = rec_dir(app, run, story);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("report.json"), PASSING_REPORT).unwrap();
+    }
+
+    fn two_stories_on(app: &mut Arc<App>, first: u64) {
+        Arc::get_mut(app).unwrap().stories = vec![
+            stories::Story { id: first, review_build: first, ..Default::default() },
+            stories::Story { id: first + 1, review_build: first, ..Default::default() },
+        ];
+    }
+
+    #[tokio::test]
+    async fn recordings_that_exist_are_shown_from_the_start_and_only_the_rest_wait_their_turn() {
+        let mut f = fixture();
+        const NEXT: u64 = STORY + 1;
+        two_stories_on(&mut f.app, NEXT);
+        let run = f.app.rb(KEY).unwrap();
+        with_a_recording(&f.app, &run, NEXT + 1);
+        queue_recordings(&f.app, std::slice::from_ref(&run)).await;
+        let rec = f.app.rec.lock().await.clone();
+        assert_eq!(rec.get(&rec_key(&run, NEXT)).map(String::as_str), Some("queued"));
+        assert_eq!(rec.get(&rec_key(&run, NEXT + 1)).map(String::as_str), Some("done"));
+    }
+
+    #[tokio::test]
+    async fn a_build_that_could_not_be_prepared_still_shows_the_recordings_it_has() {
+        let mut f = fixture();
+        const NEXT: u64 = STORY + 1;
+        two_stories_on(&mut f.app, NEXT);
+        let run = f.app.rb(KEY).unwrap();
+        with_a_recording(&f.app, &run, NEXT);
+        f.app.prep.lock().await.insert(story_slug(&run, NEXT), "failed: npm install exited 1".into());
+        record_build(&f.app, &run, NEXT).await;
+        let rec = f.app.rec.lock().await.clone();
+        assert_eq!(rec.get(&rec_key(&run, NEXT)).map(String::as_str), Some("done"));
+        assert_eq!(rec.get(&rec_key(&run, NEXT + 1)).map(String::as_str), Some("failed: its build could not be prepared"));
     }
 
     // ---------- recording one story ----------
