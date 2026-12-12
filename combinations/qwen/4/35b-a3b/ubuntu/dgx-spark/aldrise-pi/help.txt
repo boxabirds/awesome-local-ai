@@ -1,0 +1,182 @@
+READ THIS FIRST -- THIS IS NOT THE UNMODIFIED MODEL
+  ALDRISE Engine V5.9.2 serves its makers' own version of Qwen4-35B-A3B,
+  with its makers' settings for one stream. Four things differ from the
+  published model served plainly, and a score from this install carries
+  all four:
+
+  * THE WEIGHTS are the makers' "compact" bundle: routed experts at 3.25
+    bits per weight, the per-layer token table at 4 bits, the rest at 8
+    bits, and a 1-bit first pass over a 32,768-token vocabulary in the
+    output layer. There is no other size of it.
+  * AN EXPERT CAP ON COPIED TEXT. The model sends every token to its own 8
+    of 256 experts per layer. When this engine drafts a run of 16 to 160
+    tokens copied from the prompt -- a file being quoted or edited, never
+    inside thinking -- that whole step shares at most 32 experts per layer
+    (--moe-sam-ecap 32 in the makers' serve script). The makers' pages
+    name no setting without it. To serve without it for a comparison:
+        <this command> --moe-sam-ecap -1
+    (-1 is the flag's "off" in the engine's source; NOT RUN by this repo).
+  * THE ENGINE ENDS LONG THINKING ITSELF: after 12,288 thinking tokens, or
+    on a loop it detects, at most twice a reply; with effort low also at
+    half of the reply's token limit. These are the engine's defaults; this
+    install sets none of them. Its output names each one it ends
+    ("[q4_think_guard] ... emitted </think>").
+  * SAMPLING IS THE SERVER'S when a request names none: temperature 0.6,
+    top_p 0.95, top_k 20, and 0.93 inside thinking. The model's own
+    generation_config.json says 1.0.
+  And one thing differs from what the engine's makers ship: their disk
+  snapshots are OFF here (see PREFIX SNAPSHOTS for the reason).
+
+  Also:
+  * ONE request at a time in the default profile (MAX_BATCH=1, the makers'
+    setting for the lowest single-user latency).
+  * Compact mode. The makers' headline speed for reading a prompt needs a
+    second, optional weight set (about 17 GiB) that this combination does
+    not download.
+  * Installing does NOT compile the engine. The installer uses the image
+    if it is already on this machine, and otherwise stops and says how to
+    get it. Its makers publish none, so that means one built elsewhere
+    from the pinned commit and kept in a registry of your own:
+        docker pull <your-registry>/aldrise@sha256:<digest>
+        ALDRISE_IMAGE=<your-registry>/aldrise@sha256:<digest> \
+          ./install-<this combination>.sh
+    or asking for the build outright (the makers' Dockerfile; compiles
+    with nvcc inside NVIDIA's CUDA 13 image):
+        ALDRISE_BUILD_IMAGE=1 ./install-<this combination>.sh
+    Either way the image is refused unless the server file inside it is
+    the pinned commit's.
+
+WHAT WAS MEASURED, AND WHAT WAS NOT
+  Run through this installer once, on one DGX Spark, on 2026-12-11. The
+  profile table says which memory figures were read there and which are
+  the makers'. Not run by this repo: the 'full' profile through this
+  launcher, more than one stream through this launcher, the engine with
+  the expert cap off, the optional prefill weights, any card but a GB10.
+
+HOW IT RUNS
+  Two containers from one image, as the makers' serve script starts them,
+  on the host's network and with the host's /dev/shm:
+    <install id>-<port>        the engine (q4_engine): loads the model and
+                               listens on a Unix socket under /dev/shm
+    <install id>-<port>-http   the HTTP server (OpenAI and Anthropic APIs)
+  <this command> starts the engine, waits for its socket, starts the HTTP
+  server, and removes both when either ends or on Ctrl-C / SIGTERM. The
+  weights are mounted read-only. On a GB10 both are pinned to its ten
+  performance cores, as the makers do.
+
+THINKING AND REASONING EFFORT
+  The server takes the effort from each request and has no default: a
+  request that names none is served at the model's own, which is HIGH.
+  pi names none. So this install serves through a small file of this
+  repo's (serve_with_default_effort.py, mounted read-only into the HTTP
+  container) that gives such a request the level "low" before the server
+  reads it; a request that names any thinking setting is passed through
+  untouched. The engine and its server are not edited.
+    REASONING_EFFORT=low|high|xhigh   the level for such requests
+    REASONING_EFFORT=default          serve without that file (high)
+    THINKING=0                        the level 'off'
+  The model has no "medium".
+
+  IF YOUR CLIENT SETS THE EFFORT ITSELF, know this about the makers'
+  image: its server cannot load the model's own tokenizer code (the code
+  needs the package xgrammar, which the image lacks) and falls back to
+  the bundle's plain tokenizer and chat template. In that state a
+  top-level "reasoning_effort" in a request does NOT change the prompt:
+  "low" and "high" were measured to give the same one (2026-12-11). Send
+      "chat_template_kwargs": {"reasoning_effort": "low"}
+  instead. "enable_thinking": false and "reasoning_effort": "none" do
+  turn thinking off either way. The server prints which tokenizer it
+  loaded when it starts.
+
+THINKING THAT WAS CUT
+  The engine ends repetitive or long thinking wherever the model is, so
+  the thinking in a reply can stop in the middle of a sentence
+  ("...Actually, let me"). A client that sends earlier thinking back (pi
+  does) then shows the model its own unfinished endings, and the model
+  starts ending its thinking that way by itself. This install can return
+  such a reply with the thinking ended at its last complete sentence or
+  line, followed by one fixed note:
+      (Thinking was stopped here; answering with what I have.)
+    ALDRISE_TRIM_CUT_THINKING=1   trim
+    ALDRISE_TRIM_CUT_THINKING=0   return thinking as the engine generated
+                                  it (this install's default)
+    ALDRISE_CUT_THINKING_NOTE=0   with the trim: leave the note out, so
+                                  the thinking just ends at its last
+                                  complete sentence (default 1: add it)
+  It is done by the same small file (serve_with_default_effort.py), on
+  the way out, in streamed and unstreamed replies; text, tool calls and
+  usage are untouched, and the engine still cuts as before. Each trim is
+  one line of the server's output ("[trim-cut-thinking] trimmed N of M
+  replies with thinking ...").
+  It is OFF because it was built to stop an agent's loop of repeated tool
+  calls and the test did not bear that out (one DGX Spark, 2026-12-12): a
+  request from inside such a loop gave the same reply 20 times of 20 as
+  recorded, and 20 of 20 again with every earlier turn's thinking trimmed
+  this way -- the model then wrote the note itself -- and the same tool
+  call 20 of 20 with no earlier thinking at all. And one run of the same
+  two stories with it on from the first reply, and no note, still looped
+  in one of them: the client saw no unfinished ending (93 replies
+  trimmed) and the model all but stopped ending its own thinking that
+  way (2 of 97 later replies, against 749 of 896), the first story was
+  completed, but in the second the model repeated one reply, trimmed
+  thinking and all, 13 times. One run: it does not say whether the trim
+  makes a loop less likely. If you turn it on, know:
+  * A cut is seen FROM THE TEXT; the engine signals nothing. Thinking
+    counts as complete when it ends in . ! ? (closing quotes or brackets
+    after it allowed), a closing bracket, a closed code fence or paired
+    inline code. Complete thinking that ends otherwise (a last list item,
+    a heading, a bare line of code) loses its last line; a cut that falls
+    on a full stop is not seen. On one run's records: 0 of 184 replies
+    trimmed wrongly before the engine's first cut; 187 of the 205 replies
+    the engine cut were seen.
+  * A streamed reply's thinking arrives a sentence at a time, not a token
+    at a time: the sentence being written is held until it ends.
+  * The engine's own copy of the conversation keeps the thinking as
+    generated. Measured once: the turn after a trimmed reply read 512
+    tokens again, against 504 untrimmed, of about 87,400 (the engine did
+    not reuse its own reply either way).
+
+PREFIX SNAPSHOTS (what a run may reuse)
+  The engine keeps a conversation's state in memory and continues from it
+  on the next turn; that is always on and ends with the engine.
+  It can also write prefix snapshots to disk (.asnap) that survive a
+  restart and are read back by any later request with the same beginning.
+  The makers' script has those ON. This install has them OFF, because the
+  engine never deletes one: every turn that grows a conversation by 1,024
+  tokens or more writes another, about 11 KiB per token of prefix. Measured
+  here on 2026-12-11 with them on: 29 files and 16 GB after an agent's
+  first 6 minutes, growing by about 3 GB a minute at a 74,000-token
+  conversation.
+    ALDRISE_SNAPSHOTS=1   disk snapshots on for this start, in
+                          <install root>/state/asnap-<port>
+  That folder is EMPTIED AT EVERY START and removed at stop, as are the
+  engine's socket and cache under /dev/shm/<install id>-<port>: nothing an
+  earlier start wrote is ever read. The launcher prints the snapshots'
+  count and size at stop. Watch the disk.
+
+ENVIRONMENT OVERRIDES
+  PORT=8080          HOST=127.0.0.1     GPU_DEVICE=<index> (default: all)
+  CTX=<tokens>       MAX_BATCH=<streams>   (either one skips the memory pre-flight)
+  PREFILL_CHUNK=<tokens>                CPUSET_PCORES=<list>|none
+  THINKING=1|0       REASONING_EFFORT=low|high|xhigh|default
+  ALDRISE_TRIM_CUT_THINKING=0|1 (default 0)
+  ALDRISE_CUT_THINKING_NOTE=0|1 (default 1; only with the trim)
+  ALDRISE_SNAPSHOTS=0|1 (default 0)     ENGINE_START_TIMEOUT=<seconds>
+  ALDRISE_MODELS_DIR=<dir>  ALDRISE_MODEL_CACHE=<dir>  MODEL=<dir>
+  ALDRISE_ALLOW_REMOTE=1 (see SECURITY) QWEN4_ALDRISE_ROOT=<dir>
+
+SECURITY
+  The server has no key and no login. The makers' script binds it to every
+  address; this launcher binds 127.0.0.1 and refuses another HOST unless
+  ALDRISE_ALLOW_REMOTE=1 is set, which is for a network you trust.
+  The tokenizer is Python shipped with the weights and runs inside the
+  HTTP container (the makers load it with trust_remote_code).
+
+EXAMPLES
+  qwen4-35b-a3b-aldrise-server                          # 128k, one stream, effort low
+  # API: http://127.0.0.1:8080/v1
+  REASONING_EFFORT=default qwen4-35b-a3b-aldrise-server # the model's own effort (high)
+  ALDRISE_SNAPSHOTS=1 qwen4-35b-a3b-aldrise-server      # disk snapshots on, as the makers ship it
+  ALDRISE_TRIM_CUT_THINKING=1 qwen4-35b-a3b-aldrise-server  # cut thinking loses its unfinished sentence
+  PROFILE=full qwen4-35b-a3b-aldrise-server             # the makers' 1M-token window
+  qwen4-35b-a3b-aldrise-server --moe-sam-ecap -1        # without the expert cap (not run here)

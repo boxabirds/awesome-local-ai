@@ -1,0 +1,17 @@
+# name|ctx|max_batch|prefill_chunk|need_mib|basis|summary
+#
+# ctx            the context window (--max-ctx)
+# max_batch      how many requests the engine serves at once (--max-batch)
+# prefill_chunk  tokens read per step (--prefill-chunk; the makers' default)
+#
+# need_mib is the memory the profile needs free when it starts. A DGX Spark's
+# memory is shared by processor and GPU and nvidia-smi reports none for the
+# card, so the figure is the drop in MemAvailable (/proc/meminfo) between
+# before the start and the server answering, on a machine doing nothing else.
+# It includes the engine's cache under /dev/shm. The launcher warns when less
+# than that is available at launch.
+#
+# basis: MEASURED-<date> = read that way on a DGX Spark, started by this
+# launcher. MAKERS = the engine makers' published figure, not measured here.
+coding|131072|1|4096|45178|MEASURED-2026-12-11|default; 128k window, one stream, the makers' settings for one stream
+full|1048576|1|4096|40039|MAKERS|the makers' own default window (1M tokens), one stream; their 39.10 GiB figure
