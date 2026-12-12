@@ -1,6 +1,6 @@
 # The dbench suite: operating and repair manual
 
-**Describes commit `0c8a7c95c`** (29 November 2026). Written from the source code. A statement marked **[unverified]** was not
+**Describes commit `a2bf661d8`** (12 December 2026). Written from the source code. A statement marked **[unverified]** was not
 confirmed. **No repair or installation procedure in this manual has been rehearsed**; read an entry to the end before acting.
 
 This repository is public. The manual uses roles (`<node>`, `<collector-host>`, `<storage>`, `<state>`); keep your own machine
@@ -51,14 +51,6 @@ verdict. The **monitor** watches for faults.
 | `git add` inside a run folder | A new run folder is not protected from git; held-out test detail could be committed | [Scoring](components/scoring.md) |
 | Adding or removing a machine in the results page | Rewrites the node list and drops the collector's settings | [Benchmarker](components/benchmarker.md) |
 | `dbench ingest --rebuild` | Can replace the warehouse with an empty or partial one | [Warehouse](components/warehouse.md) |
-
-## Ahead of the described commit
-
-One change described here is not in that commit or in any release yet (12 December 2026): the harness reads the macOS
-power mode by name, limits a story's wait for a fit machine, and shows the wait in `progress.json`. The passages say
-"from the release after `harness-v2026.11.08.1`" and give the released behaviour beside the new:
-[harness, section 6.5](components/harness.md), [harness repair, 2.2](repair/harness.md),
-[run records](data/run-records.md). When that change is committed, move the "describes commit" line and drop this note.
 
 ## Keeping this manual true
 
