@@ -131,6 +131,13 @@
     "**Splash measured, and the quality figures show every series.** **Splash 1.8.0**: a first start on an M5 Max, 128 GB, High Power mode, mlx-community 4-bit, with the previous release's draft (RadixArk DFlash2) because 1.8.0's own was not available; thinking off, one caller, 32K window, one sample each. Reading, writing and next turn at 8K 5,432 / 200 / 0.05 s, 16K 5,047 / 192 / 0.05 s, 29K 4,470 / 187 / 0.05 s; ready in 21 s; Metal 23.0 GB, peak 24.1; greedy short prompts 369 to 375 tok/s on code, 204 to 218 on prose; draft acceptance 0.336; the tool call correct. Neural Engine prefill not used for this model (its FFNs are not all dense), and greedy output not repeatable under the default `--verify-rows auto` (stated, and two identical requests differed from the first token). Set beside MTPLX 3.0.1 (same Mac, same day), oMLX and sushi with their differences (Appendix A.15, A.16); its pending marks on the Neural Engine, prefix reuse, expert placement, the PLE table, its largest window and what its goal gave up are settled in sections 3, 8 and A.5 [M 12 Dec]. **The thinking-budget series on qwen4_fast** is quoted run by run from each run's own summary: new work 66, 66 and 63 of 71, cumulative 70, 72 and 71 of 75; in progress, 3 of 5 complete (run 4 started). **Section 6A**: the story-by-story figure now has a panel for each of the four full-pack series, and the speed figure names the two series with no agent-work speed instead of leaving them out.",
     "Our first start of Splash 12 Dec on an M5 Max; the grids of MTPLX (12 Dec), oMLX (9 Dec) and sushi (10 Dec) on the same Mac; Splash 1.8.0 `docs/server.md` and `docs/internals.md`; the dbench run summaries of 11 to 12 Dec"
    ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**MTPLX: a pack's MTP depth ceiling is not the depth it is served at.** Two packs of one architecture declare `mtp_depth_max` 2 (built locally with Forge) and 3 (the makers' published pack), yet both were launched at depth 2 **[M 12 Dec, the engines' command lines]**: MTPLX 3.0.1 launches at a pack's `mtp_depth_default`, else a per-family default (2 for Qwen4 MoE), and an explicit `--depth` overrides both **[S MTPLX 3.0.1 `server/openai.py`, `commands/public.py`, `commands/forge.py`]**. Its comment cites a measured 22 % loss when a pack ran at its ceiling **[D source comment]**. Graft consequence: keep the speculative depth a measured, per-pack default with an explicit override, not the deepest head available",
+    "source reading, MTPLX 3.0.1; the launch depths measured by us, M5 Max, 12 Dec 2026"
+   ]
   }
  ]
 };

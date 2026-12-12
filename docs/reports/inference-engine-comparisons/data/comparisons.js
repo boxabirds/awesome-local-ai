@@ -1084,7 +1084,7 @@
    "cells": [
     "MTPLX",
     "DFlash2 chains or trees",
-    "`mtplx tune` measures each depth and saves the winner [D README:244-252]",
+    "`mtplx tune` measures each depth and saves the winner [D README:244-252]; a pack's `mtp_depth_max` is only a ceiling: the server launches at the pack's `mtp_depth_default` (Forge's verify stamps the fastest depth it measured), else a per-family default (Qwen4 MoE: 2, `MTPLX_QWEN4_MOE_DEFAULT_DEPTH`), and an explicit `--depth` wins [S MTPLX 3.0.1 `server/openai.py`, `commands/public.py`, `commands/forge.py` `_stamp_verified_depth_default`; read 12 Dec 2026]",
     "rejection sampling with residual correction [D]",
     "lossless at any temperature [D]; a lossy mode exists and is opt-in [S `mtplx/cli.py:1451-1472`]"
    ],
