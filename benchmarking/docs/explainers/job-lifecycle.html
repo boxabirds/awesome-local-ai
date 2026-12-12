@@ -1,0 +1,4532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Job lifecycle: queue, hold, attempts, restarts, cancel, skip, reboot - dbench explainers</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --ink: #17191d;
+  --muted: #50565f;
+  --line: #c3c8d0;
+  --accent: #0b57a4;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2eefb;
+  --warn-soft: #fff1cc;
+  --bad-soft: #fde3df;
+  --ok-soft: #dff3e4;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --gap: 0.75rem;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101216;
+    --surface: #181b21;
+    --surface-2: #222731;
+    --ink: #e8eaee;
+    --muted: #a9b0bb;
+    --line: #424a57;
+    --accent: #7cb8f5;
+    --accent-ink: #0a1420;
+    --accent-soft: #1b3049;
+    --warn-soft: #3d3112;
+    --bad-soft: #4a211c;
+    --ok-soft: #16361f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: break-word;
+}
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; overflow-wrap: anywhere; }
+h1 { font-size: 1.35rem; margin: 0 0 0.35rem; line-height: 1.25; }
+h2 { font-size: 0.95rem; margin: 0 0 0.5rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+h3 { font-size: 0.95rem; margin: 0; }
+p { margin: 0.35rem 0; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: var(--gap); }
+header nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-bottom: 0.6rem; font-size: 0.9rem; }
+header nav a[aria-current="page"] { color: var(--ink); font-weight: 700; text-decoration: none; }
+.lede { color: var(--muted); max-width: 75ch; }
+button, select, input { font: inherit; color: inherit; }
+button, select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.7rem;
+  min-height: 2.4rem;
+}
+button { cursor: pointer; }
+button:disabled { cursor: default; color: var(--muted); border-style: dashed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--gap); min-width: 0; }
+
+.scenario { margin: var(--gap) 0; display: grid; gap: 0.4rem; }
+.scenario label { font-weight: 700; }
+.scenario select { width: 100%; max-width: 46rem; }
+
+.transport {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem var(--gap);
+  margin-bottom: var(--gap);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.transport .buttons { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.transport button.play { min-width: 6.5rem; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.transport input[type="range"] { flex: 1 1 12rem; min-width: 0; min-height: 2rem; accent-color: var(--accent); }
+.counter { font-variant-numeric: tabular-nums; min-width: 7.5rem; }
+.pace { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+
+.layout { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "seq" "state"; }
+.now { grid-area: now; }
+.seq { grid-area: seq; }
+.state { grid-area: state; }
+@media (min-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "seq now" "seq state"; grid-template-rows: auto 1fr; align-items: start; }
+  .seq { position: sticky; top: 4.6rem; }
+  .diagram { max-height: calc(100vh - 12rem); }
+}
+
+.now h3 { font-size: 1.1rem; margin-bottom: 0.3rem; }
+.tag { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; border: 1px solid var(--ink); border-radius: 3px; padding: 0 0.35rem; margin-right: 0.4rem; vertical-align: 0.1em; text-transform: uppercase; }
+.tag.wait { background: var(--warn-soft); }
+.tag.fail, .tag.refused { background: var(--bad-soft); }
+.tag.done { background: var(--ok-soft); }
+.meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.7rem; margin: 0.6rem 0 0; }
+.meta dt { color: var(--muted); font-size: 0.82rem; padding-top: 0.1rem; }
+.meta dd { margin: 0; min-width: 0; }
+.meta ul { margin: 0; padding: 0; list-style: none; }
+.chips li { border: 1px solid var(--line); border-radius: 4px; padding: 0.15rem 0.45rem; margin-bottom: 0.25rem; background: var(--surface-2); }
+.changes { margin-top: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.changes ul { margin: 0.2rem 0 0; padding: 0; list-style: none; }
+.changes li { padding: 0.12rem 0; }
+.changes .panel-name { font-weight: 700; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; }
+.lanekey { display: flex; flex-wrap: wrap; gap: 0.15rem 0.8rem; font-size: 0.8rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
+.diagram { overflow-y: auto; overflow-x: hidden; max-height: 55vh; border: 1px solid var(--line); border-radius: var(--radius); position: relative; background: var(--surface); }
+.lanes { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.lanehead { position: sticky; top: 0; z-index: 2; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.lanehead span { padding: 0.3rem 0.1rem; text-align: center; font-size: 0.74rem; font-weight: 700; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+.lanehead .long { display: none; }
+@media (min-width: 1300px) {
+  .lanehead .long { display: inline; }
+  .lanehead .short { display: none; }
+}
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-left: 4px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.25rem 0 0.4rem;
+  position: relative;
+}
+.rows button .guides { position: absolute; inset: 0; pointer-events: none; }
+.rows button .guides i { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
+.rows .rowtitle { display: block; position: relative; padding: 0 0.4rem; font-size: 0.84rem; background: var(--surface); }
+.rows .rowtitle b { font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
+.rows .track { display: block; position: relative; height: 1.5rem; }
+.rows .arrow { position: absolute; top: 0.7rem; border-top: 2px solid var(--ink); }
+.rows .arrow.reply { border-top-style: dashed; }
+.rows .arrow::after { content: ""; position: absolute; top: -6px; border: 5px solid transparent; }
+.rows .arrow.right::after { right: -1px; border-left: 8px solid var(--ink); border-right: 0; }
+.rows .arrow.left::after { left: -1px; border-right: 8px solid var(--ink); border-left: 0; }
+.rows .origin { position: absolute; top: 0.45rem; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink); }
+.rows .self { position: absolute; top: 0.3rem; width: 1rem; height: 0.9rem; margin-left: -0.5rem; border: 2px solid var(--ink); background: var(--surface-2); border-radius: 3px; }
+.rows .data { display: block; position: relative; text-align: center; font-size: 0.74rem; color: var(--muted); padding: 0 0.4rem; font-family: var(--mono); overflow-wrap: anywhere; }
+.rows .data span { background: var(--surface); padding: 0 0.2rem; }
+.rows button.current { border-left-color: var(--accent); background: var(--accent-soft); }
+.rows button.current .data span, .rows button.current .self, .rows button.current .rowtitle { background: var(--accent-soft); }
+.rows button.current .rowtitle { font-weight: 700; }
+.rows button.future .rowtitle { color: var(--muted); }
+.rows button.future .arrow { border-top-color: var(--muted); }
+.rows button.future .arrow.right::after { border-left-color: var(--muted); }
+.rows button.future .arrow.left::after { border-right-color: var(--muted); }
+.rows button.future .origin { background: var(--muted); }
+.rows button.future .self { border-color: var(--muted); border-style: dashed; }
+
+.panels { display: grid; gap: 0.6rem; grid-template-columns: minmax(0, 1fr); }
+.panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.panel.touched { border: 2px solid var(--accent); }
+.panel header { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius) var(--radius) 0 0; }
+.panel header .where { display: block; color: var(--muted); }
+.panel .flag { float: right; margin-left: 0.5rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; }
+.panel table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.panel th, .panel td { text-align: left; vertical-align: top; padding: 0.22rem 0.6rem; border-bottom: 1px solid var(--line); font-weight: 400; overflow-wrap: anywhere; }
+.panel th { width: 38%; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
+.panel td { font-family: var(--mono); font-size: 0.8rem; }
+.panel tr:last-child th, .panel tr:last-child td { border-bottom: 0; }
+.panel tr.chg th, .panel tr.chg td, .panel li.chg { background: var(--accent-soft); }
+.panel tr.chg td, .panel li.chg { font-weight: 700; }
+.mark { display: inline-block; font-family: system-ui, sans-serif; font-size: 0.7rem; font-weight: 700; border: 1px solid currentColor; border-radius: 3px; padding: 0 0.25rem; margin-left: 0.35rem; text-transform: uppercase; }
+.panel ol { margin: 0; padding: 0.3rem 0; list-style: none; font-family: var(--mono); font-size: 0.78rem; }
+.panel li { padding: 0.14rem 0.6rem; overflow-wrap: anywhere; }
+.empty { padding: 0.4rem 0.6rem; color: var(--muted); margin: 0; font-style: italic; }
+
+footer { margin-top: 1.2rem; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: 0.6rem; }
+footer ul { margin: 0.3rem 0; padding-left: 1.1rem; }
+kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 0.35rem; }
+
+@media (max-width: 699px) {
+  body { padding-bottom: 9.5rem; }
+  .transport { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; border-radius: 0; border-width: 2px 0 0; padding: 0.4rem 0.6rem; gap: 0.3rem 0.5rem; }
+  .transport .buttons { width: 100%; }
+  .transport .buttons button { flex: 1 1 0; min-width: 0; padding: 0.35rem 0.2rem; }
+  .transport button.play { min-width: 0; }
+  .transport input[type="range"] { flex-basis: 100%; }
+  .meta { grid-template-columns: minmax(0, 1fr); }
+  .panel th { width: 34%; }
+}
+@media (max-height: 520px) {
+  .transport { position: static; }
+  body { padding-bottom: 0; }
+  .seq { position: static; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rows button, .panel { transition: background-color 120ms linear, border-color 120ms linear; }
+}
+@media print {
+  .transport { position: static; }
+  .diagram { max-height: none; overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <nav aria-label="Explainers">
+    <a href="index.html">All explainers</a>
+    <a href="job-to-result.html">Job to result</a>
+    <a href="collection-pass.html">Collection pass</a>
+    <a href="job-lifecycle.html" aria-current="page">Job lifecycle</a>
+    <a href="story-and-scoring.html">Story and scoring</a>
+  </nav>
+  <h1>Job lifecycle: queue, hold, attempts, restarts, cancel, skip, reboot</h1>
+  <p class="lede">How dbench serve on a node moves a job between queued, running, done, failed and cancelled, and what the harness does in answer.</p>
+</header>
+<noscript><p class="box">This page needs JavaScript. The same material is in the written chapters linked at the foot of the page.</p></noscript>
+<main>
+  <div class="scenario">
+    <label for="scenario">Scenario</label>
+    <select id="scenario"></select>
+    <p class="lede" id="scendesc"></p>
+  </div>
+  <div class="transport" role="group" aria-label="Playback">
+    <div class="buttons">
+      <button type="button" id="first" aria-label="Back to the start">&#8676; Start</button>
+      <button type="button" id="back" aria-label="Step back">&#9664; Back</button>
+      <button type="button" id="play" class="play">&#9654; Play</button>
+      <button type="button" id="fwd" aria-label="Step forward">Forward &#9654;</button>
+    </div>
+    <input type="range" id="scrub" min="0" max="1" step="1" value="0" aria-label="Position in the scenario">
+    <span class="counter" id="counter"></span>
+    <label class="pace">Playback pace
+      <select id="pace"><option value="slow">slow</option><option value="normal">normal</option><option value="fast">fast</option></select>
+    </label>
+  </div>
+  <div class="layout">
+    <section class="now box" aria-label="Current step"><h2>Current step</h2><div id="nowbody"></div></section>
+    <section class="seq box" aria-label="Order of events">
+      <h2>Order of events</h2>
+      <div class="legend">
+        <span>Solid arrow: call, command or write</span>
+        <span>Dashed arrow: answer</span>
+        <span>Square: work inside one part</span>
+        <span>Rows show order only, not elapsed time</span>
+      </div>
+      <ul class="lanekey" id="lanekey"></ul>
+      <div class="diagram" id="diagram">
+        <div class="lanes lanehead" id="lanehead" aria-hidden="true"></div>
+        <ol class="rows" id="rows"></ol>
+      </div>
+    </section>
+    <section class="state" aria-label="Files and records"><h2>Files and records after this step</h2><div class="panels" id="panels"></div></section>
+  </div>
+</main>
+<footer>
+  <p>Keys: <kbd>&#8592;</kbd> step back, <kbd>&#8594;</kbd> step forward, <kbd>Space</kbd> play or pause (in a focused list, Space opens it). Click a row to jump to it. The address bar keeps the scenario and step, so a position can be bookmarked.</p>
+  <p>Names, ids and byte counts in the file panels are made-up examples. <code>&lt;...&gt;</code> marks a placeholder. Constants, file names, field names and messages are copied from the code at commit <code>0c8a7c95c</code>.</p>
+  <p>Job ids, process ids and release tags are placeholders. Job log lines written by dbench begin with a time, shown here as [dbench ...].</p>
+  <p>Written chapters:</p>
+  <ul>
+    <li><a href="../components/node.md">The node: dbench serve and the job lifecycle</a></li>
+    <li><a href="../architecture/seq-job-lifecycle.md">Job lifecycle diagrams</a></li>
+    <li><a href="../data/node-control-data.md">Node control data</a></li>
+    <li><a href="../repair/node.md">Repair: node</a></li>
+  </ul>
+</footer>
+</div>
+<script>
+"use strict";
+const PAGE = {
+ "lanes": [
+  {
+   "id": "op",
+   "label": "Operator",
+   "short": "You"
+  },
+  {
+   "id": "api",
+   "label": "dbench HTTP API",
+   "short": "API"
+  },
+  {
+   "id": "home",
+   "label": "dbench home",
+   "short": "Home"
+  },
+  {
+   "id": "run",
+   "label": "Runner",
+   "short": "Run"
+  },
+  {
+   "id": "har",
+   "label": "Harness",
+   "short": "Harn"
+  },
+  {
+   "id": "dir",
+   "label": "Run folder",
+   "short": "Dir"
+  }
+ ],
+ "panels": [
+  {
+   "id": "job",
+   "title": "Job record A",
+   "where": "\u003cdbench-home>/jobs/\u003cjob-a>.json",
+   "empty": "No such job."
+  },
+  {
+   "id": "jobb",
+   "title": "Job record B",
+   "where": "\u003cdbench-home>/jobs/\u003cjob-b>.json",
+   "empty": "No such job."
+  },
+  {
+   "id": "jobc",
+   "title": "Job record C",
+   "where": "\u003cdbench-home>/jobs/\u003cjob-c>.json",
+   "empty": "No such job."
+  },
+  {
+   "id": "mem",
+   "title": "In the server's memory",
+   "where": "queue and current job (not saved to disk)"
+  },
+  {
+   "id": "hold",
+   "title": "Hold file",
+   "where": "\u003cdbench-home>/hold.json",
+   "empty": "No hold file: the node is not held."
+  },
+  {
+   "id": "proc",
+   "title": "Processes on the node",
+   "where": "process table"
+  },
+  {
+   "id": "run",
+   "title": "Run folder",
+   "where": "\u003ccheckout>/\u003crun>/",
+   "empty": "Not created yet."
+  },
+  {
+   "id": "log",
+   "title": "Job log of job A",
+   "where": "\u003cdbench-home>/jobs/\u003cjob-a>.log",
+   "empty": "No lines yet."
+  }
+ ],
+ "constants": {
+  "GIT_PULL": {
+   "kind": "time limit",
+   "name": "GIT_PULL_TIMEOUT",
+   "value": "120 s",
+   "file": "tools/dbench/src/runner.rs",
+   "check": "GIT_PULL_TIMEOUT: Duration = Duration::from_secs\\(120\\)"
+  },
+  "KEEP_RELEASES": {
+   "kind": "limit",
+   "name": "KEEP_RELEASES",
+   "value": "3",
+   "file": "tools/dbench/src/harness.rs",
+   "check": "KEEP_RELEASES: usize = 3;"
+  },
+  "TREE_POLL": {
+   "kind": "poll interval",
+   "name": "DEFAULT_TREE_POLL_MS",
+   "value": "3 000 ms",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_TREE_POLL_MS: u64 = 3_?000\\b"
+  },
+  "SERVER_READY": {
+   "kind": "time limit",
+   "name": "SERVER_READY_TIMEOUT_S",
+   "value": "900 s",
+   "file": "benchmarks/spec-bench/harness/run.sh",
+   "check": "SERVER_READY_TIMEOUT_S=900\\b"
+  },
+  "PROG_POLL": {
+   "kind": "poll interval",
+   "name": "PROGRESS_POLL_S",
+   "value": "60 s",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nPROGRESS_POLL_S = 60\\b"
+  },
+  "CANCEL_GRACE": {
+   "kind": "wait",
+   "name": "DEFAULT_CANCEL_GRACE_MS",
+   "value": "20 000 ms",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_CANCEL_GRACE_MS: u64 = 20_?000\\b"
+  },
+  "ERR_LINES": {
+   "kind": "limit",
+   "name": "ERR_REASON_LINES",
+   "value": "3 lines",
+   "file": "benchmarks/spec-bench/harness/run.sh",
+   "check": "ERR_REASON_LINES=3\\b"
+  },
+  "RESTART_BACKOFF": {
+   "kind": "wait",
+   "name": "DEFAULT_RESTART_BACKOFF_MS",
+   "value": "30 000 ms",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_RESTART_BACKOFF_MS: u64 = 30_?000\\b"
+  },
+  "MAX_RESTARTS": {
+   "kind": "limit",
+   "name": "DEFAULT_MAX_RESTARTS",
+   "value": "3",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_MAX_RESTARTS: u32 = 3\\b"
+  },
+  "SIG_WINDOW": {
+   "kind": "limit",
+   "name": "SIGNATURE_WINDOW_LINES",
+   "value": "60 lines",
+   "file": "tools/dbench/src/failure.rs",
+   "check": "SIGNATURE_WINDOW_LINES: usize = 60;"
+  },
+  "EXIT_MISSING": {
+   "kind": "exit code",
+   "name": "EXIT_MISSING_RESOURCES",
+   "value": "3",
+   "file": "tools/dbench/src/runner.rs",
+   "check": "EXIT_MISSING_RESOURCES: i32 = 3;"
+  },
+  "SWAP_ABORT": {
+   "kind": "limit",
+   "name": "SWAP_ABORT_GROWTH_GB",
+   "value": "4.0 GB of growth",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nSWAP_ABORT_GROWTH_GB = 4\\.0\\b"
+  },
+  "MEM_ABORT": {
+   "kind": "limit",
+   "name": "MEM_FREE_ABORT_PCT",
+   "value": "8 % free",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nMEM_FREE_ABORT_PCT = 8\\b"
+  },
+  "EXIT_UNFIT": {
+   "kind": "exit code",
+   "name": "EXIT_MACHINE_UNFIT",
+   "value": "75",
+   "file": "tools/dbench/src/runner.rs",
+   "check": "EXIT_MACHINE_UNFIT: i32 = 75;"
+  },
+  "UNFIT_BACKOFF": {
+   "kind": "wait",
+   "name": "DEFAULT_UNFIT_BACKOFF_MS",
+   "value": "300 000 ms",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_UNFIT_BACKOFF_MS: u64 = 300_?000\\b"
+  },
+  "SWAP_BACK": {
+   "kind": "limit",
+   "name": "SWAP_RECOVERED_MARGIN_GB",
+   "value": "1.0 GB",
+   "file": "benchmarks/spec-bench/harness/machine_fit.py",
+   "check": "SWAP_RECOVERED_MARGIN_GB = 1\\.0\\b"
+  },
+  "FREE_BACK": {
+   "kind": "limit",
+   "name": "FREE_RECOVERED_PCT",
+   "value": "30 % free",
+   "file": "benchmarks/spec-bench/harness/machine_fit.py",
+   "check": "FREE_RECOVERED_PCT = 30\\b"
+  },
+  "SKIP_POLL": {
+   "kind": "poll interval",
+   "name": "SKIP_POLL_S",
+   "value": "5 s",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nSKIP_POLL_S = 5\\b"
+  },
+  "ADOPT_POLL": {
+   "kind": "poll interval",
+   "name": "ADOPT_POLL",
+   "value": "2 s",
+   "file": "tools/dbench/src/runner.rs",
+   "check": "ADOPT_POLL: Duration = Duration::from_secs\\(2\\)"
+  }
+ },
+ "scenarios": [
+  {
+   "id": "run",
+   "label": "Submit, run, done",
+   "summary": "An idle node receives a job and runs it to the end.",
+   "init": {
+    "mem": {
+     "queue": "[]",
+     "current_job": "null"
+    },
+    "proc": {
+     "dbench serve": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "Submit",
+     "from": "op",
+     "to": "api",
+     "data": "PUT /v1/jobs/\u003cjob-a>: spec",
+     "text": "dbench submit sends the spec with the bearer token. If this machine has a lake configured it also sends the list of runs marked invalid.",
+     "src": [
+      [
+       "tools/dbench/src/main.rs",
+       "invalid_from_lake"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "submit"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ]
+     ]
+    },
+    {
+     "title": "Check the request and the id",
+     "from": "api",
+     "text": "The spec is parsed and validated, and a combination is resolved to its install id. A known id with the same spec answers 200 and changes nothing; with a different spec, 409. A new id needs install.env and a harness entry for the pack.",
+     "why": "Submit is idempotent. A failed or cancelled job is never restarted by sending it again: use a new job id.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "submit_decision"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "validate"
+      ]
+     ]
+    },
+    {
+     "title": "Save the job and queue it",
+     "from": "api",
+     "to": "home",
+     "data": "jobs/\u003cjob-a>.json",
+     "text": "Any partial-rerun inputs are stored first, then the record (temporary file, sync, rename). The id joins the back of the queue and the runner is woken.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ],
+      [
+       "tools/dbench/src/store.rs",
+       "save_job"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "attempt": "0"
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>]"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] submitted by \u003caddress>"
+      ]
+     }
+    },
+    {
+     "title": "Answer 201",
+     "from": "api",
+     "to": "op",
+     "kind": "reply",
+     "data": "201 and the job, state queued",
+     "text": "The CLI prints that the job is queued.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "cmd_submit"
+      ]
+     ]
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "One runner task does all the work. It takes the first queued id and makes it the current job. The record still says queued while the job is being prepared.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Prepare: pull, check, choose the harness",
+     "from": "run",
+     "to": "home",
+     "data": "git pull --ff-only, install.env, releases/\u003ctag>",
+     "text": "The checkout is pulled (a failure is only noted, the job runs anyway). install.env must exist. The first attempt takes the newest harness-v tag merged into origin/main, unpacks it under releases/\u003ctag>, and stores it in the job.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "git_pull"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL",
+      "KEEP_RELEASES"
+     ],
+     "set": {
+      "job": {
+       "harness": "release \u003ctag>"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] git pull --ff-only: ok",
+       "[dbench ...] harness release \u003ctag> (\u003ccommit>): \u003cdir> (made from the tag)"
+      ]
+     }
+    },
+    {
+     "title": "Start attempt 1",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 1>",
+       "attempt": "1"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 1>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "Harness starts the run",
+     "from": "har",
+     "to": "dir",
+     "data": "run.json, run-status.json, current_story",
+     "text": "run.sh checks the machine, starts the model server, writes run.json and records 'started'. drive.py then runs the stories.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "benchmarks/spec-bench/harness/record_event.py",
+       "record"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "c": [
+      "SERVER_READY"
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "started",
+       "current_story": "1"
+      },
+      "proc": {
+       "harness group": "run.sh, drive.py",
+       "model server": "running"
+      }
+     }
+    },
+    {
+     "title": "Stories run",
+     "from": "har",
+     "to": "dir",
+     "data": "progress.json, metrics.json",
+     "text": "The server reads these files each time someone asks for job status. See the story page for what happens inside a story.",
+     "src": [
+      [
+       "tools/dbench/src/progress.rs",
+       "compute"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "c": [
+      "PROG_POLL"
+     ],
+     "set": {
+      "run": {
+       "progress.json": "stories DONE",
+       "current_story": "empty between stories"
+      }
+     }
+    },
+    {
+     "title": "Harness exits 0",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 0",
+     "tag": "done",
+     "text": "drive.py ran every story, then report.py and finalize.py; run.sh recorded 'finished'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished",
+       "current_story": "empty"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": []
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Job done",
+     "from": "run",
+     "to": "home",
+     "data": "state done",
+     "tag": "done",
+     "text": "The record is saved and the current job cleared. The runner takes the next queued job, if the node is not held.",
+     "why": "Exit code 0 and no cancel asked.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "update"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "done (exit_code 0)",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 0; job done"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "hold",
+   "label": "Hold and release",
+   "summary": "Job A is running and job B is queued. The operator holds the node, the server restarts, and the node is released.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[\u003cjob-b>]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ],
+    "jobb": {
+     "state.status": "queued",
+     "attempt": "0"
+    }
+   },
+   "steps": [
+    {
+     "title": "Hold the node",
+     "from": "op",
+     "to": "api",
+     "data": "POST /v1/hold {reason}",
+     "text": "A reason is required (400 without one).",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "hold"
+      ]
+     ]
+    },
+    {
+     "title": "Write the hold file",
+     "from": "api",
+     "to": "home",
+     "data": "hold.json {reason, by, at}",
+     "text": "Saved atomically, then set in memory. The reply is 200 with the current job. A second hold replaces the first.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "hold"
+      ],
+      [
+       "tools/dbench/src/store.rs",
+       "write_atomic"
+      ]
+     ],
+     "set": {
+      "hold": {
+       "reason": "\u003cwhy>",
+       "by": "\u003ccaller address>",
+       "at": "\u003ctime>"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] node held by \u003caddress>: \u003cwhy>; no new job starts until a release"
+      ]
+     }
+    },
+    {
+     "title": "Harness exits 0",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 0",
+     "tag": "done",
+     "text": "drive.py ran every story, then report.py and finalize.py; run.sh recorded 'finished'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished",
+       "current_story": "empty"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": []
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Job done",
+     "from": "run",
+     "to": "home",
+     "data": "state done",
+     "tag": "done",
+     "text": "The record is saved and the current job cleared. The runner takes the next queued job, if the node is not held.",
+     "why": "The hold does not touch the running job.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "update"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "done (exit_code 0)",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 0; job done"
+      ]
+     }
+    },
+    {
+     "title": "Held: nothing is taken",
+     "from": "run",
+     "tag": "wait",
+     "text": "take_next returns nothing while a hold exists, even with a queued job. The runner sleeps until it is woken. Submits, moves and cancels still work.",
+     "why": "The hold is checked only when the runner takes a job.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ]
+     ]
+    },
+    {
+     "title": "A job submitted while held just queues",
+     "from": "op",
+     "to": "home",
+     "data": "PUT /v1/jobs/\u003cjob-c>",
+     "text": "It joins the back of the queue.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ]
+     ],
+     "set": {
+      "jobc": {
+       "state.status": "queued",
+       "attempt": "0"
+      },
+      "mem": {
+       "queue": "[\u003cjob-b>, \u003cjob-c>]"
+      }
+     }
+    },
+    {
+     "title": "The server restarts while held",
+     "from": "home",
+     "to": "api",
+     "kind": "reply",
+     "data": "hold.json, jobs/*.json",
+     "text": "The hold is read back from its file. The queue is rebuilt from the job records in order of submission. A hold.json that does not parse counts as held; one that cannot be read at all counts as not held.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "recover"
+      ],
+      [
+       "tools/dbench/src/control.rs",
+       "load_hold"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[\u003cjob-b>, \u003cjob-c>] (rebuilt)"
+      }
+     }
+    },
+    {
+     "title": "Release",
+     "from": "op",
+     "to": "api",
+     "data": "POST /v1/release",
+     "text": "The hold file is deleted, the hold cleared and the runner woken. 200 also when the node was not held.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "release"
+      ]
+     ],
+     "set": {
+      "hold": null
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "Job B, the front of the queue, is taken.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[\u003cjob-c>]",
+       "current_job": "\u003cjob-b>"
+      }
+     }
+    },
+    {
+     "title": "Job B runs",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh ...",
+     "text": "Prepared and started as any first attempt.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "jobb": {
+       "state.status": "running",
+       "attempt": "1"
+      },
+      "proc": {
+       "harness group": "\u003cjob-b's group>: run.sh, drive.py",
+       "model server": "running"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "restart",
+   "label": "A crash, then a restart that succeeds",
+   "summary": "Attempt 1 fails during story 2. The job is restarted and resumes the run.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ]
+   },
+   "steps": [
+    {
+     "title": "Attempt 1 fails",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 1",
+     "tag": "fail",
+     "text": "Say the agent made no model call: drive.py stops without recording the story. run.sh's exit trap stops the model server and records 'failed' with the last 3 error lines.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "c": [
+      "ERR_LINES"
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "failed (exit 1: ...)",
+       "current_story": "empty",
+       "progress.json": "story 1 DONE, story 2 not recorded"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": [
+       "[story 2] agent made no model calls (exit \u003cn>); see \u003cevents file>. Not checkpointed."
+      ]
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Judge the failure: restart",
+     "from": "run",
+     "to": "home",
+     "data": "state queued, last_failure",
+     "tag": "wait",
+     "text": "Not exit 0, 3 or 75; not the same failure again; restarts are left. The job goes to the front of the queue and the failure is saved for comparison. The runner sleeps the backoff and starts nothing else meanwhile.",
+     "why": "No earlier failure to compare with, and attempt 1 is not past 3 restarts.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "signature"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "is_repeat"
+      ]
+     ],
+     "c": [
+      "RESTART_BACKOFF",
+      "MAX_RESTARTS",
+      "SIG_WINDOW"
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "last_failure.signature": "exit 1: [story 2] agent made no model calls ...",
+       "last_failure.stories": "1",
+       "history (last)": "harness exited 1 on attempt 1; restarting",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>]",
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 1; restarting in 30s"
+      ]
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "The same job is at the front.",
+     "why": "The backoff is over.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Prepare again, with the same harness release",
+     "from": "run",
+     "to": "home",
+     "data": "git pull; releases/\u003ctag> reused",
+     "text": "A later attempt keeps the release stored in the job, even if a newer one exists. If its folder is gone it is made again from the tag; if the tag moved, the job fails.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "git_pull"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL",
+      "KEEP_RELEASES"
+     ],
+     "set": {},
+     "add": {
+      "log": [
+       "[dbench ...] git pull --ff-only: ok",
+       "[dbench ...] harness release \u003ctag> (\u003ccommit>): \u003cdir> (kept from the job's first start)"
+      ]
+     }
+    },
+    {
+     "title": "Start attempt 2",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 2>",
+       "attempt": "2"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 2>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 2: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "The run resumes",
+     "from": "har",
+     "to": "dir",
+     "data": "run.json, run-status.json, current_story",
+     "text": "run.sh records 'started' again. drive.py skips stories already recorded and runs story 2. If the story's log holds an agent session, that session is continued.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "benchmarks/spec-bench/harness/record_event.py",
+       "record"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "c": [
+      "SERVER_READY"
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "started",
+       "current_story": "2"
+      },
+      "proc": {
+       "harness group": "run.sh, drive.py",
+       "model server": "running"
+      }
+     }
+    },
+    {
+     "title": "Harness exits 0",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 0",
+     "tag": "done",
+     "text": "drive.py ran every story, then report.py and finalize.py; run.sh recorded 'finished'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished",
+       "current_story": "empty"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": []
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Job done",
+     "from": "run",
+     "to": "home",
+     "data": "state done",
+     "tag": "done",
+     "text": "The record is saved and the current job cleared. The runner takes the next queued job, if the node is not held.",
+     "why": "Exit code 0 and no cancel asked.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "update"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "done (exit_code 0)",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 0; job done"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "same",
+   "label": "The same failure twice with no progress",
+   "summary": "A model server left over from earlier still holds the port, so every start fails in the same way.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "none of this run's",
+     "leftover": "a model server still answers on the benchmark port"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "empty",
+     "progress.json": "no story recorded"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ]
+   },
+   "steps": [
+    {
+     "title": "Attempt 1 refuses to start",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 1",
+     "tag": "fail",
+     "text": "run.sh will not benchmark against a server it did not start.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "BENCH_PORT"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "failed (exit 1: ...)"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "none of this run's"
+      }
+     },
+     "add": {
+      "log": [
+       "port 18010 already serving; refusing to benchmark against an unknown server"
+      ]
+     }
+    },
+    {
+     "title": "Judge the failure: restart",
+     "from": "run",
+     "to": "home",
+     "data": "state queued, last_failure",
+     "tag": "wait",
+     "text": "The signature is the exit code and the last meaningful line, with changing parts replaced (here the port number).",
+     "why": "First time this failure is seen.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "signature"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "is_repeat"
+      ]
+     ],
+     "c": [
+      "RESTART_BACKOFF",
+      "MAX_RESTARTS",
+      "SIG_WINDOW"
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "last_failure.signature": "exit 1: port \u003cn> already serving; refusing ...",
+       "last_failure.stories": "0",
+       "history (last)": "harness exited 1 on attempt 1; restarting",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>]",
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 1; restarting in 30s"
+      ]
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "The same job is at the front.",
+     "why": "The backoff is over.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Prepare again, with the same harness release",
+     "from": "run",
+     "to": "home",
+     "data": "git pull; releases/\u003ctag> reused",
+     "text": "A later attempt keeps the release stored in the job, even if a newer one exists. If its folder is gone it is made again from the tag; if the tag moved, the job fails.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "git_pull"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL",
+      "KEEP_RELEASES"
+     ],
+     "set": {},
+     "add": {
+      "log": [
+       "[dbench ...] git pull --ff-only: ok",
+       "[dbench ...] harness release \u003ctag> (\u003ccommit>): \u003cdir> (kept from the job's first start)"
+      ]
+     }
+    },
+    {
+     "title": "Start attempt 2",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 2>",
+       "attempt": "2"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 2>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 2: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "Attempt 2 fails in the same way",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 1",
+     "tag": "fail",
+     "text": "The same line, and still no story recorded.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "failed (exit 1: ...)"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": [
+       "port 18010 already serving; refusing to benchmark against an unknown server"
+      ]
+     }
+    },
+    {
+     "title": "Stop: a restart cannot help",
+     "from": "run",
+     "to": "home",
+     "data": "state failed",
+     "tag": "fail",
+     "text": "Same signature as the last restarted failure and the number of recorded stories has not grown. The job fails without using its other restarts. The leftover process is not found by recovery: it has to be stopped by hand.",
+     "why": "A repeated failure with no progress.",
+     "src": [
+      [
+       "tools/dbench/src/failure.rs",
+       "is_repeat"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "failed (exit_code 1)",
+       "state.reason": "the same failure twice with no progress: exit 1: port \u003cn> already serving; ...",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null",
+       "queue": "[]"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] the same failure twice with no progress: exit 1: port \u003cn> already serving; ...; not restarting",
+       "[dbench ...] harness exited 1; job failed"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "limit",
+   "label": "All restarts used",
+   "summary": "Four attempts fail, each in a different way.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ]
+   },
+   "steps": [
+    {
+     "title": "Attempt 1 fails (failure A)",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 1",
+     "tag": "fail",
+     "text": "A crash.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": [
+       "\u003cfailure A>"
+      ]
+     }
+    },
+    {
+     "title": "Judge the failure: restart",
+     "from": "run",
+     "to": "home",
+     "data": "state queued, last_failure",
+     "tag": "wait",
+     "text": "Not exit 0, 3 or 75; not the same failure again; restarts are left. The job goes to the front of the queue and the failure is saved for comparison. The runner sleeps the backoff and starts nothing else meanwhile.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "signature"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "is_repeat"
+      ]
+     ],
+     "c": [
+      "RESTART_BACKOFF",
+      "MAX_RESTARTS",
+      "SIG_WINDOW"
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "last_failure.signature": "exit 1: \u003cfailure A>",
+       "last_failure.stories": "1",
+       "history (last)": "harness exited 1 on attempt 1; restarting",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>]",
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 1; restarting in 30s"
+      ]
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "The same job is at the front.",
+     "why": "The backoff is over.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Prepare again, with the same harness release",
+     "from": "run",
+     "to": "home",
+     "data": "git pull; releases/\u003ctag> reused",
+     "text": "A later attempt keeps the release stored in the job, even if a newer one exists. If its folder is gone it is made again from the tag; if the tag moved, the job fails.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "git_pull"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL",
+      "KEEP_RELEASES"
+     ],
+     "set": {},
+     "add": {
+      "log": [
+       "[dbench ...] git pull --ff-only: ok",
+       "[dbench ...] harness release \u003ctag> (\u003ccommit>): \u003cdir> (kept from the job's first start)"
+      ]
+     }
+    },
+    {
+     "title": "Start attempt 2",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 2>",
+       "attempt": "2"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 2>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 2: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "Attempt 2 fails (failure B)",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 1",
+     "tag": "fail",
+     "text": "A different line, so not a repeat.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": [
+       "\u003cfailure B>"
+      ]
+     }
+    },
+    {
+     "title": "Judge the failure: restart",
+     "from": "run",
+     "to": "home",
+     "data": "state queued, last_failure",
+     "tag": "wait",
+     "text": "Not exit 0, 3 or 75; not the same failure again; restarts are left. The job goes to the front of the queue and the failure is saved for comparison. The runner sleeps the backoff and starts nothing else meanwhile.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "signature"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "is_repeat"
+      ]
+     ],
+     "c": [
+      "RESTART_BACKOFF",
+      "MAX_RESTARTS",
+      "SIG_WINDOW"
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "last_failure.signature": "exit 1: \u003cfailure B>",
+       "last_failure.stories": "1",
+       "history (last)": "harness exited 1 on attempt 2; restarting",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>]",
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 1; restarting in 30s"
+      ]
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "The same job is at the front.",
+     "why": "The backoff is over.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Prepare again, with the same harness release",
+     "from": "run",
+     "to": "home",
+     "data": "git pull; releases/\u003ctag> reused",
+     "text": "A later attempt keeps the release stored in the job, even if a newer one exists. If its folder is gone it is made again from the tag; if the tag moved, the job fails.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "git_pull"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL",
+      "KEEP_RELEASES"
+     ],
+     "set": {},
+     "add": {
+      "log": [
+       "[dbench ...] git pull --ff-only: ok",
+       "[dbench ...] harness release \u003ctag> (\u003ccommit>): \u003cdir> (kept from the job's first start)"
+      ]
+     }
+    },
+    {
+     "title": "Start attempt 3",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 3>",
+       "attempt": "3"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 3>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 3: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "Attempt 3 fails (failure C)",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 1",
+     "tag": "fail",
+     "text": "Different again.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": [
+       "\u003cfailure C>"
+      ]
+     }
+    },
+    {
+     "title": "Judge the failure: restart",
+     "from": "run",
+     "to": "home",
+     "data": "state queued, last_failure",
+     "tag": "wait",
+     "text": "Not exit 0, 3 or 75; not the same failure again; restarts are left. The job goes to the front of the queue and the failure is saved for comparison. The runner sleeps the backoff and starts nothing else meanwhile.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "signature"
+      ],
+      [
+       "tools/dbench/src/failure.rs",
+       "is_repeat"
+      ]
+     ],
+     "c": [
+      "RESTART_BACKOFF",
+      "MAX_RESTARTS",
+      "SIG_WINDOW"
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "last_failure.signature": "exit 1: \u003cfailure C>",
+       "last_failure.stories": "1",
+       "history (last)": "harness exited 1 on attempt 3; restarting",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>]",
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 1; restarting in 30s"
+      ]
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "The same job is at the front.",
+     "why": "The backoff is over.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Prepare again, with the same harness release",
+     "from": "run",
+     "to": "home",
+     "data": "git pull; releases/\u003ctag> reused",
+     "text": "A later attempt keeps the release stored in the job, even if a newer one exists. If its folder is gone it is made again from the tag; if the tag moved, the job fails.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "git_pull"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL",
+      "KEEP_RELEASES"
+     ],
+     "set": {},
+     "add": {
+      "log": [
+       "[dbench ...] git pull --ff-only: ok",
+       "[dbench ...] harness release \u003ctag> (\u003ccommit>): \u003cdir> (kept from the job's first start)"
+      ]
+     }
+    },
+    {
+     "title": "Start attempt 4",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 4>",
+       "attempt": "4"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 4>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 4: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "Attempt 4 fails (failure D)",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 1",
+     "tag": "fail",
+     "text": "Different again.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": [
+       "\u003cfailure D>"
+      ]
+     }
+    },
+    {
+     "title": "No restart left",
+     "from": "run",
+     "to": "home",
+     "data": "state failed",
+     "tag": "fail",
+     "text": "The attempt number is greater than the maximum number of restarts. Submit a new job id with the same run id to resume the run.",
+     "why": "attempt 4 > 3.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "c": [
+      "MAX_RESTARTS"
+     ],
+     "set": {
+      "job": {
+       "state.status": "failed (exit_code 1)",
+       "state.reason": "harness exited 1 on attempt 4; all 3 restarts used",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 1; job failed"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "missing",
+   "label": "Exit 3: missing resources, no restart",
+   "summary": "The machine cannot run a story's tests.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ]
+   },
+   "steps": [
+    {
+     "title": "Harness exits 3",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 3",
+     "tag": "fail",
+     "text": "The story is already recorded, but its scores are void. Every later story would hit the same wall, so the harness stops and says why.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "c": [
+      "EXIT_MISSING"
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "failed (exit 3: ...)",
+       "progress.json": "story 2 recorded, scores void"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": [
+       "MISSING RESOURCES: \u003cwhy>. Story 2's scores are void: fix it, re-score the story (gates.py), then re-run to continue with the next story."
+      ]
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Fail at once",
+     "from": "run",
+     "to": "home",
+     "data": "state failed",
+     "tag": "fail",
+     "text": "The reason is the text after the last MISSING RESOURCES line in the log. Fix the machine, then submit a new job id with the same run id: it goes on with the next unrecorded story.",
+     "why": "A restart cannot add what the machine lacks.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "missing_resources_reason"
+      ]
+     ],
+     "c": [
+      "EXIT_MISSING"
+     ],
+     "set": {
+      "job": {
+       "state.status": "failed (exit_code 3)",
+       "state.reason": "missing resources: \u003cwhy>. Story 2's scores are void: ...",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 3; job failed"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "unfit",
+   "label": "Exit 75: machine unfit, wait and try again",
+   "summary": "A swap or memory guard stops a story. The job waits for the machine without using up restarts.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[\u003cjob-b>]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ]
+   },
+   "steps": [
+    {
+     "title": "A guard stops the story",
+     "from": "har",
+     "to": "dir",
+     "data": "machine-unfit.json",
+     "tag": "fail",
+     "text": "Swap grew too far or free memory fell too low. The agent is stopped, nothing is checkpointed, and a marker records the story and the swap it started with.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_machine_unfit"
+      ],
+      [
+       "benchmarks/spec-bench/harness/machine_fit.py",
+       "record_unfit"
+      ]
+     ],
+     "c": [
+      "SWAP_ABORT",
+      "MEM_ABORT"
+     ],
+     "set": {
+      "run": {
+       "machine-unfit.json": "story 2, swap_start_gb \u003cn>, reason",
+       "current_story": "empty"
+      }
+     }
+    },
+    {
+     "title": "Harness exits 75",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 75",
+     "tag": "fail",
+     "text": "run.sh records 'failed' with the reason.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "c": [
+      "EXIT_UNFIT"
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "failed (exit 75: ...)"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": [
+       "[story 2] stopped by the \u003cswap or memory> guard: ... Not checkpointed; the run resumes once the machine has recovered (machine_fit.py)."
+      ]
+     }
+    },
+    {
+     "title": "Wait; the attempt is given back",
+     "from": "run",
+     "to": "home",
+     "data": "state queued, attempt 0",
+     "tag": "wait",
+     "text": "The job goes to the front of the queue. The runner sleeps and starts nothing: job B waits too, even if job A were cancelled now.",
+     "why": "Exit 75 means the machine, not the run, was at fault.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "c": [
+      "UNFIT_BACKOFF",
+      "EXIT_UNFIT"
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "attempt": "0",
+       "history (last)": "machine unfit (exit 75); waiting 300s, not counted as a restart",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>, \u003cjob-b>]",
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] machine unfit (exit 75); waiting 300s for it to recover"
+      ]
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "One runner task does all the work. It takes the first queued id and makes it the current job. The record still says queued while the job is being prepared.",
+     "why": "The wait is over.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[\u003cjob-b>]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Start attempt 1",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "why": "The attempt number is 1 again.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 2>",
+       "attempt": "1"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 2>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "Still unfit",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 75",
+     "tag": "wait",
+     "text": "run.sh runs machine_fit.py before anything that takes memory. Swap is still more than 1.0 GB above the story's start, or free memory below 30 %. It exits 75 and the job waits again. These waits are not limited.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/machine_fit.py",
+       "check"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "machine_fit.py"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "c": [
+      "SWAP_BACK",
+      "FREE_BACK",
+      "UNFIT_BACKOFF"
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "attempt": "0",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>, \u003cjob-b>]",
+       "current_job": "null"
+      },
+      "proc": {
+       "harness group": "gone"
+      }
+     },
+     "add": {
+      "log": [
+       "MACHINE UNFIT: \u003cwhy>. Waiting for it to recover.",
+       "[dbench ...] machine unfit (exit 75); waiting 300s for it to recover"
+      ]
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "One runner task does all the work. It takes the first queued id and makes it the current job. The record still says queued while the job is being prepared.",
+     "why": "The next wait is over.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[\u003cjob-b>]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Start attempt 1",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 3>",
+       "attempt": "1"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 3>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "Recovered: remove the marker and go on",
+     "from": "har",
+     "to": "dir",
+     "data": "delete machine-unfit.json",
+     "tag": "done",
+     "text": "The machine is fit again. The marker is removed and the run goes on; the stopped story is run, continuing the agent's session.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/machine_fit.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "c": [
+      "SWAP_BACK",
+      "FREE_BACK"
+     ],
+     "set": {
+      "run": {
+       "machine-unfit.json": null,
+       "run-status.json": "started",
+       "current_story": "2"
+      },
+      "proc": {
+       "model server": "running"
+      }
+     },
+     "add": {
+      "log": [
+       "machine fit again (swap \u003cn> GB, free \u003cn>%): resuming"
+      ]
+     }
+    },
+    {
+     "title": "Harness exits 0",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 0",
+     "tag": "done",
+     "text": "drive.py ran every story, then report.py and finalize.py; run.sh recorded 'finished'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished",
+       "current_story": "empty"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": []
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Job done",
+     "from": "run",
+     "to": "home",
+     "data": "state done",
+     "tag": "done",
+     "text": "The record is saved and the current job cleared. The runner takes the next queued job, if the node is not held.",
+     "why": "Exit code 0 and no cancel asked.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "update"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "done (exit_code 0)",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 0; job done"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cancel",
+   "label": "Cancel: a queued job, then the running one",
+   "summary": "Job A is running, job B is queued. The operator cancels B, then A.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[\u003cjob-b>]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ],
+    "jobb": {
+     "state.status": "queued",
+     "attempt": "0"
+    }
+   },
+   "steps": [
+    {
+     "title": "Cancel the queued job",
+     "from": "op",
+     "to": "api",
+     "data": "POST /v1/jobs/\u003cjob-b>/cancel {reason}",
+     "text": "A queued job is cancelled at once and leaves the queue: 200. A reason is required.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "cancel"
+      ]
+     ],
+     "set": {
+      "jobb": {
+       "state.status": "cancelled",
+       "cancel_reason": "\u003cwhy>"
+      },
+      "mem": {
+       "queue": "[]"
+      }
+     }
+    },
+    {
+     "title": "Cancel the running job",
+     "from": "op",
+     "to": "api",
+     "data": "POST /v1/jobs/\u003cjob-a>/cancel {reason}",
+     "text": "The record gets cancel_requested and the reason. The reply is 202: the job is still running until the harness has gone.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "cancel"
+      ]
+     ],
+     "set": {
+      "job": {
+       "cancel_requested": "true",
+       "cancel_reason": "\u003cwhy>",
+       "history (last)": "cancel requested by \u003caddress>: \u003cwhy>"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] cancel requested by \u003caddress>: \u003cwhy>"
+      ]
+     }
+    },
+    {
+     "title": "SIGTERM to the process group",
+     "from": "api",
+     "to": "har",
+     "data": "SIGTERM",
+     "text": "If the group is still alive when the grace ends, it gets SIGKILL.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "cancel"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ],
+     "add": {
+      "log": [
+       "[dbench ...] cancel: SIGTERM to process group \u003cpgid 1>"
+      ]
+     }
+    },
+    {
+     "title": "The harness stops",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 143",
+     "tag": "done",
+     "text": "run.sh turns SIGTERM into exit 143. Its exit trap stops the model server and records 'stopped'. Nothing is checkpointed for the running story.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "stopped (exit 143: ...)"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": []
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Job cancelled",
+     "from": "run",
+     "to": "home",
+     "data": "state cancelled",
+     "tag": "done",
+     "text": "A requested cancel wins over every exit-code rule. To resume the run later, submit a new job id with the same run id; it takes the newest harness release at that time.",
+     "why": "cancel_requested is true.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "cancelled",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 143; job cancelled"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "skip",
+   "label": "Skip a story",
+   "summary": "Story 3 is running and going nowhere. The operator ends it; the run goes on with story 4.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "3",
+     "progress.json": "stories 1, 2 DONE, story 3 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ]
+   },
+   "steps": [
+    {
+     "title": "Ask to skip story 3",
+     "from": "op",
+     "to": "api",
+     "data": "POST /v1/jobs/\u003cjob-a>/skip-story {story: 3, reason}",
+     "text": "dbench skip-story. The job must be running and a reason given.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "skip_story"
+      ]
+     ]
+    },
+    {
+     "title": "Check that story 3 is the current one",
+     "from": "dir",
+     "to": "api",
+     "kind": "reply",
+     "data": "current_story = 3",
+     "text": "Any other number, or an empty marker, is refused with 409. The marker is empty while a story is being gated and scored, and between stories.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "skip_story"
+      ],
+      [
+       "tools/dbench/src/progress.rs",
+       "read_current_story"
+      ]
+     ]
+    },
+    {
+     "title": "Write the request file",
+     "from": "api",
+     "to": "dir",
+     "data": "control/skip-story.json {story, reason, by, at}",
+     "text": "Written to a temporary file and renamed. The reply is 202: written, not yet acted on.",
+     "src": [
+      [
+       "tools/dbench/src/control.rs",
+       "write_skip_story"
+      ]
+     ],
+     "set": {
+      "run": {
+       "control/skip-story.json": "story 3"
+      },
+      "job": {
+       "history (last)": "skip-story 3 requested by \u003caddress>: \u003cwhy>"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] skip-story 3 requested by \u003caddress>: \u003cwhy>"
+      ]
+     }
+    },
+    {
+     "title": "The harness sees it",
+     "from": "dir",
+     "to": "har",
+     "kind": "reply",
+     "data": "polled file",
+     "text": "The agent's processes in the workspace are stopped. It is not resumed and gets no message.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "SkipWatcher"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "pending_skip"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_pids"
+      ]
+     ],
+     "c": [
+      "SKIP_POLL"
+     ],
+     "add": {
+      "log": [
+       "    operator ended story 3 (operator): \u003cwhy>"
+      ]
+     }
+    },
+    {
+     "title": "Gate, score, record PARTIAL",
+     "from": "har",
+     "to": "dir",
+     "data": "gate.json, accept.json, metrics.json",
+     "tag": "done",
+     "text": "The story is gated and scored like any other, recorded PARTIAL with end_reason operator-skip, and the request is renamed. The job stays running.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "mark_skip_applied"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "log_intervention"
+      ]
+     ],
+     "set": {
+      "run": {
+       "current_story": "empty",
+       "control/skip-story.json": null,
+       "control/skip-story-3.applied.json": "story 3",
+       "interventions.md": "story 3: ended by the operator ...",
+       "progress.json": "story 3 PARTIAL"
+      }
+     }
+    },
+    {
+     "title": "On to story 4",
+     "from": "har",
+     "to": "dir",
+     "data": "current_story = 4",
+     "text": "Later prompts name story 3 as partial and list its tasks that were not verified.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stories_so_far"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "set": {
+      "run": {
+       "current_story": "4"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "toolate",
+   "label": "Skip refused, or too late",
+   "summary": "Requests that do not end a story: the wrong number, and one that crosses the agent's own finish.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "3",
+     "progress.json": "stories 1, 2 DONE, story 3 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ]
+   },
+   "steps": [
+    {
+     "title": "Wrong story number",
+     "from": "op",
+     "to": "api",
+     "data": "skip-story {story: 4}",
+     "tag": "refused",
+     "text": "Reply 409: story 4 is not running; the current story is 3. Nothing is written.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "skip_story"
+      ]
+     ]
+    },
+    {
+     "title": "A request just as the agent finishes",
+     "from": "api",
+     "to": "dir",
+     "data": "control/skip-story.json",
+     "text": "Story 3 is still current, so the request is accepted (202).",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "skip_story"
+      ],
+      [
+       "tools/dbench/src/control.rs",
+       "write_skip_story"
+      ]
+     ],
+     "set": {
+      "run": {
+       "control/skip-story.json": "story 3"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] skip-story 3 requested by \u003caddress>: \u003cwhy>"
+      ]
+     }
+    },
+    {
+     "title": "The agent finishes before the next poll",
+     "from": "har",
+     "to": "dir",
+     "data": "current_story emptied",
+     "text": "The watcher is stopped without having seen the request. The marker is emptied before gating starts.",
+     "why": "The watcher only looks every few seconds.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "SkipWatcher"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "c": [
+      "SKIP_POLL"
+     ],
+     "set": {
+      "run": {
+       "current_story": "empty"
+      }
+     }
+    },
+    {
+     "title": "A request during scoring is refused",
+     "from": "op",
+     "to": "api",
+     "data": "skip-story {story: 3}",
+     "tag": "refused",
+     "text": "Reply 409: story 3 is not running; no story is running right now.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "skip_story"
+      ]
+     ]
+    },
+    {
+     "title": "The early request is set aside",
+     "from": "har",
+     "to": "dir",
+     "data": "rename to skip-story-3.too-late.json",
+     "tag": "done",
+     "text": "After scoring, a request still waiting for a story that finished by itself is renamed and the story is DONE.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "set": {
+      "run": {
+       "control/skip-story.json": null,
+       "control/skip-story-3.too-late.json": "story 3",
+       "progress.json": "story 3 DONE"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "server",
+   "label": "dbench restarts while the harness keeps running",
+   "summary": "The server is restarted (an upgrade or a crash). The harness is in its own process group and carries on.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[]",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ]
+   },
+   "steps": [
+    {
+     "title": "The server stops",
+     "from": "api",
+     "to": "har",
+     "data": "no signal to the harness",
+     "tag": "fail",
+     "text": "On SIGTERM the server exits at once and does not signal the harness. The service unit is set to leave the process group alone.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "serve"
+      ],
+      [
+       "tools/dbench/src/service_unit.rs",
+       "systemd"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "dbench serve": "stopped"
+      }
+     }
+    },
+    {
+     "title": "The new server reads its home",
+     "from": "home",
+     "to": "api",
+     "kind": "reply",
+     "data": "jobs/*.json, hold.json",
+     "text": "For the job recorded running it asks: is the recorded group alive, and is this the same boot? Both yes, so it is adopted. The state stays running.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "recover"
+      ],
+      [
+       "tools/dbench/src/recovery.rs",
+       "decide"
+      ],
+      [
+       "tools/dbench/src/sys.rs",
+       "boot_time"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "dbench serve": "running (new)"
+      },
+      "job": {
+       "history (last)": "server restarted; adopted running harness pid \u003cpid>"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] server restarted; adopted the running harness"
+      ]
+     }
+    },
+    {
+     "title": "Supervise the adopted harness first",
+     "from": "run",
+     "to": "har",
+     "data": "is the group still there?",
+     "tag": "wait",
+     "text": "Before taking any queued job the runner watches the group. It is not the server's child, so its exit code cannot be read. A cancel asked earlier would be signalled now.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "supervise_adopted"
+      ]
+     ],
+     "c": [
+      "ADOPT_POLL"
+     ],
+     "set": {
+      "mem": {
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "The harness ends",
+     "from": "har",
+     "to": "dir",
+     "data": "run-status.json finished",
+     "text": "Suppose it finished successfully. The server only sees that the group has gone.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "supervise_adopted"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished",
+       "current_story": "empty"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     }
+    },
+    {
+     "title": "Requeue to resume",
+     "from": "run",
+     "to": "home",
+     "data": "state queued, front",
+     "text": "Even a run that succeeded is queued again, with no backoff and even past the restart limit. If a cancel had been asked it would be cancelled instead.",
+     "why": "The exit code is unknown.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "supervise_adopted"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "history (last)": "adopted harness ended (exit code unknown); requeued to resume",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>]",
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] adopted harness ended; requeued to resume"
+      ]
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "One runner task does all the work. It takes the first queued id and makes it the current job. The record still says queued while the job is being prepared.",
+     "why": "It is at the front.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Start attempt 2",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 2>",
+       "attempt": "2"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 2>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 2: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "The extra attempt finds nothing left to do",
+     "from": "har",
+     "to": "dir",
+     "data": "run.json, run-status.json, current_story",
+     "text": "The start-up checks and the model server run again, but every recorded story is skipped. That such an attempt then ends with exit 0, as shown next, was not tried [unverified].",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "benchmarks/spec-bench/harness/record_event.py",
+       "record"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "c": [
+      "SERVER_READY"
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "started",
+       "current_story": "empty"
+      },
+      "proc": {
+       "harness group": "run.sh, drive.py",
+       "model server": "running"
+      }
+     }
+    },
+    {
+     "title": "Harness exits 0",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 0",
+     "tag": "done",
+     "text": "drive.py ran every story, then report.py and finalize.py; run.sh recorded 'finished'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished",
+       "current_story": "empty"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": []
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Job done",
+     "from": "run",
+     "to": "home",
+     "data": "state done",
+     "tag": "done",
+     "text": "The record is saved and the current job cleared. The runner takes the next queued job, if the node is not held.",
+     "why": "The extra attempt exits 0.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "update"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "done (exit_code 0)",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 0; job done"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "reboot",
+   "label": "The machine reboots",
+   "summary": "Power loss or reboot during story 2. Job B was moved to the front of the queue before the reboot.",
+   "init": {
+    "job": {
+     "state.status": "running",
+     "state.pgid": "\u003cpgid 1>",
+     "attempt": "1",
+     "harness": "release \u003ctag>",
+     "cancel_requested": "false"
+    },
+    "mem": {
+     "queue": "[\u003cjob-c>, \u003cjob-b>] (C moved to the front)",
+     "current_job": "\u003cjob-a>"
+    },
+    "proc": {
+     "dbench serve": "running",
+     "harness group": "\u003cpgid 1>: run.sh, drive.py",
+     "model server": "running"
+    },
+    "run": {
+     "run-status.json": "started",
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running"
+    },
+    "log": [
+     "[dbench ...] attempt 1: bash \u003centry> \u003cinstall-id> --pack ... --run-id \u003crun-id> --client pi --record"
+    ],
+    "jobb": {
+     "state.status": "queued",
+     "attempt": "0"
+    },
+    "jobc": {
+     "state.status": "queued",
+     "attempt": "0"
+    }
+   },
+   "steps": [
+    {
+     "title": "The machine goes down",
+     "from": "har",
+     "tag": "fail",
+     "text": "No exit trap runs. The files stay as they were: run-status.json still says started.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "dbench serve": "gone",
+       "harness group": "gone",
+       "model server": "gone"
+      }
+     }
+    },
+    {
+     "title": "The service starts the server again",
+     "from": "home",
+     "to": "api",
+     "kind": "reply",
+     "data": "jobs/*.json",
+     "text": "The recorded boot time differs from the machine's (or the group is gone), so the harness is lost, not adopted.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "recover"
+      ],
+      [
+       "tools/dbench/src/sys.rs",
+       "boot_time"
+      ],
+      [
+       "tools/dbench/src/recovery.rs",
+       "decide"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "dbench serve": "running (new)"
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     }
+    },
+    {
+     "title": "Requeue at the front",
+     "from": "api",
+     "to": "home",
+     "data": "state queued",
+     "text": "The dead attempt counts. A pending cancel would give cancelled instead; more attempts than restarts allow would give failed. The rest of the queue is rebuilt in submission order, so the earlier move is lost.",
+     "why": "Recorded running, but gone.",
+     "src": [
+      [
+       "tools/dbench/src/recovery.rs",
+       "decide"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "recover"
+      ]
+     ],
+     "c": [
+      "MAX_RESTARTS"
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "history (last)": "server restarted and the harness was gone (crash or reboot); requeued to resume",
+       "state.pgid": null
+      },
+      "mem": {
+       "queue": "[\u003cjob-a>, \u003cjob-b>, \u003cjob-c>]"
+      }
+     }
+    },
+    {
+     "title": "Runner takes the front of the queue",
+     "from": "run",
+     "text": "One runner task does all the work. It takes the first queued id and makes it the current job. The record still says queued while the job is being prepared.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "take_next"
+      ]
+     ],
+     "set": {
+      "mem": {
+       "queue": "[\u003cjob-b>, \u003cjob-c>]",
+       "current_job": "\u003cjob-a>"
+      }
+     }
+    },
+    {
+     "title": "Prepare, same release",
+     "from": "run",
+     "to": "home",
+     "data": "git pull; releases/\u003ctag>",
+     "text": "The release stored in the job is used again.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "git_pull"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL",
+      "KEEP_RELEASES"
+     ],
+     "set": {},
+     "add": {
+      "log": [
+       "[dbench ...] git pull --ff-only: ok",
+       "[dbench ...] harness release \u003ctag> (\u003ccommit>): \u003cdir> (kept from the job's first start)"
+      ]
+     }
+    },
+    {
+     "title": "Start attempt 2",
+     "from": "run",
+     "to": "har",
+     "data": "bash run.sh \u003cinstall-id> ... --record",
+     "text": "Under the job-table lock: if the job is still queued, bash starts in a new process group, the attempt is counted and the record becomes running. Output is appended to the job log. The runner samples the process tree to remember every descendant.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/job.rs",
+       "harness_args"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "track_tree"
+      ]
+     ],
+     "c": [
+      "TREE_POLL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "state.pgid": "\u003cpgid 2>",
+       "attempt": "2"
+      },
+      "proc": {
+       "harness group": "\u003cpgid 2>: run.sh"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] attempt 2: bash \u003centry> \u003cinstall-id> ... --run-id \u003crun-id> --client pi --record"
+      ]
+     }
+    },
+    {
+     "title": "Resume at the first unfinished story",
+     "from": "har",
+     "to": "dir",
+     "data": "run.json, run-status.json, current_story",
+     "text": "Story 1 is recorded and skipped. Story 2 continues the agent's own session from its log, from the same base commit. A skip request still waiting would end it from the log without starting the agent. A process left behind by an earlier harness is not looked for.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "benchmarks/spec-bench/harness/record_event.py",
+       "record"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ],
+     "c": [
+      "SERVER_READY"
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "started",
+       "current_story": "2"
+      },
+      "proc": {
+       "harness group": "run.sh, drive.py",
+       "model server": "running"
+      }
+     }
+    },
+    {
+     "title": "Harness exits 0",
+     "from": "har",
+     "to": "run",
+     "kind": "reply",
+     "data": "exit 0",
+     "tag": "done",
+     "text": "drive.py ran every story, then report.py and finalize.py; run.sh recorded 'finished'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished",
+       "current_story": "empty"
+      },
+      "proc": {
+       "harness group": "gone",
+       "model server": "stopped by run.sh's exit trap"
+      }
+     },
+     "add": {
+      "log": []
+     }
+    },
+    {
+     "title": "Stop anything the harness left running",
+     "from": "run",
+     "text": "If the process group still has members it gets SIGTERM, then SIGKILL after the grace. Remembered descendants that are still alive (same pid and start time) get the same. This stops, for example, a model server or agent in a session of its own.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "terminate_group"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "stop_leftovers"
+      ]
+     ],
+     "c": [
+      "CANCEL_GRACE"
+     ]
+    },
+    {
+     "title": "Job done",
+     "from": "run",
+     "to": "home",
+     "data": "state done",
+     "tag": "done",
+     "text": "The record is saved and the current job cleared. The runner takes the next queued job, if the node is not held.",
+     "why": "Exit code 0 and no cancel asked.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "update"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "done (exit_code 0)",
+       "state.pgid": null
+      },
+      "mem": {
+       "current_job": "null"
+      }
+     },
+     "add": {
+      "log": [
+       "[dbench ...] harness exited 0; job done"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+};
+</script>
+<script>
+/* Shared player. PAGE (above) holds the lanes, panels, constants and scenarios of this page.
+ *
+ * Position 0 is the starting state; position n (1..steps) is the state after step n.
+ * The state at a position is rebuilt from the scenario's starting state every time, so stepping back is exact.
+ */
+(function () {
+  "use strict";
+
+  var PACE_MS = { slow: 4200, normal: 2400, fast: 1100 };   // playback pace only: never a time the suite takes
+  var DEFAULT_PACE = "normal";
+  var PERCENT = 100;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  };
+
+  var scenarios = PAGE.scenarios;
+  var laneIndex = {};
+  PAGE.lanes.forEach(function (l, i) { laneIndex[l.id] = i; });
+  var panelById = {};
+  PAGE.panels.forEach(function (p) { panelById[p.id] = p; });
+
+  var cur = 0;      // scenario index
+  var pos = 0;      // 0..steps
+  var timer = null;
+
+  var scen = function () { return scenarios[cur]; };
+
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+  /* The state after `upto` steps, and what the last of them changed. */
+  function stateAt(upto) {
+    var s = scen();
+    var state = {};
+    var changed = [];
+    PAGE.panels.forEach(function (p) {
+      var init = s.init && s.init[p.id];
+      if (init !== undefined) state[p.id] = clone(init);
+    });
+    for (var i = 0; i < upto; i++) {
+      var step = s.steps[i];
+      var last = i === upto - 1;
+      Object.keys(step.set || {}).forEach(function (pid) {
+        var fields = step.set[pid];
+        if (fields === null) {
+          if (last) changed.push({ panel: pid, field: null, kind: "removed", value: "removed" });
+          delete state[pid];
+          return;
+        }
+        var existed = state[pid] !== undefined;
+        var target = state[pid] || {};
+        Object.keys(fields).forEach(function (f) {
+          var v = fields[f];
+          var had = Object.prototype.hasOwnProperty.call(target, f);
+          if (v === null) {
+            delete target[f];
+            if (last) changed.push({ panel: pid, field: f, kind: "removed", value: "removed" });
+          } else {
+            var same = had && existed && target[f] === v;      // written again with the same value: not marked
+            target[f] = v;
+            if (last && !same) changed.push({ panel: pid, field: f, kind: had && existed ? "changed" : "new", value: v });
+          }
+        });
+        state[pid] = target;
+      });
+      Object.keys(step.add || {}).forEach(function (pid) {
+        var list = state[pid] || [];
+        step.add[pid].forEach(function (line) {
+          list.push(line);
+          if (last) changed.push({ panel: pid, field: null, kind: "added", value: line, index: list.length - 1 });
+        });
+        state[pid] = list;
+      });
+    }
+    return { state: state, changed: changed };
+  }
+
+  function panelsOfScenario() {
+    var s = scen();
+    var used = {};
+    Object.keys(s.init || {}).forEach(function (k) { used[k] = true; });
+    s.steps.forEach(function (st) {
+      Object.keys(st.set || {}).forEach(function (k) { used[k] = true; });
+      Object.keys(st.add || {}).forEach(function (k) { used[k] = true; });
+    });
+    return PAGE.panels.filter(function (p) { return used[p.id]; });
+  }
+
+  /* ---------- the sequence diagram ---------- */
+
+  var centre = function (i) { return (i + 0.5) / PAGE.lanes.length * PERCENT; };
+
+  function buildDiagram() {
+    var rows = $("rows");
+    rows.textContent = "";
+    scen().steps.forEach(function (step, i) {
+      var li = el("li");
+      var b = el("button");
+      b.type = "button";
+      b.dataset.pos = String(i + 1);
+      var guides = el("span", "guides");
+      guides.setAttribute("aria-hidden", "true");
+      PAGE.lanes.forEach(function (_, n) {
+        var g = el("i");
+        g.style.left = centre(n) + "%";
+        guides.appendChild(g);
+      });
+      b.appendChild(guides);
+      var title = el("span", "rowtitle");
+      title.appendChild(el("b", null, String(i + 1)));
+      if (step.tag) title.appendChild(el("span", "tag " + step.tag, step.tag));
+      title.appendChild(document.createTextNode(step.title));
+      b.appendChild(title);
+      var track = el("span", "track");
+      track.setAttribute("aria-hidden", "true");
+      var from = laneIndex[step.from];
+      var to = step.to === undefined ? from : laneIndex[step.to];
+      if (from === to) {
+        var box = el("span", "self");
+        box.style.left = centre(from) + "%";
+        track.appendChild(box);
+      } else {
+        var arrow = el("span", "arrow " + (step.kind === "reply" ? "reply " : "") + (to > from ? "right" : "left"));
+        arrow.style.left = centre(Math.min(from, to)) + "%";
+        arrow.style.width = (centre(Math.max(from, to)) - centre(Math.min(from, to))) + "%";
+        track.appendChild(arrow);
+        var dot = el("span", "origin");
+        dot.style.left = centre(from) + "%";
+        track.appendChild(dot);
+      }
+      b.appendChild(track);
+      if (step.data) {
+        var data = el("span", "data");
+        data.setAttribute("aria-hidden", "true");
+        data.appendChild(el("span", null, step.data));
+        b.appendChild(data);
+      }
+      b.setAttribute("aria-label", "Step " + (i + 1) + ": " + step.title + ". " + routeText(step) +
+        (step.data ? ". Data: " + step.data : ""));
+      b.addEventListener("click", function () { stop(); go(i + 1); });
+      li.appendChild(b);
+      rows.appendChild(li);
+    });
+  }
+
+  function laneName(id) { return PAGE.lanes[laneIndex[id]].label; }
+
+  function routeText(step) {
+    if (step.to === undefined || step.to === step.from) return laneName(step.from) + " (on its own)";
+    return laneName(step.from) + (step.kind === "reply" ? " answers " : " to ") + laneName(step.to);
+  }
+
+  function showRow() {
+    var box = $("diagram");
+    var buttons = $("rows").querySelectorAll("button");
+    buttons.forEach(function (b, i) {
+      var n = i + 1;
+      b.classList.toggle("current", n === pos);
+      b.classList.toggle("future", n > pos);
+      if (n === pos) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    if (pos === 0) { box.scrollTop = 0; return; }
+    var row = buttons[pos - 1];
+    var head = $("lanehead").offsetHeight;
+    var top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    /* Scroll the diagram only, never the page: keep one earlier row in sight for cause and effect. */
+    var wanted = top - head - Math.max(0, (box.clientHeight - head - row.offsetHeight) / 2);
+    box.scrollTop = Math.max(0, wanted);
+  }
+
+  /* ---------- the current step ---------- */
+
+  function metaRow(dl, name, node) {
+    dl.appendChild(el("dt", null, name));
+    var dd = el("dd");
+    dd.appendChild(node);
+    dl.appendChild(dd);
+  }
+
+  function renderNow(info) {
+    var box = $("nowbody");
+    box.textContent = "";
+    var s = scen();
+    if (pos === 0) {
+      box.appendChild(el("h3", null, "Starting state"));
+      box.appendChild(el("p", null, s.summary));
+      box.appendChild(el("p", "lede", "Press Play or Forward (right arrow key) to begin. " + s.steps.length + " steps."));
+      return;
+    }
+    var step = s.steps[pos - 1];
+    var h = el("h3");
+    if (step.tag) h.appendChild(el("span", "tag " + step.tag, step.tag));
+    h.appendChild(document.createTextNode(pos + ". " + step.title));
+    box.appendChild(h);
+    box.appendChild(el("p", "narrative", step.text));
+    var dl = el("dl", "meta");
+    metaRow(dl, "Who", document.createTextNode(routeText(step)));
+    if (step.data) metaRow(dl, "Data moved", el("code", null, step.data));
+    if (step.why) metaRow(dl, "Because", document.createTextNode(step.why));
+    var src = el("ul", "sources");
+    step.src.forEach(function (ref) {
+      var li = el("li");
+      li.appendChild(el("code", null, ref[0] + " · " + ref[1]));
+      src.appendChild(li);
+    });
+    metaRow(dl, "Source", src);
+    if (step.c && step.c.length) {
+      var chips = el("ul", "chips");
+      step.c.forEach(function (key) {
+        var c = PAGE.constants[key];
+        var li = el("li");
+        li.appendChild(el("span", null, c.kind + ": "));
+        li.appendChild(el("code", null, c.name + " = " + c.value));
+        chips.appendChild(li);
+      });
+      metaRow(dl, "Defined in code", chips);
+    }
+    box.appendChild(dl);
+    var ch = el("div", "changes");
+    ch.appendChild(el("strong", null, info.changed.length ? "What this step changes" : "This step changes no file or record shown here"));
+    if (info.changed.length) {
+      var ul = el("ul");
+      info.changed.forEach(function (c) {
+        var li = el("li");
+        li.appendChild(el("span", "panel-name", panelById[c.panel].title));
+        li.appendChild(el("span", "mark", c.kind));
+        if (c.field !== null) li.appendChild(el("code", null, " " + c.field + (c.kind === "removed" ? "" : " = " + c.value)));
+        else if (c.kind === "added") li.appendChild(el("code", null, " " + c.value));
+        ul.appendChild(li);
+      });
+      ch.appendChild(ul);
+    }
+    box.appendChild(ch);
+  }
+
+  /* ---------- files and records ---------- */
+
+  function renderPanels(info) {
+    var wrap = $("panels");
+    wrap.textContent = "";
+    panelsOfScenario().forEach(function (p) {
+      var mine = info.changed.filter(function (c) { return c.panel === p.id; });
+      var data = info.state[p.id];
+      var sec = el("section", "panel" + (mine.length ? " touched" : ""));
+      sec.dataset.panel = p.id;
+      var head = el("header");
+      if (mine.length) head.appendChild(el("span", "flag", "● changed now"));
+      head.appendChild(el("h3", null, p.title));
+      head.appendChild(el("code", "where", p.where));
+      sec.appendChild(head);
+      var gone = mine.filter(function (c) { return c.kind === "removed"; });
+      if (data === undefined || (Array.isArray(data) ? data.length : Object.keys(data).length) === 0) {
+        sec.appendChild(el("p", "empty", gone.length ? "Removed by this step." : (p.empty || "Nothing here yet.")));
+      } else if (Array.isArray(data)) {
+        var ol = el("ol");
+        data.forEach(function (line, i) {
+          var fresh = mine.some(function (c) { return c.index === i; });
+          var li = el("li", fresh ? "chg" : null, line);
+          if (fresh) li.appendChild(el("span", "mark", "new"));
+          ol.appendChild(li);
+        });
+        sec.appendChild(ol);
+      } else {
+        var table = el("table");
+        var body = el("tbody");
+        Object.keys(data).forEach(function (f) {
+          var c = mine.filter(function (m) { return m.field === f; })[0];
+          var tr = el("tr", c ? "chg" : null);
+          var th = el("th", null, f);
+          th.scope = "row";
+          tr.appendChild(th);
+          var td = el("td", null, data[f]);
+          if (c) td.appendChild(el("span", "mark", c.kind));
+          tr.appendChild(td);
+          body.appendChild(tr);
+        });
+        gone.forEach(function (c) {
+          if (c.field === null) return;
+          var tr = el("tr", "chg");
+          var th = el("th", null, c.field);
+          th.scope = "row";
+          tr.appendChild(th);
+          var td = el("td", null, "—");
+          td.appendChild(el("span", "mark", "removed"));
+          tr.appendChild(td);
+          body.appendChild(tr);
+        });
+        table.appendChild(body);
+        sec.appendChild(table);
+      }
+      wrap.appendChild(sec);
+    });
+  }
+
+  /* ---------- control ---------- */
+
+  function render() {
+    var s = scen();
+    var info = stateAt(pos);
+    var n = s.steps.length;
+    $("scrub").max = String(n);
+    $("scrub").value = String(pos);
+    var label = pos === 0 ? "Start, " + n + " steps" : "Step " + pos + " of " + n;
+    $("counter").textContent = label;
+    $("scrub").setAttribute("aria-valuetext", pos === 0 ? label : label + ": " + s.steps[pos - 1].title);
+    $("first").disabled = pos === 0;
+    $("back").disabled = pos === 0;
+    $("fwd").disabled = pos === n;
+    $("play").textContent = timer ? "‖ Pause" : "▶ Play";
+    $("play").setAttribute("aria-pressed", timer ? "true" : "false");
+    $("nowbody").setAttribute("aria-live", timer ? "off" : "polite");
+    renderNow(info);
+    renderPanels(info);
+    showRow();
+    try { history.replaceState(null, "", "#" + s.id + "/" + pos); } catch (e) { /* some browsers refuse on file: */ }
+  }
+
+  function go(n) {
+    pos = Math.max(0, Math.min(scen().steps.length, n));
+    render();
+  }
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; render(); }
+  }
+
+  function tick() {
+    if (pos >= scen().steps.length) { stop(); return; }
+    go(pos + 1);
+    if (pos >= scen().steps.length) stop();
+  }
+
+  function toggle() {
+    if (timer) { stop(); return; }
+    if (pos >= scen().steps.length) pos = 0;
+    timer = setInterval(tick, PACE_MS[$("pace").value]);
+    tick();
+    render();
+  }
+
+  function choose(i, at) {
+    if (timer) { clearInterval(timer); timer = null; }
+    cur = i;
+    $("scenario").value = scenarios[i].id;
+    $("scendesc").textContent = scenarios[i].summary;
+    buildDiagram();
+    pos = 0;
+    go(at || 0);
+  }
+
+  function fromHash() {
+    var m = /^#([\w-]+)(?:\/(\d+))?$/.exec(location.hash);
+    var i = 0;
+    var at = 0;
+    if (m) {
+      scenarios.forEach(function (s, n) { if (s.id === m[1]) i = n; });
+      at = m[2] ? Number(m[2]) : 0;
+    }
+    choose(i, at);
+  }
+
+  function init() {
+    var sel = $("scenario");
+    scenarios.forEach(function (s) {
+      var o = el("option", null, s.label);
+      o.value = s.id;
+      sel.appendChild(o);
+    });
+    var head = $("lanehead");
+    var key = $("lanekey");
+    $("diagram").style.setProperty("--n", String(PAGE.lanes.length));
+    PAGE.lanes.forEach(function (l) {
+      var cell = el("span");
+      cell.appendChild(el("span", "short", l.short));
+      cell.appendChild(el("span", "long", l.label));
+      cell.title = l.label;
+      head.appendChild(cell);
+      var li = el("li");
+      li.appendChild(el("b", null, l.short));
+      li.appendChild(document.createTextNode(" = " + l.label));
+      key.appendChild(li);
+    });
+    sel.addEventListener("change", function () {
+      scenarios.forEach(function (s, i) { if (s.id === sel.value) choose(i, 0); });
+    });
+    $("first").addEventListener("click", function () { stop(); go(0); });
+    $("back").addEventListener("click", function () { stop(); go(pos - 1); });
+    $("fwd").addEventListener("click", function () { stop(); go(pos + 1); });
+    $("play").addEventListener("click", toggle);
+    $("scrub").addEventListener("input", function () {
+      var v = Number($("scrub").value);
+      stop();
+      go(v);
+    });
+    $("pace").value = DEFAULT_PACE;
+    $("pace").addEventListener("change", function () {
+      if (timer) { clearInterval(timer); timer = setInterval(tick, PACE_MS[$("pace").value]); }
+    });
+
+    var isSpace = function (e) { return e.key === " " || e.code === "Space"; };
+    /* Left and right step from anywhere, a focused list included (up and down still choose in it). Space opens a
+       focused list, as usual; everywhere else it plays or pauses. */
+    var ownsSpace = function (t) { return t && t.tagName === "SELECT"; };
+    document.addEventListener("keydown", function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "ArrowRight") { e.preventDefault(); stop(); go(pos + 1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); stop(); go(pos - 1); }
+      else if (isSpace(e) && !ownsSpace(e.target)) { e.preventDefault(); if (!e.repeat) toggle(); }
+    });
+    /* A focused button would also click on the release of the space bar. */
+    document.addEventListener("keyup", function (e) {
+      if (isSpace(e) && !ownsSpace(e.target)) e.preventDefault();
+    });
+    window.addEventListener("hashchange", fromHash);
+    window.addEventListener("resize", showRow);
+    fromHash();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

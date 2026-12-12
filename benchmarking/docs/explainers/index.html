@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Interactive explainers - dbench explainers</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --ink: #17191d;
+  --muted: #50565f;
+  --line: #c3c8d0;
+  --accent: #0b57a4;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2eefb;
+  --warn-soft: #fff1cc;
+  --bad-soft: #fde3df;
+  --ok-soft: #dff3e4;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --gap: 0.75rem;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101216;
+    --surface: #181b21;
+    --surface-2: #222731;
+    --ink: #e8eaee;
+    --muted: #a9b0bb;
+    --line: #424a57;
+    --accent: #7cb8f5;
+    --accent-ink: #0a1420;
+    --accent-soft: #1b3049;
+    --warn-soft: #3d3112;
+    --bad-soft: #4a211c;
+    --ok-soft: #16361f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: break-word;
+}
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; overflow-wrap: anywhere; }
+h1 { font-size: 1.35rem; margin: 0 0 0.35rem; line-height: 1.25; }
+h2 { font-size: 0.95rem; margin: 0 0 0.5rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+h3 { font-size: 0.95rem; margin: 0; }
+p { margin: 0.35rem 0; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: var(--gap); }
+header nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-bottom: 0.6rem; font-size: 0.9rem; }
+header nav a[aria-current="page"] { color: var(--ink); font-weight: 700; text-decoration: none; }
+.lede { color: var(--muted); max-width: 75ch; }
+button, select, input { font: inherit; color: inherit; }
+button, select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.7rem;
+  min-height: 2.4rem;
+}
+button { cursor: pointer; }
+button:disabled { cursor: default; color: var(--muted); border-style: dashed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--gap); min-width: 0; }
+
+.scenario { margin: var(--gap) 0; display: grid; gap: 0.4rem; }
+.scenario label { font-weight: 700; }
+.scenario select { width: 100%; max-width: 46rem; }
+
+.transport {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem var(--gap);
+  margin-bottom: var(--gap);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.transport .buttons { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.transport button.play { min-width: 6.5rem; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.transport input[type="range"] { flex: 1 1 12rem; min-width: 0; min-height: 2rem; accent-color: var(--accent); }
+.counter { font-variant-numeric: tabular-nums; min-width: 7.5rem; }
+.pace { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+
+.layout { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "seq" "state"; }
+.now { grid-area: now; }
+.seq { grid-area: seq; }
+.state { grid-area: state; }
+@media (min-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "seq now" "seq state"; grid-template-rows: auto 1fr; align-items: start; }
+  .seq { position: sticky; top: 4.6rem; }
+  .diagram { max-height: calc(100vh - 12rem); }
+}
+
+.now h3 { font-size: 1.1rem; margin-bottom: 0.3rem; }
+.tag { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; border: 1px solid var(--ink); border-radius: 3px; padding: 0 0.35rem; margin-right: 0.4rem; vertical-align: 0.1em; text-transform: uppercase; }
+.tag.wait { background: var(--warn-soft); }
+.tag.fail, .tag.refused { background: var(--bad-soft); }
+.tag.done { background: var(--ok-soft); }
+.meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.7rem; margin: 0.6rem 0 0; }
+.meta dt { color: var(--muted); font-size: 0.82rem; padding-top: 0.1rem; }
+.meta dd { margin: 0; min-width: 0; }
+.meta ul { margin: 0; padding: 0; list-style: none; }
+.chips li { border: 1px solid var(--line); border-radius: 4px; padding: 0.15rem 0.45rem; margin-bottom: 0.25rem; background: var(--surface-2); }
+.changes { margin-top: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.changes ul { margin: 0.2rem 0 0; padding: 0; list-style: none; }
+.changes li { padding: 0.12rem 0; }
+.changes .panel-name { font-weight: 700; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; }
+.lanekey { display: flex; flex-wrap: wrap; gap: 0.15rem 0.8rem; font-size: 0.8rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
+.diagram { overflow-y: auto; overflow-x: hidden; max-height: 55vh; border: 1px solid var(--line); border-radius: var(--radius); position: relative; background: var(--surface); }
+.lanes { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.lanehead { position: sticky; top: 0; z-index: 2; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.lanehead span { padding: 0.3rem 0.1rem; text-align: center; font-size: 0.74rem; font-weight: 700; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+.lanehead .long { display: none; }
+@media (min-width: 1300px) {
+  .lanehead .long { display: inline; }
+  .lanehead .short { display: none; }
+}
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-left: 4px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.25rem 0 0.4rem;
+  position: relative;
+}
+.rows button .guides { position: absolute; inset: 0; pointer-events: none; }
+.rows button .guides i { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
+.rows .rowtitle { display: block; position: relative; padding: 0 0.4rem; font-size: 0.84rem; background: var(--surface); }
+.rows .rowtitle b { font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
+.rows .track { display: block; position: relative; height: 1.5rem; }
+.rows .arrow { position: absolute; top: 0.7rem; border-top: 2px solid var(--ink); }
+.rows .arrow.reply { border-top-style: dashed; }
+.rows .arrow::after { content: ""; position: absolute; top: -6px; border: 5px solid transparent; }
+.rows .arrow.right::after { right: -1px; border-left: 8px solid var(--ink); border-right: 0; }
+.rows .arrow.left::after { left: -1px; border-right: 8px solid var(--ink); border-left: 0; }
+.rows .origin { position: absolute; top: 0.45rem; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink); }
+.rows .self { position: absolute; top: 0.3rem; width: 1rem; height: 0.9rem; margin-left: -0.5rem; border: 2px solid var(--ink); background: var(--surface-2); border-radius: 3px; }
+.rows .data { display: block; position: relative; text-align: center; font-size: 0.74rem; color: var(--muted); padding: 0 0.4rem; font-family: var(--mono); overflow-wrap: anywhere; }
+.rows .data span { background: var(--surface); padding: 0 0.2rem; }
+.rows button.current { border-left-color: var(--accent); background: var(--accent-soft); }
+.rows button.current .data span, .rows button.current .self, .rows button.current .rowtitle { background: var(--accent-soft); }
+.rows button.current .rowtitle { font-weight: 700; }
+.rows button.future .rowtitle { color: var(--muted); }
+.rows button.future .arrow { border-top-color: var(--muted); }
+.rows button.future .arrow.right::after { border-left-color: var(--muted); }
+.rows button.future .arrow.left::after { border-right-color: var(--muted); }
+.rows button.future .origin { background: var(--muted); }
+.rows button.future .self { border-color: var(--muted); border-style: dashed; }
+
+.panels { display: grid; gap: 0.6rem; grid-template-columns: minmax(0, 1fr); }
+.panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.panel.touched { border: 2px solid var(--accent); }
+.panel header { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius) var(--radius) 0 0; }
+.panel header .where { display: block; color: var(--muted); }
+.panel .flag { float: right; margin-left: 0.5rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; }
+.panel table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.panel th, .panel td { text-align: left; vertical-align: top; padding: 0.22rem 0.6rem; border-bottom: 1px solid var(--line); font-weight: 400; overflow-wrap: anywhere; }
+.panel th { width: 38%; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
+.panel td { font-family: var(--mono); font-size: 0.8rem; }
+.panel tr:last-child th, .panel tr:last-child td { border-bottom: 0; }
+.panel tr.chg th, .panel tr.chg td, .panel li.chg { background: var(--accent-soft); }
+.panel tr.chg td, .panel li.chg { font-weight: 700; }
+.mark { display: inline-block; font-family: system-ui, sans-serif; font-size: 0.7rem; font-weight: 700; border: 1px solid currentColor; border-radius: 3px; padding: 0 0.25rem; margin-left: 0.35rem; text-transform: uppercase; }
+.panel ol { margin: 0; padding: 0.3rem 0; list-style: none; font-family: var(--mono); font-size: 0.78rem; }
+.panel li { padding: 0.14rem 0.6rem; overflow-wrap: anywhere; }
+.empty { padding: 0.4rem 0.6rem; color: var(--muted); margin: 0; font-style: italic; }
+
+footer { margin-top: 1.2rem; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: 0.6rem; }
+footer ul { margin: 0.3rem 0; padding-left: 1.1rem; }
+kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 0.35rem; }
+
+@media (max-width: 699px) {
+  body { padding-bottom: 9.5rem; }
+  .transport { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; border-radius: 0; border-width: 2px 0 0; padding: 0.4rem 0.6rem; gap: 0.3rem 0.5rem; }
+  .transport .buttons { width: 100%; }
+  .transport .buttons button { flex: 1 1 0; min-width: 0; padding: 0.35rem 0.2rem; }
+  .transport button.play { min-width: 0; }
+  .transport input[type="range"] { flex-basis: 100%; }
+  .meta { grid-template-columns: minmax(0, 1fr); }
+  .panel th { width: 34%; }
+}
+@media (max-height: 520px) {
+  .transport { position: static; }
+  body { padding-bottom: 0; }
+  .seq { position: static; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rows button, .panel { transition: background-color 120ms linear, border-color 120ms linear; }
+}
+@media print {
+  .transport { position: static; }
+  .diagram { max-height: none; overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <nav aria-label="Explainers">
+    <a href="index.html" aria-current="page">All explainers</a>
+    <a href="job-to-result.html">Job to result</a>
+    <a href="collection-pass.html">Collection pass</a>
+    <a href="job-lifecycle.html">Job lifecycle</a>
+    <a href="story-and-scoring.html">Story and scoring</a>
+  </nav>
+  <h1>Interactive explainers: how the dbench suite behaves over time</h1>
+  <p class="lede">Four step-through pages. Each shows which part acts, what data moves, and what the files and records hold after every step. Every step names the source file and function it comes from. They describe the code at commit <code>0c8a7c95c</code>.</p>
+</header>
+<main class="panels">
+  <article class="box">
+    <h3><a href="job-to-result.html">From a submitted job to a results row and a verdict</a></h3>
+    <p>One job, end to end: which part holds the data at each moment, what moves between node and collector host, and when the results page and the gallery can see it.</p>
+    <p class="lede">Scenarios (2):</p>
+    <ul>
+      <li><a href="job-to-result.html#normal/0">A run that finishes, is scored and gets a verdict</a></li>
+      <li><a href="job-to-result.html#failed/0">A run that fails part-way: what still reaches the page</a></li>
+    </ul>
+  </article>
+  <article class="box">
+    <h3><a href="collection-pass.html">A collection pass: change feed, points, resumable files, code, ingest</a></h3>
+    <p>What one pass of the collector does with one node and one run, in scope mode (--scopes), and what happens to files and points when something goes wrong.</p>
+    <p class="lede">Scenarios (8):</p>
+    <ul>
+      <li><a href="collection-pass.html#normal/0">A normal pass while a run is going</a></li>
+      <li><a href="collection-pass.html#cut/0">Connection cut in the middle of a large file</a></li>
+      <li><a href="collection-pass.html#unreachable/0">Node unreachable</a></li>
+      <li><a href="collection-pass.html#disk/0">Disk low: the collector holds</a></li>
+      <li><a href="collection-pass.html#restart/0">Node restarted while a transfer was in flight</a></li>
+      <li><a href="collection-pass.html#code/0">Code pull fails and is retried later</a></li>
+      <li><a href="collection-pass.html#stuck/0">Known limit: an appended file leaves a run incomplete</a></li>
+      <li><a href="collection-pass.html#refused/0">Cursor refused: a full look</a></li>
+    </ul>
+  </article>
+  <article class="box">
+    <h3><a href="job-lifecycle.html">Job lifecycle: queue, hold, attempts, restarts, cancel, skip, reboot</a></h3>
+    <p>How dbench serve on a node moves a job between queued, running, done, failed and cancelled, and what the harness does in answer.</p>
+    <p class="lede">Scenarios (12):</p>
+    <ul>
+      <li><a href="job-lifecycle.html#run/0">Submit, run, done</a></li>
+      <li><a href="job-lifecycle.html#hold/0">Hold and release</a></li>
+      <li><a href="job-lifecycle.html#restart/0">A crash, then a restart that succeeds</a></li>
+      <li><a href="job-lifecycle.html#same/0">The same failure twice with no progress</a></li>
+      <li><a href="job-lifecycle.html#limit/0">All restarts used</a></li>
+      <li><a href="job-lifecycle.html#missing/0">Exit 3: missing resources, no restart</a></li>
+      <li><a href="job-lifecycle.html#unfit/0">Exit 75: machine unfit, wait and try again</a></li>
+      <li><a href="job-lifecycle.html#cancel/0">Cancel: a queued job, then the running one</a></li>
+      <li><a href="job-lifecycle.html#skip/0">Skip a story</a></li>
+      <li><a href="job-lifecycle.html#toolate/0">Skip refused, or too late</a></li>
+      <li><a href="job-lifecycle.html#server/0">dbench restarts while the harness keeps running</a></li>
+      <li><a href="job-lifecycle.html#reboot/0">The machine reboots</a></li>
+    </ul>
+  </article>
+  <article class="box">
+    <h3><a href="story-and-scoring.html">A story in the harness: agent, guards, commit, scoring, finalize</a></h3>
+    <p>One story from prompt to record, the ways it can end, the guards and their limits, and the final re-score of a run.</p>
+    <p class="lede">Scenarios (13):</p>
+    <ul>
+      <li><a href="story-and-scoring.html#finish/0">A story finishes at its first stop</a></li>
+      <li><a href="story-and-scoring.html#nudge/0">One stop message, then finished</a></li>
+      <li><a href="story-and-scoring.html#twice/0">Stops twice: recorded PARTIAL</a></li>
+      <li><a href="story-and-scoring.html#text/0">A tool call written as text</a></li>
+      <li><a href="story-and-scoring.html#errors/0">Engine errors: three resumes, then give up</a></li>
+      <li><a href="story-and-scoring.html#hang/0">A tool call that never returns</a></li>
+      <li><a href="story-and-scoring.html#loop/0">The same tool call over and over</a></li>
+      <li><a href="story-and-scoring.html#cap/0">The story reaches the 4 hour cap</a></li>
+      <li><a href="story-and-scoring.html#skip/0">The operator skips the story</a></li>
+      <li><a href="story-and-scoring.html#guard/0">Memory or swap guard, then recovery</a></li>
+      <li><a href="story-and-scoring.html#missing/0">Scoring cannot run: exit 3</a></li>
+      <li><a href="story-and-scoring.html#final/0">End of run: score of record</a></li>
+      <li><a href="story-and-scoring.html#flagged/0">End of run: re-score flagged or spoiled</a></li>
+    </ul>
+  </article>
+  <article class="box">
+    <h3>How to use them</h3>
+    <ul>
+      <li>Choose a scenario. Step with <kbd>&#8592;</kbd> and <kbd>&#8594;</kbd>, play or pause with <kbd>Space</kbd>, or drag the scrubber.</li>
+      <li>Rows show order and cause only. The playback pace is a setting of the page, not how long anything takes. A wait or time limit is named only where the code defines one, with its constant and value.</li>
+      <li>Changed items carry a word (new, changed, removed) and a border, so nothing depends on colour.</li>
+      <li>The pages work from the file system, with no network, in light and dark mode.</li>
+      <li>The pages were written from reading the source. No service or run was started to produce them.</li>
+      <li>The source code is the truth. If a page and the code disagree, the code is right.</li>
+    </ul>
+    <p><a href="../README.md">Manual index</a></p>
+  </article>
+</main>
+</div>
+</body>
+</html>

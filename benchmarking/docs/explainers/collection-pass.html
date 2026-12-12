@@ -1,0 +1,5495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>A collection pass: change feed, points, resumable files, code, ingest - dbench explainers</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --ink: #17191d;
+  --muted: #50565f;
+  --line: #c3c8d0;
+  --accent: #0b57a4;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2eefb;
+  --warn-soft: #fff1cc;
+  --bad-soft: #fde3df;
+  --ok-soft: #dff3e4;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --gap: 0.75rem;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101216;
+    --surface: #181b21;
+    --surface-2: #222731;
+    --ink: #e8eaee;
+    --muted: #a9b0bb;
+    --line: #424a57;
+    --accent: #7cb8f5;
+    --accent-ink: #0a1420;
+    --accent-soft: #1b3049;
+    --warn-soft: #3d3112;
+    --bad-soft: #4a211c;
+    --ok-soft: #16361f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: break-word;
+}
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; overflow-wrap: anywhere; }
+h1 { font-size: 1.35rem; margin: 0 0 0.35rem; line-height: 1.25; }
+h2 { font-size: 0.95rem; margin: 0 0 0.5rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+h3 { font-size: 0.95rem; margin: 0; }
+p { margin: 0.35rem 0; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: var(--gap); }
+header nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-bottom: 0.6rem; font-size: 0.9rem; }
+header nav a[aria-current="page"] { color: var(--ink); font-weight: 700; text-decoration: none; }
+.lede { color: var(--muted); max-width: 75ch; }
+button, select, input { font: inherit; color: inherit; }
+button, select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.7rem;
+  min-height: 2.4rem;
+}
+button { cursor: pointer; }
+button:disabled { cursor: default; color: var(--muted); border-style: dashed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--gap); min-width: 0; }
+
+.scenario { margin: var(--gap) 0; display: grid; gap: 0.4rem; }
+.scenario label { font-weight: 700; }
+.scenario select { width: 100%; max-width: 46rem; }
+
+.transport {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem var(--gap);
+  margin-bottom: var(--gap);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.transport .buttons { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.transport button.play { min-width: 6.5rem; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.transport input[type="range"] { flex: 1 1 12rem; min-width: 0; min-height: 2rem; accent-color: var(--accent); }
+.counter { font-variant-numeric: tabular-nums; min-width: 7.5rem; }
+.pace { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+
+.layout { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "seq" "state"; }
+.now { grid-area: now; }
+.seq { grid-area: seq; }
+.state { grid-area: state; }
+@media (min-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "seq now" "seq state"; grid-template-rows: auto 1fr; align-items: start; }
+  .seq { position: sticky; top: 4.6rem; }
+  .diagram { max-height: calc(100vh - 12rem); }
+}
+
+.now h3 { font-size: 1.1rem; margin-bottom: 0.3rem; }
+.tag { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; border: 1px solid var(--ink); border-radius: 3px; padding: 0 0.35rem; margin-right: 0.4rem; vertical-align: 0.1em; text-transform: uppercase; }
+.tag.wait { background: var(--warn-soft); }
+.tag.fail, .tag.refused { background: var(--bad-soft); }
+.tag.done { background: var(--ok-soft); }
+.meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.7rem; margin: 0.6rem 0 0; }
+.meta dt { color: var(--muted); font-size: 0.82rem; padding-top: 0.1rem; }
+.meta dd { margin: 0; min-width: 0; }
+.meta ul { margin: 0; padding: 0; list-style: none; }
+.chips li { border: 1px solid var(--line); border-radius: 4px; padding: 0.15rem 0.45rem; margin-bottom: 0.25rem; background: var(--surface-2); }
+.changes { margin-top: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.changes ul { margin: 0.2rem 0 0; padding: 0; list-style: none; }
+.changes li { padding: 0.12rem 0; }
+.changes .panel-name { font-weight: 700; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; }
+.lanekey { display: flex; flex-wrap: wrap; gap: 0.15rem 0.8rem; font-size: 0.8rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
+.diagram { overflow-y: auto; overflow-x: hidden; max-height: 55vh; border: 1px solid var(--line); border-radius: var(--radius); position: relative; background: var(--surface); }
+.lanes { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.lanehead { position: sticky; top: 0; z-index: 2; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.lanehead span { padding: 0.3rem 0.1rem; text-align: center; font-size: 0.74rem; font-weight: 700; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+.lanehead .long { display: none; }
+@media (min-width: 1300px) {
+  .lanehead .long { display: inline; }
+  .lanehead .short { display: none; }
+}
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-left: 4px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.25rem 0 0.4rem;
+  position: relative;
+}
+.rows button .guides { position: absolute; inset: 0; pointer-events: none; }
+.rows button .guides i { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
+.rows .rowtitle { display: block; position: relative; padding: 0 0.4rem; font-size: 0.84rem; background: var(--surface); }
+.rows .rowtitle b { font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
+.rows .track { display: block; position: relative; height: 1.5rem; }
+.rows .arrow { position: absolute; top: 0.7rem; border-top: 2px solid var(--ink); }
+.rows .arrow.reply { border-top-style: dashed; }
+.rows .arrow::after { content: ""; position: absolute; top: -6px; border: 5px solid transparent; }
+.rows .arrow.right::after { right: -1px; border-left: 8px solid var(--ink); border-right: 0; }
+.rows .arrow.left::after { left: -1px; border-right: 8px solid var(--ink); border-left: 0; }
+.rows .origin { position: absolute; top: 0.45rem; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink); }
+.rows .self { position: absolute; top: 0.3rem; width: 1rem; height: 0.9rem; margin-left: -0.5rem; border: 2px solid var(--ink); background: var(--surface-2); border-radius: 3px; }
+.rows .data { display: block; position: relative; text-align: center; font-size: 0.74rem; color: var(--muted); padding: 0 0.4rem; font-family: var(--mono); overflow-wrap: anywhere; }
+.rows .data span { background: var(--surface); padding: 0 0.2rem; }
+.rows button.current { border-left-color: var(--accent); background: var(--accent-soft); }
+.rows button.current .data span, .rows button.current .self, .rows button.current .rowtitle { background: var(--accent-soft); }
+.rows button.current .rowtitle { font-weight: 700; }
+.rows button.future .rowtitle { color: var(--muted); }
+.rows button.future .arrow { border-top-color: var(--muted); }
+.rows button.future .arrow.right::after { border-left-color: var(--muted); }
+.rows button.future .arrow.left::after { border-right-color: var(--muted); }
+.rows button.future .origin { background: var(--muted); }
+.rows button.future .self { border-color: var(--muted); border-style: dashed; }
+
+.panels { display: grid; gap: 0.6rem; grid-template-columns: minmax(0, 1fr); }
+.panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.panel.touched { border: 2px solid var(--accent); }
+.panel header { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius) var(--radius) 0 0; }
+.panel header .where { display: block; color: var(--muted); }
+.panel .flag { float: right; margin-left: 0.5rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; }
+.panel table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.panel th, .panel td { text-align: left; vertical-align: top; padding: 0.22rem 0.6rem; border-bottom: 1px solid var(--line); font-weight: 400; overflow-wrap: anywhere; }
+.panel th { width: 38%; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
+.panel td { font-family: var(--mono); font-size: 0.8rem; }
+.panel tr:last-child th, .panel tr:last-child td { border-bottom: 0; }
+.panel tr.chg th, .panel tr.chg td, .panel li.chg { background: var(--accent-soft); }
+.panel tr.chg td, .panel li.chg { font-weight: 700; }
+.mark { display: inline-block; font-family: system-ui, sans-serif; font-size: 0.7rem; font-weight: 700; border: 1px solid currentColor; border-radius: 3px; padding: 0 0.25rem; margin-left: 0.35rem; text-transform: uppercase; }
+.panel ol { margin: 0; padding: 0.3rem 0; list-style: none; font-family: var(--mono); font-size: 0.78rem; }
+.panel li { padding: 0.14rem 0.6rem; overflow-wrap: anywhere; }
+.empty { padding: 0.4rem 0.6rem; color: var(--muted); margin: 0; font-style: italic; }
+
+footer { margin-top: 1.2rem; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: 0.6rem; }
+footer ul { margin: 0.3rem 0; padding-left: 1.1rem; }
+kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 0.35rem; }
+
+@media (max-width: 699px) {
+  body { padding-bottom: 9.5rem; }
+  .transport { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; border-radius: 0; border-width: 2px 0 0; padding: 0.4rem 0.6rem; gap: 0.3rem 0.5rem; }
+  .transport .buttons { width: 100%; }
+  .transport .buttons button { flex: 1 1 0; min-width: 0; padding: 0.35rem 0.2rem; }
+  .transport button.play { min-width: 0; }
+  .transport input[type="range"] { flex-basis: 100%; }
+  .meta { grid-template-columns: minmax(0, 1fr); }
+  .panel th { width: 34%; }
+}
+@media (max-height: 520px) {
+  .transport { position: static; }
+  body { padding-bottom: 0; }
+  .seq { position: static; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rows button, .panel { transition: background-color 120ms linear, border-color 120ms linear; }
+}
+@media print {
+  .transport { position: static; }
+  .diagram { max-height: none; overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <nav aria-label="Explainers">
+    <a href="index.html">All explainers</a>
+    <a href="job-to-result.html">Job to result</a>
+    <a href="collection-pass.html" aria-current="page">Collection pass</a>
+    <a href="job-lifecycle.html">Job lifecycle</a>
+    <a href="story-and-scoring.html">Story and scoring</a>
+  </nav>
+  <h1>A collection pass: change feed, points, resumable files, code, ingest</h1>
+  <p class="lede">What one pass of the collector does with one node and one run, in scope mode (--scopes), and what happens to files and points when something goes wrong.</p>
+</header>
+<noscript><p class="box">This page needs JavaScript. The same material is in the written chapters linked at the foot of the page.</p></noscript>
+<main>
+  <div class="scenario">
+    <label for="scenario">Scenario</label>
+    <select id="scenario"></select>
+    <p class="lede" id="scendesc"></p>
+  </div>
+  <div class="transport" role="group" aria-label="Playback">
+    <div class="buttons">
+      <button type="button" id="first" aria-label="Back to the start">&#8676; Start</button>
+      <button type="button" id="back" aria-label="Step back">&#9664; Back</button>
+      <button type="button" id="play" class="play">&#9654; Play</button>
+      <button type="button" id="fwd" aria-label="Step forward">Forward &#9654;</button>
+    </div>
+    <input type="range" id="scrub" min="0" max="1" step="1" value="0" aria-label="Position in the scenario">
+    <span class="counter" id="counter"></span>
+    <label class="pace">Playback pace
+      <select id="pace"><option value="slow">slow</option><option value="normal">normal</option><option value="fast">fast</option></select>
+    </label>
+  </div>
+  <div class="layout">
+    <section class="now box" aria-label="Current step"><h2>Current step</h2><div id="nowbody"></div></section>
+    <section class="seq box" aria-label="Order of events">
+      <h2>Order of events</h2>
+      <div class="legend">
+        <span>Solid arrow: call, command or write</span>
+        <span>Dashed arrow: answer</span>
+        <span>Square: work inside one part</span>
+        <span>Rows show order only, not elapsed time</span>
+      </div>
+      <ul class="lanekey" id="lanekey"></ul>
+      <div class="diagram" id="diagram">
+        <div class="lanes lanehead" id="lanehead" aria-hidden="true"></div>
+        <ol class="rows" id="rows"></ol>
+      </div>
+    </section>
+    <section class="state" aria-label="Files and records"><h2>Files and records after this step</h2><div class="panels" id="panels"></div></section>
+  </div>
+</main>
+<footer>
+  <p>Keys: <kbd>&#8592;</kbd> step back, <kbd>&#8594;</kbd> step forward, <kbd>Space</kbd> play or pause (in a focused list, Space opens it). Click a row to jump to it. The address bar keeps the scenario and step, so a position can be bookmarked.</p>
+  <p>Names, ids and byte counts in the file panels are made-up examples. <code>&lt;...&gt;</code> marks a placeholder. Constants, file names, field names and messages are copied from the code at commit <code>0c8a7c95c</code>.</p>
+  <p>T500:1 is a stream cursor (time of the last event and a count). C0, C1, C2 stand for commits; M1, B1 for file modification times; &lt;t1&gt; and so on for cursor times.</p>
+  <p>Written chapters:</p>
+  <ul>
+    <li><a href="../components/collector.md">Collector</a></li>
+    <li><a href="../architecture/seq-collection.md">Collection sequence diagrams</a></li>
+    <li><a href="../data/lake-layout.md">State folder and lake</a></li>
+    <li><a href="../data/code-repository.md">Code repository</a></li>
+    <li><a href="../repair/collector-and-data.md">Repair: collector and data</a></li>
+  </ul>
+</footer>
+</div>
+<script>
+"use strict";
+const PAGE = {
+ "lanes": [
+  {
+   "id": "coll",
+   "label": "Collector",
+   "short": "Coll"
+  },
+  {
+   "id": "state",
+   "label": "Points and decisions",
+   "short": "State"
+  },
+  {
+   "id": "node",
+   "label": "Node",
+   "short": "Node"
+  },
+  {
+   "id": "lake",
+   "label": "Lake",
+   "short": "Lake"
+  },
+  {
+   "id": "git",
+   "label": "code.git",
+   "short": "Git"
+  },
+  {
+   "id": "wh",
+   "label": "Warehouse",
+   "short": "WH"
+  }
+ ],
+ "panels": [
+  {
+   "id": "node",
+   "title": "On the node",
+   "where": "\u003ccheckout>/\u003crun>/ and the run's work repository"
+  },
+  {
+   "id": "point",
+   "title": "Point (feed cursor)",
+   "where": "\u003cstate>/points/\u003cnode>.json",
+   "empty": "No point file: the next pass takes a full look."
+  },
+  {
+   "id": "lake",
+   "title": "Files in the lake",
+   "where": "\u003cstate>/collected/\u003cnode>/\u003crun>/",
+   "empty": "Nothing collected yet."
+  },
+  {
+   "id": "note",
+   "title": "Collection note",
+   "where": "\u003cstate>/collected/\u003cnode>/\u003crun>/collection.json",
+   "empty": "No note yet."
+  },
+  {
+   "id": "git",
+   "title": "Code refs",
+   "where": "\u003cstate>/code.git, under refs/runs/\u003cnode>/\u003crun>/",
+   "empty": "No refs for this run yet."
+  },
+  {
+   "id": "owed",
+   "title": "Owed code",
+   "where": "\u003cstate>/code.git/dbench-pending/\u003cnode>/\u003crun>",
+   "empty": "No pending mark: no code is owed."
+  },
+  {
+   "id": "wh",
+   "title": "Warehouse",
+   "where": "\u003cstate>/insights/conversations.db and analytics.db"
+  },
+  {
+   "id": "log",
+   "title": "Collector log",
+   "where": "standard error of dbench-collector",
+   "empty": "No new lines."
+  }
+ ],
+ "constants": {
+  "FREE_MARGIN": {
+   "kind": "limit",
+   "name": "DEFAULT_FREE_SPACE_MARGIN_GIB",
+   "value": "10 GiB",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_FREE_SPACE_MARGIN_GIB: u64 = 10;"
+  },
+  "FEED_LIMIT": {
+   "kind": "limit",
+   "name": "LIMIT_DEFAULT",
+   "value": "2000 items a page",
+   "file": "tools/dbench/src/changes.rs",
+   "check": "LIMIT_DEFAULT: usize = 2_000;"
+  },
+  "CONNECT_T": {
+   "kind": "time limit",
+   "name": "CONNECT_TIMEOUT",
+   "value": "5 s",
+   "file": "tools/dbench/src/client.rs",
+   "check": "CONNECT_TIMEOUT: Duration = Duration::from_secs\\(5\\)"
+  },
+  "REQUEST_T": {
+   "kind": "time limit",
+   "name": "REQUEST_TIMEOUT",
+   "value": "30 s",
+   "file": "tools/dbench/src/client.rs",
+   "check": "REQUEST_TIMEOUT: Duration = Duration::from_secs\\(30\\)"
+  },
+  "SETTLE": {
+   "kind": "wait",
+   "name": "SETTLE_MARGIN_NS",
+   "value": "2 s",
+   "file": "tools/dbench/src/changes.rs",
+   "check": "SETTLE_MARGIN_NS: i64 = 2_000_000_000;"
+  },
+  "CHUNK_T": {
+   "kind": "time limit",
+   "name": "CHUNK_TIMEOUT",
+   "value": "120 s",
+   "file": "tools/dbench/src/client.rs",
+   "check": "CHUNK_TIMEOUT: Duration = Duration::from_secs\\(120\\)"
+  },
+  "PREFIX": {
+   "kind": "limit",
+   "name": "PREFIX_CHECK_BYTES",
+   "value": "4096 bytes",
+   "file": "tools/dbench/src/collect.rs",
+   "check": "PREFIX_CHECK_BYTES: u64 = 4096;"
+  },
+  "CHUNK": {
+   "kind": "limit",
+   "name": "COLLECT_CHUNK_BYTES",
+   "value": "4 MiB",
+   "file": "tools/dbench/src/collect.rs",
+   "check": "COLLECT_CHUNK_BYTES: u64 = 4 \\* 1024 \\* 1024;"
+  },
+  "REFETCH": {
+   "kind": "limit",
+   "name": "MAX_REFETCHES_PER_PASS",
+   "value": "2",
+   "file": "tools/dbench/src/collector.rs",
+   "check": "MAX_REFETCHES_PER_PASS: u32 = 2;"
+  },
+  "PAGE_EVENTS": {
+   "kind": "limit",
+   "name": "MAX_LIMIT (PAGE_EVENTS)",
+   "value": "10000 events",
+   "file": "tools/dbench/src/scopes/stream.rs",
+   "check": "MAX_LIMIT: usize = 10_?000;"
+  },
+  "RUNNING_POLL": {
+   "kind": "wait",
+   "name": "DEFAULT_RUNNING_POLL_MS",
+   "value": "10 000 ms",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_RUNNING_POLL_MS: u64 = 10_?000\\b"
+  },
+  "RECHECK": {
+   "kind": "wait",
+   "name": "DEFAULT_FINISHED_RECHECK_MS",
+   "value": "1 h",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_FINISHED_RECHECK_MS"
+  }
+ },
+ "scenarios": [
+  {
+   "id": "normal",
+   "label": "A normal pass while a run is going",
+   "summary": "The collector has a point for this node. A run is in progress: one small file was rewritten, a log grew, a large file is new, an event stream has new events and the run has a new commit.",
+   "init": {
+    "node": {
+     "progress.json (whole)": "2048 bytes, mtime M2",
+     "server.log (append)": "9000 bytes",
+     "stories/01/accept-report.json (blob)": "10485760 bytes (10 MiB), mtime B1",
+     "stories/02/agent-events.jsonl (stream)": "620 events",
+     "work repository": "main, tag story-01 at commit C1",
+     "run state": "started; job running (not final)"
+    },
+    "point": {
+     "cursor": "\u003cnode-id>.\u003ct1>",
+     "node_id": "\u003cnode-id>"
+    },
+    "lake": {
+     "progress.json": "older copy, 1024 bytes",
+     "server.log": "6000 bytes",
+     "stories/02/agent-events.jsonl": "500 events"
+    },
+    "note": {
+     "complete": "false",
+     "files[progress.json]": "node_size 1024, node_mtime M1, at_eof true",
+     "files[server.log]": "bytes 6000, node_size 6000, at_eof true",
+     "files[agent-events]": "bytes = lake length, at_eof false",
+     "cursors[agent-events]": "T500:1"
+    },
+    "git": {
+     "heads/main": "commit C0"
+    },
+    "wh": {
+     "this run": "rows as of the pass before"
+    }
+   },
+   "steps": [
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct2>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run's files and streams",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The reply names each collectable file with size and mtime, each event stream, and whether the run is final. It is not final: its job is still running.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: compare each listed file with what the lake holds",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "local lengths and collection.json",
+     "text": "progress.json: node size or mtime differs from the note, so fetch whole. server.log: lake 6000 of 9000 bytes, so append. accept-report.json: no record, so fetch as a blob from 0.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "load_collection"
+      ]
+     ]
+    },
+    {
+     "title": "Small file: fetch whole and replace",
+     "from": "node",
+     "to": "lake",
+     "data": "progress.json, 2048 bytes",
+     "text": "A 'whole' file is read in one request from byte 0 into a temporary file, then renamed over the lake copy.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "progress.json": "2048 bytes, replaced"
+      }
+     }
+    },
+    {
+     "title": "Growing log: fetch only the new bytes",
+     "from": "node",
+     "to": "lake",
+     "data": "server.log from=6000&check=\u003chash>: 3000 bytes",
+     "text": "The request carries a hash of the last 4096 lake bytes before byte 6000. The node's prefix matches, so it sends the rest. Each chunk is appended and synced to disk. The note is updated in memory only.",
+     "why": "The node's file (9000 bytes) is longer than the lake's (6000).",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "tail_hash"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "PREFIX",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "server.log": "9000 bytes"
+      }
+     }
+    },
+    {
+     "title": "Large file: first chunk goes to a partial file",
+     "from": "node",
+     "to": "lake",
+     "data": "accept-report.json from=0: 4194304 bytes",
+     "text": "A 'blob' is written to a dot-partial file beside its final name. After each chunk that is not the last, collection.json is saved with the partial's length and the node file's size and mtime. That save writes the whole note, so the records of the two files above reach disk too.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "save_collection"
+      ]
+     ],
+     "c": [
+      "CHUNK",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": "4194304 bytes"
+      },
+      "note": {
+       "files[progress.json]": "node_size 2048, node_mtime M2, at_eof true",
+       "files[server.log]": "bytes 9000, node_size 9000, at_eof true",
+       "files[accept-report].partial": "bytes 4194304, node_size 10485760, node_mtime B1"
+      }
+     }
+    },
+    {
+     "title": "Second chunk",
+     "from": "node",
+     "to": "lake",
+     "data": "from=4194304&mtime=B1: 4194304 bytes",
+     "text": "Every request past byte 0 names the mtime of the first chunk. If the node's file had another mtime the node would answer 409 E-BLOB-CHANGED and the collector would drop the partial and start again.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "CHUNK",
+      "CHUNK_T",
+      "REFETCH"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": "8388608 bytes"
+      },
+      "note": {
+       "files[accept-report].partial": "bytes 8388608, node_size 10485760, node_mtime B1"
+      }
+     }
+    },
+    {
+     "title": "Last chunk: check the length, then rename",
+     "from": "node",
+     "to": "lake",
+     "data": "from=8388608&mtime=B1: 2097152 bytes, eof",
+     "text": "At end of file the partial must be exactly as long as the node's size (else E-BLOB-SHORT and a restart). Only then is it renamed to the final name, so the final name never holds half a file. The finished record is in memory until the run is done.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ]
+     ],
+     "c": [
+      "CHUNK"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": null,
+       "stories/01/accept-report.json": "10485760 bytes, complete"
+      }
+     }
+    },
+    {
+     "title": "Event stream: read events after the cursor",
+     "from": "node",
+     "to": "lake",
+     "data": "GET /v1/runs/events after=T500:1: 120 events",
+     "text": "Streams are read by cursor, not by byte. The saved cursor is trusted only while the lake file's length equals the recorded bytes; otherwise the file is scanned and a torn last line is cut off. Events are appended one per line and synced.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ],
+      [
+       "tools/dbench/src/scopes/stream.rs",
+       "scan_file"
+      ]
+     ],
+     "c": [
+      "PAGE_EVENTS",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "stories/02/agent-events.jsonl": "620 events"
+      }
+     }
+    },
+    {
+     "title": "An empty page ends the stream read",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "events [], final false",
+     "text": "The read stops at an empty page. On a stream still being written it also stops after two part-filled pages in a row. This one is not final, so the stream is not counted as held to its end.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ]
+    },
+    {
+     "title": "Save the collection note",
+     "from": "coll",
+     "to": "lake",
+     "data": "collection.json, written atomically",
+     "text": "The note records what the lake holds. complete stays false because the node has not called the run final.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "settle_now"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "save_collection"
+      ]
+     ],
+     "set": {
+      "note": {
+       "complete": "false",
+       "files[accept-report]": "bytes 10485760, at_eof true",
+       "files[accept-report].partial": null,
+       "files[agent-events]": "bytes = lake length, at_eof false",
+       "cursors[agent-events]": "T620:1"
+      }
+     }
+    },
+    {
+     "title": "Ask for the run's new commits",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/code?run=\u003crun>&have=C0",
+     "text": "Pulled after the files, when the run is incomplete, changed in this pass, or owed. 'have' lists the tips the lake already holds. The node answers 200 with a git bundle, or 204 for nothing new.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/scopes/code.rs",
+       "run_code"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ]
+    },
+    {
+     "title": "Verify the bundle and move the refs",
+     "from": "node",
+     "to": "git",
+     "data": "git bundle: commit C1, tag story-01",
+     "text": "The bundle is written to code.git/incoming-\u003cpid>-\u003cn>.bundle, verified, fetched in one atomic transaction into the run's refs, and removed. A damaged or cut bundle moves no ref (E-CODE-BAD-BUNDLE).",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "apply_code"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "commit C1",
+       "story/01": "commit C1"
+      }
+     }
+    },
+    {
+     "title": "Set story refs from the record; no code owed",
+     "from": "lake",
+     "to": "git",
+     "data": "metrics.json: commit of each story",
+     "text": "A bundle can leave a story's tag out, so each story ref is also set from the metrics.json just pulled. Any pending mark for the run is cleared.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_run_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "clear_pending"
+      ]
+     ]
+    },
+    {
+     "title": "Move the point",
+     "from": "coll",
+     "to": "state",
+     "data": "points/\u003cnode>.json: cursor \u003cnode-id>.\u003ct2>",
+     "text": "Written only when every run the feed named was collected. A temporary file is renamed into place, so a crash leaves the old point or the new one.",
+     "why": "Every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "write_point"
+      ]
+     ],
+     "set": {
+      "point": {
+       "cursor": "\u003cnode-id>.\u003ct2>"
+      }
+     }
+    },
+    {
+     "title": "Ingest the runs this pass changed",
+     "from": "lake",
+     "to": "wh",
+     "data": "records and logs of the changed runs",
+     "text": "Only runs whose pull changed something (every candidate on the first pass or after a decision). Each story has a digest of its inputs; an equal digest is skipped. The server log places the model requests.",
+     "why": "The run's summary says it changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "this run": "story rows rebuilt from the lake"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: ingested \u003cn> story runs, \u003cn> requests placed (\u003cs> s)"
+      ]
+     }
+    },
+    {
+     "title": "Update analytics",
+     "from": "wh",
+     "text": "The analytics file is derived from the warehouse. If it fails, collection carries on and the failure is logged.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/analytics/mod.rs",
+       "after_ingest_profiled"
+      ]
+     ],
+     "add": {
+      "log": [
+       "dbench collect: analysed \u003cn> story runs, \u003cn> calls, \u003cn> thinking blocks (...)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cut",
+   "label": "Connection cut in the middle of a large file",
+   "summary": "As the normal pass, but the connection to the node drops while the second chunk of a large file is in flight. The next pass resumes it.",
+   "init": {
+    "node": {
+     "progress.json (whole)": "2048 bytes, mtime M2",
+     "server.log (append)": "9000 bytes",
+     "stories/01/accept-report.json (blob)": "10485760 bytes (10 MiB), mtime B1",
+     "stories/02/agent-events.jsonl (stream)": "620 events",
+     "work repository": "main, tag story-01 at commit C1",
+     "run state": "started; job running (not final)"
+    },
+    "point": {
+     "cursor": "\u003cnode-id>.\u003ct1>",
+     "node_id": "\u003cnode-id>"
+    },
+    "lake": {
+     "progress.json": "older copy, 1024 bytes",
+     "server.log": "6000 bytes",
+     "stories/02/agent-events.jsonl": "500 events"
+    },
+    "note": {
+     "complete": "false",
+     "files[progress.json]": "node_size 1024, node_mtime M1, at_eof true",
+     "files[server.log]": "bytes 6000, node_size 6000, at_eof true",
+     "files[agent-events]": "bytes = lake length, at_eof false",
+     "cursors[agent-events]": "T500:1"
+    },
+    "git": {
+     "heads/main": "commit C0"
+    },
+    "wh": {
+     "this run": "rows as of the pass before"
+    }
+   },
+   "steps": [
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct2>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run's files and streams",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The reply names each collectable file with size and mtime, each event stream, and whether the run is final. It is not final: its job is still running.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: compare each listed file with what the lake holds",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "local lengths and collection.json",
+     "text": "progress.json is fetched whole, server.log appended, accept-report.json fetched as a blob from 0.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "load_collection"
+      ]
+     ]
+    },
+    {
+     "title": "Small file: fetch whole and replace",
+     "from": "node",
+     "to": "lake",
+     "data": "progress.json, 2048 bytes",
+     "text": "A 'whole' file is read in one request from byte 0 into a temporary file, then renamed over the lake copy.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "progress.json": "2048 bytes, replaced"
+      }
+     }
+    },
+    {
+     "title": "Growing log: fetch only the new bytes",
+     "from": "node",
+     "to": "lake",
+     "data": "server.log from=6000&check=\u003chash>: 3000 bytes",
+     "text": "The request carries a hash of the last 4096 lake bytes before byte 6000. The node's prefix matches, so it sends the rest. Each chunk is appended and synced to disk. The note is updated in memory only.",
+     "why": "The node's file (9000 bytes) is longer than the lake's (6000).",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "tail_hash"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "PREFIX",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "server.log": "9000 bytes"
+      }
+     }
+    },
+    {
+     "title": "Large file: first chunk goes to a partial file",
+     "from": "node",
+     "to": "lake",
+     "data": "accept-report.json from=0: 4194304 bytes",
+     "text": "A 'blob' is written to a dot-partial file beside its final name. After each chunk that is not the last, collection.json is saved with the partial's length and the node file's size and mtime. That save writes the whole note, so the records of the two files above reach disk too.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "save_collection"
+      ]
+     ],
+     "c": [
+      "CHUNK",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": "4194304 bytes"
+      },
+      "note": {
+       "files[progress.json]": "node_size 2048, node_mtime M2, at_eof true",
+       "files[server.log]": "bytes 9000, node_size 9000, at_eof true",
+       "files[accept-report].partial": "bytes 4194304, node_size 10485760, node_mtime B1"
+      }
+     }
+    },
+    {
+     "title": "The connection drops",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "no reply for from=4194304",
+     "tag": "fail",
+     "text": "The request fails. The partial file and the note saved after chunk 1 stay on disk. The run's pull returns an error: its streams are not read and its code is not asked for in this pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: \u003cnode>: \u003crun>: \u003cerror>"
+      ]
+     }
+    },
+    {
+     "title": "The point stays where it was",
+     "from": "coll",
+     "to": "state",
+     "data": "no write",
+     "tag": "fail",
+     "text": "A named run was not collected, so the point is not moved. The run is also left out of this pass's ingest selection (unless a full ingest is due), because its pull returned no summary.",
+     "why": "One run failed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ]
+     ]
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    },
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "why": "A new pass starts.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "why": "The point did not move, so the same cursor is asked again.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct3>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "why": "Everything changed since \u003ct1> is still after the cursor.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run's files and streams",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The reply names each collectable file with size and mtime, each event stream, and whether the run is final. It is not final: its job is still running.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: compare each listed file with what the lake holds",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "local lengths and collection.json",
+     "text": "progress.json and server.log match what is held, so they are skipped. accept-report.json: a partial is recorded for the same size and mtime and the partial file is long enough, so resume at byte 4194304.",
+     "why": "The note saved after chunk 1 describes the partial.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "load_collection"
+      ]
+     ]
+    },
+    {
+     "title": "Resume: ask from the recorded offset",
+     "from": "node",
+     "to": "lake",
+     "data": "from=4194304&mtime=B1: 4194304 bytes",
+     "text": "The partial is first cut to the recorded length, then the read goes on from there with the recorded mtime. Nothing already held is sent again.",
+     "why": "The node file still has size 10485760 and mtime B1. Otherwise the plan would have started from byte 0.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "CHUNK",
+      "CHUNK_T",
+      "REFETCH"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": "8388608 bytes"
+      },
+      "note": {
+       "files[accept-report].partial": "bytes 8388608, node_size 10485760, node_mtime B1"
+      }
+     }
+    },
+    {
+     "title": "Last chunk: check the length, then rename",
+     "from": "node",
+     "to": "lake",
+     "data": "from=8388608&mtime=B1: 2097152 bytes, eof",
+     "text": "At end of file the partial must be exactly as long as the node's size (else E-BLOB-SHORT and a restart). Only then is it renamed to the final name, so the final name never holds half a file. The finished record is in memory until the run is done.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ]
+     ],
+     "c": [
+      "CHUNK"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": null,
+       "stories/01/accept-report.json": "10485760 bytes, complete"
+      }
+     }
+    },
+    {
+     "title": "Event stream: read events after the cursor",
+     "from": "node",
+     "to": "lake",
+     "data": "GET /v1/runs/events after=T500:1: 120 events",
+     "text": "Streams are read by cursor, not by byte. The saved cursor is trusted only while the lake file's length equals the recorded bytes; otherwise the file is scanned and a torn last line is cut off. Events are appended one per line and synced.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ],
+      [
+       "tools/dbench/src/scopes/stream.rs",
+       "scan_file"
+      ]
+     ],
+     "c": [
+      "PAGE_EVENTS",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "stories/02/agent-events.jsonl": "620 events"
+      }
+     }
+    },
+    {
+     "title": "An empty page ends the stream read",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "events [], final false",
+     "text": "The read stops at an empty page. On a stream still being written it also stops after two part-filled pages in a row. This one is not final, so the stream is not counted as held to its end.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ]
+    },
+    {
+     "title": "Save the collection note",
+     "from": "coll",
+     "to": "lake",
+     "data": "collection.json, written atomically",
+     "text": "The note records what the lake holds. complete stays false because the node has not called the run final.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "settle_now"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "save_collection"
+      ]
+     ],
+     "set": {
+      "note": {
+       "complete": "false",
+       "files[accept-report]": "bytes 10485760, at_eof true",
+       "files[accept-report].partial": null,
+       "files[agent-events]": "bytes = lake length, at_eof false",
+       "cursors[agent-events]": "T620:1"
+      }
+     }
+    },
+    {
+     "title": "Ask for the run's new commits",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/code?run=\u003crun>&have=C0",
+     "text": "Pulled after the files, when the run is incomplete, changed in this pass, or owed. 'have' lists the tips the lake already holds. The node answers 200 with a git bundle, or 204 for nothing new.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/scopes/code.rs",
+       "run_code"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ]
+    },
+    {
+     "title": "Verify the bundle and move the refs",
+     "from": "node",
+     "to": "git",
+     "data": "git bundle: commit C1, tag story-01",
+     "text": "The bundle is written to code.git/incoming-\u003cpid>-\u003cn>.bundle, verified, fetched in one atomic transaction into the run's refs, and removed. A damaged or cut bundle moves no ref (E-CODE-BAD-BUNDLE).",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "apply_code"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "commit C1",
+       "story/01": "commit C1"
+      }
+     }
+    },
+    {
+     "title": "Set story refs from the record; no code owed",
+     "from": "lake",
+     "to": "git",
+     "data": "metrics.json: commit of each story",
+     "text": "A bundle can leave a story's tag out, so each story ref is also set from the metrics.json just pulled. Any pending mark for the run is cleared.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_run_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "clear_pending"
+      ]
+     ]
+    },
+    {
+     "title": "Move the point",
+     "from": "coll",
+     "to": "state",
+     "data": "points/\u003cnode>.json: cursor \u003cnode-id>.\u003ct2>",
+     "text": "Written only when every run the feed named was collected. A temporary file is renamed into place, so a crash leaves the old point or the new one.",
+     "why": "Every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "write_point"
+      ]
+     ],
+     "set": {
+      "point": {
+       "cursor": "\u003cnode-id>.\u003ct2>"
+      }
+     }
+    },
+    {
+     "title": "Ingest the runs this pass changed",
+     "from": "lake",
+     "to": "wh",
+     "data": "records and logs of the changed runs",
+     "text": "Only runs whose pull changed something (every candidate on the first pass or after a decision). Each story has a digest of its inputs; an equal digest is skipped. The server log places the model requests.",
+     "why": "The run's summary says it changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "this run": "story rows rebuilt from the lake"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: ingested \u003cn> story runs, \u003cn> requests placed (\u003cs> s)"
+      ]
+     }
+    },
+    {
+     "title": "Update analytics",
+     "from": "wh",
+     "text": "The analytics file is derived from the warehouse. If it fails, collection carries on and the failure is logged.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/analytics/mod.rs",
+       "after_ingest_profiled"
+      ]
+     ],
+     "add": {
+      "log": [
+       "dbench collect: analysed \u003cn> story runs, \u003cn> calls, \u003cn> thinking blocks (...)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "unreachable",
+   "label": "Node unreachable",
+   "summary": "The collector cannot reach the node for a while. The node keeps running its job and writing files.",
+   "init": {
+    "node": {
+     "progress.json (whole)": "2048 bytes, mtime M2",
+     "server.log (append)": "9000 bytes",
+     "stories/01/accept-report.json (blob)": "10485760 bytes (10 MiB), mtime B1",
+     "stories/02/agent-events.jsonl (stream)": "620 events",
+     "work repository": "main, tag story-01 at commit C1",
+     "run state": "started; job running (not final)"
+    },
+    "point": {
+     "cursor": "\u003cnode-id>.\u003ct1>",
+     "node_id": "\u003cnode-id>"
+    },
+    "lake": {
+     "progress.json": "older copy, 1024 bytes",
+     "server.log": "6000 bytes",
+     "stories/02/agent-events.jsonl": "500 events"
+    },
+    "note": {
+     "complete": "false",
+     "files[progress.json]": "node_size 1024, node_mtime M1, at_eof true",
+     "files[server.log]": "bytes 6000, node_size 6000, at_eof true",
+     "files[agent-events]": "bytes = lake length, at_eof false",
+     "cursors[agent-events]": "T500:1"
+    },
+    "git": {
+     "heads/main": "commit C0"
+    },
+    "wh": {
+     "this run": "rows as of the pass before"
+    }
+   },
+   "steps": [
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "No answer",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "connect or request error",
+     "tag": "fail",
+     "text": "The look at this node ends here. No file is touched, no code is asked for (owed code included) and the point is not changed. Other nodes are collected in the same pass; the pass ends when the slowest of them has finished.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ]
+     ],
+     "c": [
+      "CONNECT_T",
+      "REQUEST_T"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: \u003cnode>: E-NODE-UNREACHABLE: unreachable: \u003cerror>"
+      ]
+     }
+    },
+    {
+     "title": "Pass ends; the next one tries again",
+     "from": "coll",
+     "tag": "wait",
+     "text": "Only runs changed on other nodes are ingested. The same line repeats on every pass for as long as the node is away.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    },
+    {
+     "title": "Meanwhile the node goes on writing",
+     "from": "node",
+     "text": "Nothing is queued on the node for the collector and nothing is pushed. The files simply have newer change times than the collector's cursor.",
+     "why": "Nodes push nothing and keep no collection state.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "items"
+      ]
+     ],
+     "set": {
+      "node": {
+       "server.log (append)": "15000 bytes",
+       "stories/02/agent-events.jsonl (stream)": "900 events",
+       "work repository": "main, tags story-01, story-02"
+      }
+     }
+    },
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "why": "A later pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "why": "The node answers again.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct4>, more false",
+     "text": "All changes since \u003ct1> are listed, however long ago. A node with more than one page of changes answers more = true and is asked again from 'next'.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run's files and streams",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The reply names each collectable file with size and mtime, each event stream, and whether the run is final. It is not final: its job is still running.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: compare each listed file with what the lake holds",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "local lengths and collection.json",
+     "text": "progress.json whole, server.log appended from 6000, accept-report.json as a blob from 0.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "load_collection"
+      ]
+     ]
+    },
+    {
+     "title": "Files and streams are pulled as usual",
+     "from": "node",
+     "to": "lake",
+     "data": "all new bytes and events",
+     "text": "The same transfer rules as the normal pass: whole, append with prefix check, blob through a partial, streams by cursor.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ],
+     "c": [
+      "CHUNK"
+     ],
+     "set": {
+      "lake": {
+       "progress.json": "2048 bytes, replaced",
+       "server.log": "15000 bytes",
+       "stories/01/accept-report.json": "10485760 bytes, complete",
+       "stories/02/agent-events.jsonl": "900 events"
+      },
+      "note": {
+       "files[progress.json]": "node_size 2048, node_mtime M2, at_eof true",
+       "files[server.log]": "bytes 15000, node_size 15000, at_eof true",
+       "files[accept-report]": "bytes 10485760, at_eof true",
+       "cursors[agent-events]": "T900:1"
+      }
+     }
+    },
+    {
+     "title": "Ask for the run's new commits",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/code?run=\u003crun>&have=C0",
+     "text": "Pulled after the files, when the run is incomplete, changed in this pass, or owed. 'have' lists the tips the lake already holds. The node answers 200 with a git bundle, or 204 for nothing new.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/scopes/code.rs",
+       "run_code"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ]
+    },
+    {
+     "title": "Take the bundle",
+     "from": "node",
+     "to": "git",
+     "data": "git bundle: commits C1 and C2",
+     "text": "Verified and fetched atomically; story refs follow from metrics.json.",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "apply_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "commit C2",
+       "story/01": "commit C1",
+       "story/02": "commit C2"
+      }
+     }
+    },
+    {
+     "title": "Move the point",
+     "from": "coll",
+     "to": "state",
+     "data": "points/\u003cnode>.json: cursor \u003cnode-id>.\u003ct4>",
+     "text": "Written only when every run the feed named was collected. A temporary file is renamed into place, so a crash leaves the old point or the new one.",
+     "why": "Every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "write_point"
+      ]
+     ],
+     "set": {
+      "point": {
+       "cursor": "\u003cnode-id>.\u003ct4>"
+      }
+     }
+    },
+    {
+     "title": "Ingest the runs this pass changed",
+     "from": "lake",
+     "to": "wh",
+     "data": "records and logs of the changed runs",
+     "text": "Only runs whose pull changed something (every candidate on the first pass or after a decision). Each story has a digest of its inputs; an equal digest is skipped. The server log places the model requests.",
+     "why": "The run's summary says it changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "this run": "story rows rebuilt from the lake"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: ingested \u003cn> story runs, \u003cn> requests placed (\u003cs> s)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "disk",
+   "label": "Disk low: the collector holds",
+   "summary": "An earlier pass left a large file half transferred. Then the lake's disk drops below the free-space margin.",
+   "init": {
+    "node": {
+     "progress.json (whole)": "2048 bytes, mtime M2",
+     "server.log (append)": "9000 bytes",
+     "stories/01/accept-report.json (blob)": "10485760 bytes (10 MiB), mtime B1",
+     "stories/02/agent-events.jsonl (stream)": "620 events",
+     "work repository": "main, tag story-01 at commit C1",
+     "run state": "started; job running (not final)"
+    },
+    "point": {
+     "cursor": "\u003cnode-id>.\u003ct1>",
+     "node_id": "\u003cnode-id>"
+    },
+    "lake": {
+     "progress.json": "older copy, 1024 bytes",
+     "server.log": "6000 bytes",
+     "stories/02/agent-events.jsonl": "500 events",
+     "stories/01/.accept-report.json.partial": "4194304 bytes"
+    },
+    "note": {
+     "complete": "false",
+     "files[progress.json]": "node_size 1024, node_mtime M1, at_eof true",
+     "files[server.log]": "bytes 6000, node_size 6000, at_eof true",
+     "files[agent-events]": "bytes = lake length, at_eof false",
+     "cursors[agent-events]": "T500:1",
+     "files[accept-report].partial": "bytes 4194304, node_size 10485760, node_mtime B1"
+    },
+    "git": {
+     "heads/main": "commit C0"
+    },
+    "wh": {
+     "this run": "rows as of the pass before"
+    }
+   },
+   "steps": [
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "The disk that holds the collected folder (followed through the link, so network storage if the lake is there) has less free than the margin.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Hold: pull nothing, ingest nothing",
+     "from": "coll",
+     "data": "pass returns at once",
+     "tag": "refused",
+     "text": "No node is contacted. Nothing is deleted: partial files, notes and points stay as they are. The loop still treats the pass as successful, so a full ingest that was due is recorded as done although it did not run (a known limit).",
+     "why": "free \u003c margin. An unreadable value holds too.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: holding: \u003cn> bytes free on the lake's disk, below the margin of \u003cn> bytes (10 GiB)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    },
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Still below the margin: the same holding line, and again nothing is pulled. The node's files go on growing meanwhile.",
+     "why": "Every pass reads the free space again.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "A person frees space",
+     "from": "lake",
+     "tag": "wait",
+     "text": "The collector never removes a run from the lake, so space has to be made by hand. Note that the guard watches only the lake's disk: not a different disk holding the warehouse, code.git, points or decisions.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "set": {
+      "node": {
+       "server.log (append)": "12000 bytes"
+      }
+     }
+    },
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "why": "Free space is at or above the margin again.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "why": "The point never moved while holding.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct5>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run's files and streams",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The reply names each collectable file with size and mtime, each event stream, and whether the run is final. It is not final: its job is still running.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: compare each listed file with what the lake holds",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "local lengths and collection.json",
+     "text": "progress.json whole, server.log appended from 6000, accept-report.json resumed at 4194304: size and mtime are unchanged.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "load_collection"
+      ]
+     ]
+    },
+    {
+     "title": "Small file: fetch whole and replace",
+     "from": "node",
+     "to": "lake",
+     "data": "progress.json, 2048 bytes",
+     "text": "A 'whole' file is read in one request from byte 0 into a temporary file, then renamed over the lake copy.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "progress.json": "2048 bytes, replaced"
+      }
+     }
+    },
+    {
+     "title": "Append the log",
+     "from": "node",
+     "to": "lake",
+     "data": "server.log from=6000: 6000 bytes",
+     "text": "Prefix check, append, sync.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ]
+     ],
+     "c": [
+      "PREFIX"
+     ],
+     "set": {
+      "lake": {
+       "server.log": "12000 bytes"
+      }
+     }
+    },
+    {
+     "title": "Resume the partial file",
+     "from": "node",
+     "to": "lake",
+     "data": "from=4194304&mtime=B1: 4194304 bytes",
+     "text": "Every request past byte 0 names the mtime of the first chunk. If the node's file had another mtime the node would answer 409 E-BLOB-CHANGED and the collector would drop the partial and start again.",
+     "why": "The hold kept the partial and its record.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "CHUNK",
+      "CHUNK_T",
+      "REFETCH"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": "8388608 bytes"
+      },
+      "note": {
+       "files[accept-report].partial": "bytes 8388608, node_size 10485760, node_mtime B1"
+      }
+     }
+    },
+    {
+     "title": "Last chunk: check the length, then rename",
+     "from": "node",
+     "to": "lake",
+     "data": "from=8388608&mtime=B1: 2097152 bytes, eof",
+     "text": "At end of file the partial must be exactly as long as the node's size (else E-BLOB-SHORT and a restart). Only then is it renamed to the final name, so the final name never holds half a file. The finished record is in memory until the run is done.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ]
+     ],
+     "c": [
+      "CHUNK"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": null,
+       "stories/01/accept-report.json": "10485760 bytes, complete"
+      }
+     }
+    },
+    {
+     "title": "Event stream: read events after the cursor",
+     "from": "node",
+     "to": "lake",
+     "data": "GET /v1/runs/events after=T500:1: 120 events",
+     "text": "Streams are read by cursor, not by byte. The saved cursor is trusted only while the lake file's length equals the recorded bytes; otherwise the file is scanned and a torn last line is cut off. Events are appended one per line and synced.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ],
+      [
+       "tools/dbench/src/scopes/stream.rs",
+       "scan_file"
+      ]
+     ],
+     "c": [
+      "PAGE_EVENTS",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "stories/02/agent-events.jsonl": "620 events"
+      }
+     }
+    },
+    {
+     "title": "An empty page ends the stream read",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "events [], final false",
+     "text": "The read stops at an empty page. On a stream still being written it also stops after two part-filled pages in a row. This one is not final, so the stream is not counted as held to its end.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ]
+    },
+    {
+     "title": "Save the collection note",
+     "from": "coll",
+     "to": "lake",
+     "data": "collection.json, written atomically",
+     "text": "The note records what the lake holds. complete stays false because the node has not called the run final.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "settle_now"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "save_collection"
+      ]
+     ],
+     "set": {
+      "note": {
+       "complete": "false",
+       "files[accept-report]": "bytes 10485760, at_eof true",
+       "files[accept-report].partial": null,
+       "files[agent-events]": "bytes = lake length, at_eof false",
+       "cursors[agent-events]": "T620:1"
+      }
+     }
+    },
+    {
+     "title": "Ask for the run's new commits",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/code?run=\u003crun>&have=C0",
+     "text": "Pulled after the files, when the run is incomplete, changed in this pass, or owed. 'have' lists the tips the lake already holds. The node answers 200 with a git bundle, or 204 for nothing new.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/scopes/code.rs",
+       "run_code"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ]
+    },
+    {
+     "title": "Verify the bundle and move the refs",
+     "from": "node",
+     "to": "git",
+     "data": "git bundle: commit C1, tag story-01",
+     "text": "The bundle is written to code.git/incoming-\u003cpid>-\u003cn>.bundle, verified, fetched in one atomic transaction into the run's refs, and removed. A damaged or cut bundle moves no ref (E-CODE-BAD-BUNDLE).",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "apply_code"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "commit C1",
+       "story/01": "commit C1"
+      }
+     }
+    },
+    {
+     "title": "Set story refs from the record; no code owed",
+     "from": "lake",
+     "to": "git",
+     "data": "metrics.json: commit of each story",
+     "text": "A bundle can leave a story's tag out, so each story ref is also set from the metrics.json just pulled. Any pending mark for the run is cleared.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_run_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "clear_pending"
+      ]
+     ]
+    },
+    {
+     "title": "Move the point",
+     "from": "coll",
+     "to": "state",
+     "data": "points/\u003cnode>.json: cursor \u003cnode-id>.\u003ct2>",
+     "text": "Written only when every run the feed named was collected. A temporary file is renamed into place, so a crash leaves the old point or the new one.",
+     "why": "Every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "write_point"
+      ]
+     ],
+     "set": {
+      "point": {
+       "cursor": "\u003cnode-id>.\u003ct2>"
+      }
+     }
+    },
+    {
+     "title": "Ingest the runs this pass changed",
+     "from": "lake",
+     "to": "wh",
+     "data": "records and logs of the changed runs",
+     "text": "Only runs whose pull changed something (every candidate on the first pass or after a decision). Each story has a digest of its inputs; an equal digest is skipped. The server log places the model requests.",
+     "why": "The run's summary says it changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "this run": "story rows rebuilt from the lake"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: ingested \u003cn> story runs, \u003cn> requests placed (\u003cs> s)"
+      ]
+     }
+    },
+    {
+     "title": "Update analytics",
+     "from": "wh",
+     "text": "The analytics file is derived from the warehouse. If it fails, collection carries on and the failure is logged.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/analytics/mod.rs",
+       "after_ingest_profiled"
+      ]
+     ],
+     "add": {
+      "log": [
+       "dbench collect: analysed \u003cn> story runs, \u003cn> calls, \u003cn> thinking blocks (...)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "restart",
+   "label": "Node restarted while a transfer was in flight",
+   "summary": "The node's machine reboots during a transfer. When it is back, one file has been written again and a log has lost its unsaved end and grown differently.",
+   "init": {
+    "node": {
+     "progress.json (whole)": "2048 bytes, mtime M2",
+     "server.log (append)": "9000 bytes",
+     "stories/01/accept-report.json (blob)": "10485760 bytes (10 MiB), mtime B1",
+     "stories/02/agent-events.jsonl (stream)": "620 events",
+     "work repository": "main, tag story-01 at commit C1",
+     "run state": "started; job running (not final)"
+    },
+    "point": {
+     "cursor": "\u003cnode-id>.\u003ct1>",
+     "node_id": "\u003cnode-id>"
+    },
+    "lake": {
+     "progress.json": "older copy, 1024 bytes",
+     "server.log": "6000 bytes",
+     "stories/02/agent-events.jsonl": "500 events"
+    },
+    "note": {
+     "complete": "false",
+     "files[progress.json]": "node_size 1024, node_mtime M1, at_eof true",
+     "files[server.log]": "bytes 6000, node_size 6000, at_eof true",
+     "files[agent-events]": "bytes = lake length, at_eof false",
+     "cursors[agent-events]": "T500:1"
+    },
+    "git": {
+     "heads/main": "commit C0"
+    },
+    "wh": {
+     "this run": "rows as of the pass before"
+    }
+   },
+   "steps": [
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct2>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run's files and streams",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The reply names each collectable file with size and mtime, each event stream, and whether the run is final. It is not final: its job is still running.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: compare each listed file with what the lake holds",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "local lengths and collection.json",
+     "text": "progress.json whole, server.log appended, accept-report.json as a blob from 0.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "load_collection"
+      ]
+     ]
+    },
+    {
+     "title": "Small file: fetch whole and replace",
+     "from": "node",
+     "to": "lake",
+     "data": "progress.json, 2048 bytes",
+     "text": "A 'whole' file is read in one request from byte 0 into a temporary file, then renamed over the lake copy.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "progress.json": "2048 bytes, replaced"
+      }
+     }
+    },
+    {
+     "title": "Growing log: fetch only the new bytes",
+     "from": "node",
+     "to": "lake",
+     "data": "server.log from=6000&check=\u003chash>: 3000 bytes",
+     "text": "The request carries a hash of the last 4096 lake bytes before byte 6000. The node's prefix matches, so it sends the rest. Each chunk is appended and synced to disk. The note is updated in memory only.",
+     "why": "The node's file (9000 bytes) is longer than the lake's (6000).",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "tail_hash"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "PREFIX",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "server.log": "9000 bytes"
+      }
+     }
+    },
+    {
+     "title": "Large file: first chunk goes to a partial file",
+     "from": "node",
+     "to": "lake",
+     "data": "accept-report.json from=0: 4194304 bytes",
+     "text": "A 'blob' is written to a dot-partial file beside its final name. After each chunk that is not the last, collection.json is saved with the partial's length and the node file's size and mtime. That save writes the whole note, so the records of the two files above reach disk too.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "save_collection"
+      ]
+     ],
+     "c": [
+      "CHUNK",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": "4194304 bytes"
+      },
+      "note": {
+       "files[progress.json]": "node_size 2048, node_mtime M2, at_eof true",
+       "files[server.log]": "bytes 9000, node_size 9000, at_eof true",
+       "files[accept-report].partial": "bytes 4194304, node_size 10485760, node_mtime B1"
+      }
+     }
+    },
+    {
+     "title": "The node reboots",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "request fails",
+     "tag": "fail",
+     "text": "To the collector this is the same as a cut connection: a problem line, the partial and its record kept, the point unchanged. Passes while the node is down report E-NODE-UNREACHABLE.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ]
+     ],
+     "c": [
+      "CHUNK_T",
+      "CONNECT_T"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: \u003cnode>: \u003crun>: \u003cerror>"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    },
+    {
+     "title": "The node comes back",
+     "from": "node",
+     "text": "dbench serve reads the node id it made earlier, so the old cursor is still accepted. The job is requeued and the harness resumes the run (see the job lifecycle page). Suppose the report file is written again and the log lost its last bytes before more was appended.",
+     "why": "The node id lives in the dbench home and survives a reboot.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "node_id"
+      ],
+      [
+       "tools/dbench/src/recovery.rs",
+       "decide"
+      ]
+     ],
+     "set": {
+      "node": {
+       "stories/01/accept-report.json (blob)": "9437184 bytes, mtime B2",
+       "server.log (append)": "9600 bytes, differs after byte 8200"
+      }
+     }
+    },
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "why": "A new pass starts.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "why": "The point did not move, so the same cursor is asked again.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct3>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "why": "Everything changed since \u003ct1> is still after the cursor.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run's files and streams",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The reply names each collectable file with size and mtime, each event stream, and whether the run is final. It is not final: its job is still running.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: compare each listed file with what the lake holds",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "local lengths and collection.json",
+     "text": "accept-report.json: the recorded partial is for size 10485760 and mtime B1, the node now reports another size and mtime, so start from byte 0. server.log: the node's file is longer than the lake's 9000 bytes, so append.",
+     "why": "A partial is resumed only for the same size and mtime.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "load_collection"
+      ]
+     ]
+    },
+    {
+     "title": "The prefix check fails: empty the log and fetch it again",
+     "from": "node",
+     "to": "lake",
+     "data": "from=9000&check=\u003chash>: 409 prefix mismatch",
+     "tag": "refused",
+     "text": "The node's bytes before 9000 are not what the lake holds. The node answers 409, the lake file is emptied and fetched from 0. The lake's copy now matches the node: lines only the lake had are gone. After more than 2 such restarts in one pass: E-REFETCH-LIMIT.",
+     "why": "The node's file is the authority for append files.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ]
+     ],
+     "c": [
+      "REFETCH",
+      "PREFIX"
+     ],
+     "set": {
+      "lake": {
+       "server.log": "9600 bytes, refetched from 0"
+      }
+     }
+    },
+    {
+     "title": "The blob starts over",
+     "from": "node",
+     "to": "lake",
+     "data": "from=0: 3 chunks, 9437184 bytes",
+     "text": "The old partial is removed first. The new version arrives in chunks and is renamed into place. Had the file changed between two chunks of one transfer, the node would answer 409 E-BLOB-CHANGED with the same effect.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ]
+     ],
+     "c": [
+      "CHUNK",
+      "REFETCH"
+     ],
+     "set": {
+      "lake": {
+       "stories/01/.accept-report.json.partial": null,
+       "stories/01/accept-report.json": "9437184 bytes, complete (version B2)"
+      }
+     }
+    },
+    {
+     "title": "Check the stream against the node's bounds",
+     "from": "node",
+     "to": "lake",
+     "data": "first_ts, last_ts, then events after T500:1",
+     "text": "If the node's first event time differs from the lake's, or the lake runs later than the node's last event, the stream is read again into a partial and renamed over the lake copy. Here both agree, so only new events are appended.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "lake_is_not_a_prefix"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ],
+     "set": {
+      "lake": {
+       "stories/02/agent-events.jsonl": "620 events"
+      }
+     }
+    },
+    {
+     "title": "An empty page ends the stream read",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "events [], final false",
+     "text": "The read stops at an empty page. On a stream still being written it also stops after two part-filled pages in a row. This one is not final, so the stream is not counted as held to its end.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ]
+    },
+    {
+     "title": "Save the note",
+     "from": "coll",
+     "to": "lake",
+     "data": "collection.json",
+     "text": "The note now describes the new versions.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "save_collection"
+      ]
+     ],
+     "set": {
+      "note": {
+       "files[server.log]": "bytes 9600, node_size 9600, refetches 1",
+       "files[accept-report]": "bytes 9437184, node_mtime B2, at_eof true",
+       "files[accept-report].partial": null,
+       "cursors[agent-events]": "T620:1"
+      }
+     }
+    },
+    {
+     "title": "Ask for the run's new commits",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/code?run=\u003crun>&have=C0",
+     "text": "Pulled after the files, when the run is incomplete, changed in this pass, or owed. 'have' lists the tips the lake already holds. The node answers 200 with a git bundle, or 204 for nothing new.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/scopes/code.rs",
+       "run_code"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ]
+    },
+    {
+     "title": "Verify the bundle and move the refs",
+     "from": "node",
+     "to": "git",
+     "data": "git bundle: commit C1, tag story-01",
+     "text": "The bundle is written to code.git/incoming-\u003cpid>-\u003cn>.bundle, verified, fetched in one atomic transaction into the run's refs, and removed. A damaged or cut bundle moves no ref (E-CODE-BAD-BUNDLE).",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "apply_code"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "commit C1",
+       "story/01": "commit C1"
+      }
+     }
+    },
+    {
+     "title": "Set story refs from the record; no code owed",
+     "from": "lake",
+     "to": "git",
+     "data": "metrics.json: commit of each story",
+     "text": "A bundle can leave a story's tag out, so each story ref is also set from the metrics.json just pulled. Any pending mark for the run is cleared.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_run_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "clear_pending"
+      ]
+     ]
+    },
+    {
+     "title": "Move the point",
+     "from": "coll",
+     "to": "state",
+     "data": "points/\u003cnode>.json: cursor \u003cnode-id>.\u003ct3>",
+     "text": "Written only when every run the feed named was collected. A temporary file is renamed into place, so a crash leaves the old point or the new one.",
+     "why": "Every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "write_point"
+      ]
+     ],
+     "set": {
+      "point": {
+       "cursor": "\u003cnode-id>.\u003ct3>"
+      }
+     }
+    },
+    {
+     "title": "Ingest the runs this pass changed",
+     "from": "lake",
+     "to": "wh",
+     "data": "records and logs of the changed runs",
+     "text": "Only runs whose pull changed something (every candidate on the first pass or after a decision). Each story has a digest of its inputs; an equal digest is skipped. The server log places the model requests.",
+     "why": "The run's summary says it changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "this run": "story rows rebuilt from the lake"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: ingested \u003cn> story runs, \u003cn> requests placed (\u003cs> s)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "code",
+   "label": "Code pull fails and is retried later",
+   "summary": "The files arrive but the code bundle does not. By the next pass the run no longer appears in the change feed.",
+   "init": {
+    "node": {
+     "progress.json (whole)": "2048 bytes, mtime M2",
+     "server.log (append)": "9000 bytes",
+     "stories/01/accept-report.json (blob)": "10485760 bytes (10 MiB), mtime B1",
+     "stories/02/agent-events.jsonl (stream)": "620 events",
+     "work repository": "main, tag story-01 at commit C1",
+     "run state": "finished; job done (final)"
+    },
+    "point": {
+     "cursor": "\u003cnode-id>.\u003ct1>",
+     "node_id": "\u003cnode-id>"
+    },
+    "lake": {
+     "progress.json": "older copy, 1024 bytes",
+     "server.log": "6000 bytes",
+     "stories/02/agent-events.jsonl": "500 events"
+    },
+    "note": {
+     "complete": "false",
+     "files[progress.json]": "node_size 1024, node_mtime M1, at_eof true",
+     "files[server.log]": "bytes 6000, node_size 6000, at_eof true",
+     "files[agent-events]": "bytes = lake length, at_eof false",
+     "cursors[agent-events]": "T500:1"
+    },
+    "git": {
+     "heads/main": "commit C0"
+    },
+    "wh": {
+     "this run": "rows as of the pass before"
+    }
+   },
+   "steps": [
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct2>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run: it is final",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The job has ended and no job for the run is queued or running, so the run and all its streams are final.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "All files and streams arrive",
+     "from": "node",
+     "to": "lake",
+     "data": "files and events, each to its end",
+     "text": "Every file is held to its end and every stream ended on an empty page marked final.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ],
+     "c": [
+      "CHUNK",
+      "PAGE_EVENTS"
+     ],
+     "set": {
+      "lake": {
+       "progress.json": "2048 bytes, replaced",
+       "server.log": "9000 bytes",
+       "stories/01/accept-report.json": "10485760 bytes, complete",
+       "stories/02/agent-events.jsonl": "620 events"
+      }
+     }
+    },
+    {
+     "title": "The run is complete at once",
+     "from": "coll",
+     "to": "lake",
+     "data": "collection.json: complete true",
+     "text": "With a change feed there is no settling grace: any later write would be named by the feed and reopen the run.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "settle_now"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ]
+     ],
+     "set": {
+      "note": {
+       "complete": "true",
+       "files[progress.json]": "node_size 2048, at_eof true",
+       "files[server.log]": "bytes 9000, at_eof true",
+       "files[accept-report]": "bytes 10485760, at_eof true",
+       "files[agent-events]": "bytes = lake length, at_eof true",
+       "cursors[agent-events]": "T620:1"
+      }
+     }
+    },
+    {
+     "title": "Ask for the run's new commits",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/code?run=\u003crun>&have=C0",
+     "text": "Pulled after the files, when the run is incomplete, changed in this pass, or owed. 'have' lists the tips the lake already holds. The node answers 200 with a git bundle, or 204 for nothing new.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/scopes/code.rs",
+       "run_code"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ]
+    },
+    {
+     "title": "The bundle request fails",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "server error or no reply",
+     "tag": "fail",
+     "text": "The files already pulled are kept. A pending mark records that the code is owed. (A node too old to have the route answers an empty 404, reported as E-CODE-ENDPOINT-MISSING and marked the same way. A 404 with a message means the node has no repository for the run: nothing is owed and nothing is logged.)",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_run_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "mark_pending"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ],
+     "set": {
+      "owed": {
+       "mark": "empty file: code owed"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: \u003cnode>: \u003crun>: code: \u003cerror>"
+      ]
+     }
+    },
+    {
+     "title": "Move the point",
+     "from": "coll",
+     "to": "state",
+     "data": "points/\u003cnode>.json: cursor \u003cnode-id>.\u003ct2>",
+     "text": "Written only when every run the feed named was collected. A temporary file is renamed into place, so a crash leaves the old point or the new one.",
+     "why": "A failed code pull does not make the run count as uncollected; the pending mark carries the debt.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "write_point"
+      ]
+     ],
+     "set": {
+      "point": {
+       "cursor": "\u003cnode-id>.\u003ct2>"
+      }
+     }
+    },
+    {
+     "title": "Ingest the runs this pass changed",
+     "from": "lake",
+     "to": "wh",
+     "data": "records and logs of the changed runs",
+     "text": "Only runs whose pull changed something (every candidate on the first pass or after a decision). Each story has a digest of its inputs; an equal digest is skipped. The server log places the model requests.",
+     "why": "The run's summary says it changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "this run": "story rows rebuilt from the lake"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: ingested \u003cn> story runs, \u003cn> requests placed (\u003cs> s)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    },
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "why": "The next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct2>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct2>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The feed names nothing",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes [], runs [], next \u003ct3>",
+     "text": "Nothing on the node changed since the point.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "page"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "Retry owed code anyway",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/code?run=\u003crun>&have=C0",
+     "text": "After the named runs, every run of this node with a pending mark is asked for its code, named or not (reference runs under the 'reference' folder too).",
+     "why": "A pending mark exists.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "owed_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pending_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ]
+    },
+    {
+     "title": "Verify the bundle and move the refs",
+     "from": "node",
+     "to": "git",
+     "data": "git bundle: commit C1, tag story-01",
+     "text": "The bundle is written to code.git/incoming-\u003cpid>-\u003cn>.bundle, verified, fetched in one atomic transaction into the run's refs, and removed. A damaged or cut bundle moves no ref (E-CODE-BAD-BUNDLE).",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "apply_code"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "commit C1",
+       "story/01": "commit C1"
+      }
+     }
+    },
+    {
+     "title": "Debt cleared",
+     "from": "lake",
+     "to": "git",
+     "data": "story refs from metrics.json",
+     "text": "Story refs are set and the pending mark is removed.",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "clear_pending"
+      ]
+     ],
+     "set": {
+      "owed": null
+     }
+    },
+    {
+     "title": "Move the point",
+     "from": "coll",
+     "to": "state",
+     "data": "points/\u003cnode>.json: cursor \u003cnode-id>.\u003ct3>",
+     "text": "Written only when every run the feed named was collected. A temporary file is renamed into place, so a crash leaves the old point or the new one.",
+     "why": "Every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "write_point"
+      ]
+     ],
+     "set": {
+      "point": {
+       "cursor": "\u003cnode-id>.\u003ct3>"
+      }
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "stuck",
+   "label": "Known limit: an appended file leaves a run incomplete",
+   "summary": "A later file fails after a log was appended, before any save of the note. The code, as read, can then never call the run complete unless the log grows again. This was found by reading the code and not reproduced by running it.",
+   "init": {
+    "node": {
+     "progress.json (whole)": "2048 bytes, mtime M2",
+     "server.log (append)": "9000 bytes",
+     "stories/01/accept-report.json (blob)": "1048576 bytes (one chunk), mtime B1",
+     "stories/02/agent-events.jsonl (stream)": "620 events",
+     "work repository": "main, tag story-01 at commit C1",
+     "run state": "finished; job done (final)"
+    },
+    "point": {
+     "cursor": "\u003cnode-id>.\u003ct1>",
+     "node_id": "\u003cnode-id>"
+    },
+    "lake": {
+     "progress.json": "older copy, 1024 bytes",
+     "server.log": "6000 bytes",
+     "stories/02/agent-events.jsonl": "500 events"
+    },
+    "note": {
+     "complete": "false",
+     "files[progress.json]": "node_size 1024, node_mtime M1, at_eof true",
+     "files[server.log]": "bytes 6000, node_size 6000, at_eof true",
+     "files[agent-events]": "bytes = lake length, at_eof false",
+     "cursors[agent-events]": "T500:1"
+    },
+    "git": {
+     "heads/main": "commit C0"
+    },
+    "wh": {
+     "this run": "rows as of the pass before"
+    }
+   },
+   "steps": [
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct2>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run: it is final",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The job has ended and no job for the run is queued or running, so the run and all its streams are final.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: compare each listed file with what the lake holds",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "local lengths and collection.json",
+     "text": "progress.json whole, server.log appended from 6000, accept-report.json as a blob of one chunk.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "load_collection"
+      ]
+     ]
+    },
+    {
+     "title": "Small file: fetch whole and replace",
+     "from": "node",
+     "to": "lake",
+     "data": "progress.json, 2048 bytes",
+     "text": "A 'whole' file is read in one request from byte 0 into a temporary file, then renamed over the lake copy.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "progress.json": "2048 bytes, replaced"
+      }
+     }
+    },
+    {
+     "title": "Growing log: fetch only the new bytes",
+     "from": "node",
+     "to": "lake",
+     "data": "server.log from=6000&check=\u003chash>: 3000 bytes",
+     "text": "The request carries a hash of the last 4096 lake bytes before byte 6000. The node's prefix matches, so it sends the rest. Each chunk is appended and synced to disk. The note is updated in memory only.",
+     "why": "The node's file (9000 bytes) is longer than the lake's (6000).",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_file"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "tail_hash"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "file_of"
+      ]
+     ],
+     "c": [
+      "PREFIX",
+      "CHUNK_T"
+     ],
+     "set": {
+      "lake": {
+       "server.log": "9000 bytes"
+      }
+     }
+    },
+    {
+     "title": "The next file fails before the note is saved",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "no reply for accept-report.json",
+     "tag": "fail",
+     "text": "A one-chunk blob never saves the note part-way. The run's pull returns an error, so the note on disk still says server.log has 6000 bytes, although the lake file now has 9000.",
+     "why": "collection.json is saved only at the end of a run, or between the chunks of a blob.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_blob"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: \u003cnode>: \u003crun>: \u003cerror>"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    },
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "why": "A new pass starts.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "why": "The point did not move, so the same cursor is asked again.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node names the run",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "changes[], runs[], next \u003ct3>, more false",
+     "text": "The feed is ordered by each file's change time (ctime) and lists nothing newer than the node's clock minus 2 s, so a write landing during the look is listed next time. Changes are found from file metadata.",
+     "why": "Everything changed since \u003ct1> is still after the cursor.",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "horizon"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "named_runs"
+      ]
+     ],
+     "c": [
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "List the run: it is final",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/scopes?run=\u003crun>",
+     "text": "The job has ended and no job for the run is queued or running, so the run and all its streams are final.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/scopes/listing.rs",
+       "scopes"
+      ],
+      [
+       "tools/dbench/src/scopes/finality.rs",
+       "run_is_final"
+      ]
+     ],
+     "c": [
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Plan: the log looks finished, so it is skipped",
+     "from": "lake",
+     "to": "coll",
+     "kind": "reply",
+     "data": "lake length 9000 = node size 9000",
+     "tag": "refused",
+     "text": "Skip copies the node's size and mtime into the old record and sets at_eof only if the recorded bytes (6000) reach the size (9000). They do not, and Skip never updates 'bytes'. at_eof stays false.",
+     "why": "An append file is planned from the lake file's length, but completeness is judged from the note.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "plan"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ]
+     ],
+     "set": {
+      "note": {
+       "files[server.log]": "bytes 6000, node_size 9000, at_eof false"
+      }
+     }
+    },
+    {
+     "title": "The other files arrive",
+     "from": "node",
+     "to": "lake",
+     "data": "progress.json, accept-report.json, the stream",
+     "text": "Everything else is collected. progress.json is fetched again, because its record was not saved either.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ],
+     "set": {
+      "lake": {
+       "stories/01/accept-report.json": "1048576 bytes, complete",
+       "stories/02/agent-events.jsonl": "620 events"
+      },
+      "note": {
+       "files[progress.json]": "node_size 2048, node_mtime M2, at_eof true",
+       "files[accept-report]": "bytes 1048576, at_eof true",
+       "files[agent-events]": "bytes = lake length, at_eof true",
+       "cursors[agent-events]": "T620:1"
+      }
+     }
+    },
+    {
+     "title": "Not complete, but the point moves",
+     "from": "coll",
+     "to": "lake",
+     "data": "collection.json: complete false",
+     "tag": "fail",
+     "text": "One file is not held to its end, so the run is not complete. The pull itself succeeded, so the point moves past it. The fix is in the repair guide (run never becomes complete).",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "all_at_eof"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "settle_now"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ]
+     ],
+     "set": {
+      "note": {
+       "complete": "false"
+      },
+      "point": {
+       "cursor": "\u003cnode-id>.\u003ct3>"
+      }
+     }
+    },
+    {
+     "title": "Ask for the run's new commits",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs/code?run=\u003crun>&have=C0",
+     "text": "Pulled after the files, when the run is incomplete, changed in this pass, or owed. 'have' lists the tips the lake already holds. The node answers 200 with a git bundle, or 204 for nothing new.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/scopes/code.rs",
+       "run_code"
+      ]
+     ],
+     "c": [
+      "CHUNK_T"
+     ]
+    },
+    {
+     "title": "Verify the bundle and move the refs",
+     "from": "node",
+     "to": "git",
+     "data": "git bundle: commit C1, tag story-01",
+     "text": "The bundle is written to code.git/incoming-\u003cpid>-\u003cn>.bundle, verified, fetched in one atomic transaction into the run's refs, and removed. A damaged or cut bundle moves no ref (E-CODE-BAD-BUNDLE).",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "apply_code"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "commit C1",
+       "story/01": "commit C1"
+      }
+     }
+    },
+    {
+     "title": "Set story refs from the record; no code owed",
+     "from": "lake",
+     "to": "git",
+     "data": "metrics.json: commit of each story",
+     "text": "A bundle can leave a story's tag out, so each story ref is also set from the metrics.json just pulled. Any pending mark for the run is cleared.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_run_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "clear_pending"
+      ]
+     ]
+    },
+    {
+     "title": "Ingest the runs this pass changed",
+     "from": "lake",
+     "to": "wh",
+     "data": "records and logs of the changed runs",
+     "text": "Only runs whose pull changed something (every candidate on the first pass or after a decision). Each story has a digest of its inputs; an equal digest is skipped. The server log places the model requests.",
+     "why": "The run's summary says it changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "this run": "story rows rebuilt from the lake"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: ingested \u003cn> story runs, \u003cn> requests placed (\u003cs> s)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "refused",
+   "label": "Cursor refused: a full look",
+   "summary": "The node was rebuilt, so it has a new node id. The collector's cursor belongs to the old one.",
+   "init": {
+    "node": {
+     "progress.json (whole)": "2048 bytes, mtime M2",
+     "server.log (append)": "9000 bytes",
+     "stories/01/accept-report.json (blob)": "10485760 bytes (10 MiB), mtime B1",
+     "stories/02/agent-events.jsonl (stream)": "620 events",
+     "work repository": "main, tag story-01 at commit C1",
+     "run state": "started; job running (not final)",
+     "node id": "\u003cnew-node-id>"
+    },
+    "point": {
+     "cursor": "\u003cnode-id>.\u003ct1>",
+     "node_id": "\u003cnode-id>"
+    },
+    "lake": {
+     "progress.json": "older copy, 1024 bytes",
+     "server.log": "6000 bytes",
+     "stories/02/agent-events.jsonl": "500 events"
+    },
+    "note": {
+     "complete": "false",
+     "files[progress.json]": "node_size 1024, node_mtime M1, at_eof true",
+     "files[server.log]": "bytes 6000, node_size 6000, at_eof true",
+     "files[agent-events]": "bytes = lake length, at_eof false",
+     "cursors[agent-events]": "T500:1"
+    },
+    "git": {
+     "heads/main": "commit C0"
+    },
+    "wh": {
+     "this run": "rows as of the pass before"
+    }
+   },
+   "steps": [
+    {
+     "title": "Check free space on the lake's disk",
+     "from": "coll",
+     "to": "lake",
+     "data": "free bytes of the disk holding collected/",
+     "text": "Once per pass, before anything is pulled. At or above the margin the pass goes on; below it, or if the reading fails, the pass holds.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "space_decision"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "free_bytes"
+      ]
+     ],
+     "c": [
+      "FREE_MARGIN"
+     ]
+    },
+    {
+     "title": "Read decisions and this node's point",
+     "from": "state",
+     "to": "coll",
+     "kind": "reply",
+     "data": "annotations/log.jsonl, points/\u003cnode>.json",
+     "text": "Archived runs are never pulled. The point holds the cursor \u003ct1>: how far the last complete look at this node's change feed reached.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "archived_runs"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "read_point"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ]
+     ]
+    },
+    {
+     "title": "Ask the node what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003cold-node-id>.\u003ct1>&limit=2000",
+     "text": "Bearer token. Pages are read until the node says there are no more (more = false). Nodes are visited side by side; runs within one node one after another.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ],
+     "c": [
+      "FEED_LIMIT",
+      "CONNECT_T",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "The node refuses the cursor",
+     "from": "node",
+     "to": "coll",
+     "kind": "reply",
+     "data": "409 E-CURSOR-REFUSED",
+     "tag": "refused",
+     "text": "A cursor is refused when it names another node, or a time after the node's clock (clock moved back, or the node restored).",
+     "src": [
+      [
+       "tools/dbench/src/changes.rs",
+       "parse_cursor"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "changes"
+      ]
+     ]
+    },
+    {
+     "title": "Remove the point",
+     "from": "coll",
+     "to": "state",
+     "data": "delete points/\u003cnode>.json",
+     "text": "A full look follows. Deleting this file by hand forces the same thing.",
+     "why": "The cursor cannot be continued from.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "remove_point"
+      ]
+     ],
+     "set": {
+      "point": null
+     },
+     "add": {
+      "log": [
+       "dbench collect: full look: \u003cnode>: point refused (\u003cmessage>)"
+      ]
+     }
+    },
+    {
+     "title": "Take the feed's head before looking",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=head",
+     "text": "The node answers with no changes and a cursor at its clock minus 2 s. It is kept in memory. Anything written during the full look is after it, so it will be named later.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "head"
+      ]
+     ],
+     "c": [
+      "SETTLE",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "List every run",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/runs",
+     "text": "Every run the node ran (folders with run.json and work_dir.txt). Archived runs are left out. A run already complete is visited again only when its recheck time has passed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "full_look"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "due"
+      ],
+      [
+       "tools/dbench/src/collect.rs",
+       "is_own_run"
+      ]
+     ],
+     "c": [
+      "RECHECK",
+      "REQUEST_T"
+     ]
+    },
+    {
+     "title": "Collect each due run",
+     "from": "node",
+     "to": "lake",
+     "data": "scopes, files, events, code for each run",
+     "text": "Files already held are skipped by the plan, so a full look sends only what is missing or changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_one"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ]
+     ],
+     "set": {
+      "lake": {
+       "progress.json": "2048 bytes, replaced",
+       "server.log": "9000 bytes",
+       "stories/01/accept-report.json": "10485760 bytes, complete",
+       "stories/02/agent-events.jsonl": "620 events"
+      },
+      "git": {
+       "heads/main": "commit C1",
+       "story/01": "commit C1"
+      }
+     }
+    },
+    {
+     "title": "Keep the head as the point",
+     "from": "coll",
+     "to": "state",
+     "data": "points/\u003cnode>.json: head cursor",
+     "text": "Only if every visited run was collected. If one failed there is no point, and the next pass takes a full look again.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "collect_node_with"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ]
+     ],
+     "set": {
+      "point": {
+       "cursor": "\u003cnew-node-id>.\u003chead>",
+       "node_id": "\u003cnew-node-id>"
+      }
+     }
+    },
+    {
+     "title": "Ingest the runs this pass changed",
+     "from": "lake",
+     "to": "wh",
+     "data": "records and logs of the changed runs",
+     "text": "Only runs whose pull changed something (every candidate on the first pass or after a decision). Each story has a digest of its inputs; an equal digest is skipped. The server log places the model requests.",
+     "why": "The run's summary says it changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "ingest_selection"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "this run": "story rows rebuilt from the lake"
+      }
+     },
+     "add": {
+      "log": [
+       "dbench collect: ingested \u003cn> story runs, \u003cn> requests placed (\u003cs> s)"
+      ]
+     }
+    },
+    {
+     "title": "Log the pass line, then sleep",
+     "from": "coll",
+     "tag": "wait",
+     "text": "One pass line is written for every pass. No new one means the loop is stuck. Then the loop sleeps before the next pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "cmd_collect"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_log_line"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL"
+     ],
+     "add": {
+      "log": [
+       "dbench collect: pass \u003cs> s: \u003cphases> | idle 10 s, busy \u003cn>% of the time"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+};
+</script>
+<script>
+/* Shared player. PAGE (above) holds the lanes, panels, constants and scenarios of this page.
+ *
+ * Position 0 is the starting state; position n (1..steps) is the state after step n.
+ * The state at a position is rebuilt from the scenario's starting state every time, so stepping back is exact.
+ */
+(function () {
+  "use strict";
+
+  var PACE_MS = { slow: 4200, normal: 2400, fast: 1100 };   // playback pace only: never a time the suite takes
+  var DEFAULT_PACE = "normal";
+  var PERCENT = 100;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  };
+
+  var scenarios = PAGE.scenarios;
+  var laneIndex = {};
+  PAGE.lanes.forEach(function (l, i) { laneIndex[l.id] = i; });
+  var panelById = {};
+  PAGE.panels.forEach(function (p) { panelById[p.id] = p; });
+
+  var cur = 0;      // scenario index
+  var pos = 0;      // 0..steps
+  var timer = null;
+
+  var scen = function () { return scenarios[cur]; };
+
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+  /* The state after `upto` steps, and what the last of them changed. */
+  function stateAt(upto) {
+    var s = scen();
+    var state = {};
+    var changed = [];
+    PAGE.panels.forEach(function (p) {
+      var init = s.init && s.init[p.id];
+      if (init !== undefined) state[p.id] = clone(init);
+    });
+    for (var i = 0; i < upto; i++) {
+      var step = s.steps[i];
+      var last = i === upto - 1;
+      Object.keys(step.set || {}).forEach(function (pid) {
+        var fields = step.set[pid];
+        if (fields === null) {
+          if (last) changed.push({ panel: pid, field: null, kind: "removed", value: "removed" });
+          delete state[pid];
+          return;
+        }
+        var existed = state[pid] !== undefined;
+        var target = state[pid] || {};
+        Object.keys(fields).forEach(function (f) {
+          var v = fields[f];
+          var had = Object.prototype.hasOwnProperty.call(target, f);
+          if (v === null) {
+            delete target[f];
+            if (last) changed.push({ panel: pid, field: f, kind: "removed", value: "removed" });
+          } else {
+            var same = had && existed && target[f] === v;      // written again with the same value: not marked
+            target[f] = v;
+            if (last && !same) changed.push({ panel: pid, field: f, kind: had && existed ? "changed" : "new", value: v });
+          }
+        });
+        state[pid] = target;
+      });
+      Object.keys(step.add || {}).forEach(function (pid) {
+        var list = state[pid] || [];
+        step.add[pid].forEach(function (line) {
+          list.push(line);
+          if (last) changed.push({ panel: pid, field: null, kind: "added", value: line, index: list.length - 1 });
+        });
+        state[pid] = list;
+      });
+    }
+    return { state: state, changed: changed };
+  }
+
+  function panelsOfScenario() {
+    var s = scen();
+    var used = {};
+    Object.keys(s.init || {}).forEach(function (k) { used[k] = true; });
+    s.steps.forEach(function (st) {
+      Object.keys(st.set || {}).forEach(function (k) { used[k] = true; });
+      Object.keys(st.add || {}).forEach(function (k) { used[k] = true; });
+    });
+    return PAGE.panels.filter(function (p) { return used[p.id]; });
+  }
+
+  /* ---------- the sequence diagram ---------- */
+
+  var centre = function (i) { return (i + 0.5) / PAGE.lanes.length * PERCENT; };
+
+  function buildDiagram() {
+    var rows = $("rows");
+    rows.textContent = "";
+    scen().steps.forEach(function (step, i) {
+      var li = el("li");
+      var b = el("button");
+      b.type = "button";
+      b.dataset.pos = String(i + 1);
+      var guides = el("span", "guides");
+      guides.setAttribute("aria-hidden", "true");
+      PAGE.lanes.forEach(function (_, n) {
+        var g = el("i");
+        g.style.left = centre(n) + "%";
+        guides.appendChild(g);
+      });
+      b.appendChild(guides);
+      var title = el("span", "rowtitle");
+      title.appendChild(el("b", null, String(i + 1)));
+      if (step.tag) title.appendChild(el("span", "tag " + step.tag, step.tag));
+      title.appendChild(document.createTextNode(step.title));
+      b.appendChild(title);
+      var track = el("span", "track");
+      track.setAttribute("aria-hidden", "true");
+      var from = laneIndex[step.from];
+      var to = step.to === undefined ? from : laneIndex[step.to];
+      if (from === to) {
+        var box = el("span", "self");
+        box.style.left = centre(from) + "%";
+        track.appendChild(box);
+      } else {
+        var arrow = el("span", "arrow " + (step.kind === "reply" ? "reply " : "") + (to > from ? "right" : "left"));
+        arrow.style.left = centre(Math.min(from, to)) + "%";
+        arrow.style.width = (centre(Math.max(from, to)) - centre(Math.min(from, to))) + "%";
+        track.appendChild(arrow);
+        var dot = el("span", "origin");
+        dot.style.left = centre(from) + "%";
+        track.appendChild(dot);
+      }
+      b.appendChild(track);
+      if (step.data) {
+        var data = el("span", "data");
+        data.setAttribute("aria-hidden", "true");
+        data.appendChild(el("span", null, step.data));
+        b.appendChild(data);
+      }
+      b.setAttribute("aria-label", "Step " + (i + 1) + ": " + step.title + ". " + routeText(step) +
+        (step.data ? ". Data: " + step.data : ""));
+      b.addEventListener("click", function () { stop(); go(i + 1); });
+      li.appendChild(b);
+      rows.appendChild(li);
+    });
+  }
+
+  function laneName(id) { return PAGE.lanes[laneIndex[id]].label; }
+
+  function routeText(step) {
+    if (step.to === undefined || step.to === step.from) return laneName(step.from) + " (on its own)";
+    return laneName(step.from) + (step.kind === "reply" ? " answers " : " to ") + laneName(step.to);
+  }
+
+  function showRow() {
+    var box = $("diagram");
+    var buttons = $("rows").querySelectorAll("button");
+    buttons.forEach(function (b, i) {
+      var n = i + 1;
+      b.classList.toggle("current", n === pos);
+      b.classList.toggle("future", n > pos);
+      if (n === pos) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    if (pos === 0) { box.scrollTop = 0; return; }
+    var row = buttons[pos - 1];
+    var head = $("lanehead").offsetHeight;
+    var top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    /* Scroll the diagram only, never the page: keep one earlier row in sight for cause and effect. */
+    var wanted = top - head - Math.max(0, (box.clientHeight - head - row.offsetHeight) / 2);
+    box.scrollTop = Math.max(0, wanted);
+  }
+
+  /* ---------- the current step ---------- */
+
+  function metaRow(dl, name, node) {
+    dl.appendChild(el("dt", null, name));
+    var dd = el("dd");
+    dd.appendChild(node);
+    dl.appendChild(dd);
+  }
+
+  function renderNow(info) {
+    var box = $("nowbody");
+    box.textContent = "";
+    var s = scen();
+    if (pos === 0) {
+      box.appendChild(el("h3", null, "Starting state"));
+      box.appendChild(el("p", null, s.summary));
+      box.appendChild(el("p", "lede", "Press Play or Forward (right arrow key) to begin. " + s.steps.length + " steps."));
+      return;
+    }
+    var step = s.steps[pos - 1];
+    var h = el("h3");
+    if (step.tag) h.appendChild(el("span", "tag " + step.tag, step.tag));
+    h.appendChild(document.createTextNode(pos + ". " + step.title));
+    box.appendChild(h);
+    box.appendChild(el("p", "narrative", step.text));
+    var dl = el("dl", "meta");
+    metaRow(dl, "Who", document.createTextNode(routeText(step)));
+    if (step.data) metaRow(dl, "Data moved", el("code", null, step.data));
+    if (step.why) metaRow(dl, "Because", document.createTextNode(step.why));
+    var src = el("ul", "sources");
+    step.src.forEach(function (ref) {
+      var li = el("li");
+      li.appendChild(el("code", null, ref[0] + " · " + ref[1]));
+      src.appendChild(li);
+    });
+    metaRow(dl, "Source", src);
+    if (step.c && step.c.length) {
+      var chips = el("ul", "chips");
+      step.c.forEach(function (key) {
+        var c = PAGE.constants[key];
+        var li = el("li");
+        li.appendChild(el("span", null, c.kind + ": "));
+        li.appendChild(el("code", null, c.name + " = " + c.value));
+        chips.appendChild(li);
+      });
+      metaRow(dl, "Defined in code", chips);
+    }
+    box.appendChild(dl);
+    var ch = el("div", "changes");
+    ch.appendChild(el("strong", null, info.changed.length ? "What this step changes" : "This step changes no file or record shown here"));
+    if (info.changed.length) {
+      var ul = el("ul");
+      info.changed.forEach(function (c) {
+        var li = el("li");
+        li.appendChild(el("span", "panel-name", panelById[c.panel].title));
+        li.appendChild(el("span", "mark", c.kind));
+        if (c.field !== null) li.appendChild(el("code", null, " " + c.field + (c.kind === "removed" ? "" : " = " + c.value)));
+        else if (c.kind === "added") li.appendChild(el("code", null, " " + c.value));
+        ul.appendChild(li);
+      });
+      ch.appendChild(ul);
+    }
+    box.appendChild(ch);
+  }
+
+  /* ---------- files and records ---------- */
+
+  function renderPanels(info) {
+    var wrap = $("panels");
+    wrap.textContent = "";
+    panelsOfScenario().forEach(function (p) {
+      var mine = info.changed.filter(function (c) { return c.panel === p.id; });
+      var data = info.state[p.id];
+      var sec = el("section", "panel" + (mine.length ? " touched" : ""));
+      sec.dataset.panel = p.id;
+      var head = el("header");
+      if (mine.length) head.appendChild(el("span", "flag", "● changed now"));
+      head.appendChild(el("h3", null, p.title));
+      head.appendChild(el("code", "where", p.where));
+      sec.appendChild(head);
+      var gone = mine.filter(function (c) { return c.kind === "removed"; });
+      if (data === undefined || (Array.isArray(data) ? data.length : Object.keys(data).length) === 0) {
+        sec.appendChild(el("p", "empty", gone.length ? "Removed by this step." : (p.empty || "Nothing here yet.")));
+      } else if (Array.isArray(data)) {
+        var ol = el("ol");
+        data.forEach(function (line, i) {
+          var fresh = mine.some(function (c) { return c.index === i; });
+          var li = el("li", fresh ? "chg" : null, line);
+          if (fresh) li.appendChild(el("span", "mark", "new"));
+          ol.appendChild(li);
+        });
+        sec.appendChild(ol);
+      } else {
+        var table = el("table");
+        var body = el("tbody");
+        Object.keys(data).forEach(function (f) {
+          var c = mine.filter(function (m) { return m.field === f; })[0];
+          var tr = el("tr", c ? "chg" : null);
+          var th = el("th", null, f);
+          th.scope = "row";
+          tr.appendChild(th);
+          var td = el("td", null, data[f]);
+          if (c) td.appendChild(el("span", "mark", c.kind));
+          tr.appendChild(td);
+          body.appendChild(tr);
+        });
+        gone.forEach(function (c) {
+          if (c.field === null) return;
+          var tr = el("tr", "chg");
+          var th = el("th", null, c.field);
+          th.scope = "row";
+          tr.appendChild(th);
+          var td = el("td", null, "—");
+          td.appendChild(el("span", "mark", "removed"));
+          tr.appendChild(td);
+          body.appendChild(tr);
+        });
+        table.appendChild(body);
+        sec.appendChild(table);
+      }
+      wrap.appendChild(sec);
+    });
+  }
+
+  /* ---------- control ---------- */
+
+  function render() {
+    var s = scen();
+    var info = stateAt(pos);
+    var n = s.steps.length;
+    $("scrub").max = String(n);
+    $("scrub").value = String(pos);
+    var label = pos === 0 ? "Start, " + n + " steps" : "Step " + pos + " of " + n;
+    $("counter").textContent = label;
+    $("scrub").setAttribute("aria-valuetext", pos === 0 ? label : label + ": " + s.steps[pos - 1].title);
+    $("first").disabled = pos === 0;
+    $("back").disabled = pos === 0;
+    $("fwd").disabled = pos === n;
+    $("play").textContent = timer ? "‖ Pause" : "▶ Play";
+    $("play").setAttribute("aria-pressed", timer ? "true" : "false");
+    $("nowbody").setAttribute("aria-live", timer ? "off" : "polite");
+    renderNow(info);
+    renderPanels(info);
+    showRow();
+    try { history.replaceState(null, "", "#" + s.id + "/" + pos); } catch (e) { /* some browsers refuse on file: */ }
+  }
+
+  function go(n) {
+    pos = Math.max(0, Math.min(scen().steps.length, n));
+    render();
+  }
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; render(); }
+  }
+
+  function tick() {
+    if (pos >= scen().steps.length) { stop(); return; }
+    go(pos + 1);
+    if (pos >= scen().steps.length) stop();
+  }
+
+  function toggle() {
+    if (timer) { stop(); return; }
+    if (pos >= scen().steps.length) pos = 0;
+    timer = setInterval(tick, PACE_MS[$("pace").value]);
+    tick();
+    render();
+  }
+
+  function choose(i, at) {
+    if (timer) { clearInterval(timer); timer = null; }
+    cur = i;
+    $("scenario").value = scenarios[i].id;
+    $("scendesc").textContent = scenarios[i].summary;
+    buildDiagram();
+    pos = 0;
+    go(at || 0);
+  }
+
+  function fromHash() {
+    var m = /^#([\w-]+)(?:\/(\d+))?$/.exec(location.hash);
+    var i = 0;
+    var at = 0;
+    if (m) {
+      scenarios.forEach(function (s, n) { if (s.id === m[1]) i = n; });
+      at = m[2] ? Number(m[2]) : 0;
+    }
+    choose(i, at);
+  }
+
+  function init() {
+    var sel = $("scenario");
+    scenarios.forEach(function (s) {
+      var o = el("option", null, s.label);
+      o.value = s.id;
+      sel.appendChild(o);
+    });
+    var head = $("lanehead");
+    var key = $("lanekey");
+    $("diagram").style.setProperty("--n", String(PAGE.lanes.length));
+    PAGE.lanes.forEach(function (l) {
+      var cell = el("span");
+      cell.appendChild(el("span", "short", l.short));
+      cell.appendChild(el("span", "long", l.label));
+      cell.title = l.label;
+      head.appendChild(cell);
+      var li = el("li");
+      li.appendChild(el("b", null, l.short));
+      li.appendChild(document.createTextNode(" = " + l.label));
+      key.appendChild(li);
+    });
+    sel.addEventListener("change", function () {
+      scenarios.forEach(function (s, i) { if (s.id === sel.value) choose(i, 0); });
+    });
+    $("first").addEventListener("click", function () { stop(); go(0); });
+    $("back").addEventListener("click", function () { stop(); go(pos - 1); });
+    $("fwd").addEventListener("click", function () { stop(); go(pos + 1); });
+    $("play").addEventListener("click", toggle);
+    $("scrub").addEventListener("input", function () {
+      var v = Number($("scrub").value);
+      stop();
+      go(v);
+    });
+    $("pace").value = DEFAULT_PACE;
+    $("pace").addEventListener("change", function () {
+      if (timer) { clearInterval(timer); timer = setInterval(tick, PACE_MS[$("pace").value]); }
+    });
+
+    var isSpace = function (e) { return e.key === " " || e.code === "Space"; };
+    /* Left and right step from anywhere, a focused list included (up and down still choose in it). Space opens a
+       focused list, as usual; everywhere else it plays or pauses. */
+    var ownsSpace = function (t) { return t && t.tagName === "SELECT"; };
+    document.addEventListener("keydown", function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "ArrowRight") { e.preventDefault(); stop(); go(pos + 1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); stop(); go(pos - 1); }
+      else if (isSpace(e) && !ownsSpace(e.target)) { e.preventDefault(); if (!e.repeat) toggle(); }
+    });
+    /* A focused button would also click on the release of the space bar. */
+    document.addEventListener("keyup", function (e) {
+      if (isSpace(e) && !ownsSpace(e.target)) e.preventDefault();
+    });
+    window.addEventListener("hashchange", fromHash);
+    window.addEventListener("resize", showRow);
+    fromHash();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,2436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>From a submitted job to a results row and a verdict - dbench explainers</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --ink: #17191d;
+  --muted: #50565f;
+  --line: #c3c8d0;
+  --accent: #0b57a4;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2eefb;
+  --warn-soft: #fff1cc;
+  --bad-soft: #fde3df;
+  --ok-soft: #dff3e4;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --gap: 0.75rem;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101216;
+    --surface: #181b21;
+    --surface-2: #222731;
+    --ink: #e8eaee;
+    --muted: #a9b0bb;
+    --line: #424a57;
+    --accent: #7cb8f5;
+    --accent-ink: #0a1420;
+    --accent-soft: #1b3049;
+    --warn-soft: #3d3112;
+    --bad-soft: #4a211c;
+    --ok-soft: #16361f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: break-word;
+}
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; overflow-wrap: anywhere; }
+h1 { font-size: 1.35rem; margin: 0 0 0.35rem; line-height: 1.25; }
+h2 { font-size: 0.95rem; margin: 0 0 0.5rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+h3 { font-size: 0.95rem; margin: 0; }
+p { margin: 0.35rem 0; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: var(--gap); }
+header nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-bottom: 0.6rem; font-size: 0.9rem; }
+header nav a[aria-current="page"] { color: var(--ink); font-weight: 700; text-decoration: none; }
+.lede { color: var(--muted); max-width: 75ch; }
+button, select, input { font: inherit; color: inherit; }
+button, select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.7rem;
+  min-height: 2.4rem;
+}
+button { cursor: pointer; }
+button:disabled { cursor: default; color: var(--muted); border-style: dashed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--gap); min-width: 0; }
+
+.scenario { margin: var(--gap) 0; display: grid; gap: 0.4rem; }
+.scenario label { font-weight: 700; }
+.scenario select { width: 100%; max-width: 46rem; }
+
+.transport {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem var(--gap);
+  margin-bottom: var(--gap);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.transport .buttons { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.transport button.play { min-width: 6.5rem; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.transport input[type="range"] { flex: 1 1 12rem; min-width: 0; min-height: 2rem; accent-color: var(--accent); }
+.counter { font-variant-numeric: tabular-nums; min-width: 7.5rem; }
+.pace { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+
+.layout { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "seq" "state"; }
+.now { grid-area: now; }
+.seq { grid-area: seq; }
+.state { grid-area: state; }
+@media (min-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "seq now" "seq state"; grid-template-rows: auto 1fr; align-items: start; }
+  .seq { position: sticky; top: 4.6rem; }
+  .diagram { max-height: calc(100vh - 12rem); }
+}
+
+.now h3 { font-size: 1.1rem; margin-bottom: 0.3rem; }
+.tag { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; border: 1px solid var(--ink); border-radius: 3px; padding: 0 0.35rem; margin-right: 0.4rem; vertical-align: 0.1em; text-transform: uppercase; }
+.tag.wait { background: var(--warn-soft); }
+.tag.fail, .tag.refused { background: var(--bad-soft); }
+.tag.done { background: var(--ok-soft); }
+.meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.7rem; margin: 0.6rem 0 0; }
+.meta dt { color: var(--muted); font-size: 0.82rem; padding-top: 0.1rem; }
+.meta dd { margin: 0; min-width: 0; }
+.meta ul { margin: 0; padding: 0; list-style: none; }
+.chips li { border: 1px solid var(--line); border-radius: 4px; padding: 0.15rem 0.45rem; margin-bottom: 0.25rem; background: var(--surface-2); }
+.changes { margin-top: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.changes ul { margin: 0.2rem 0 0; padding: 0; list-style: none; }
+.changes li { padding: 0.12rem 0; }
+.changes .panel-name { font-weight: 700; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; }
+.lanekey { display: flex; flex-wrap: wrap; gap: 0.15rem 0.8rem; font-size: 0.8rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
+.diagram { overflow-y: auto; overflow-x: hidden; max-height: 55vh; border: 1px solid var(--line); border-radius: var(--radius); position: relative; background: var(--surface); }
+.lanes { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.lanehead { position: sticky; top: 0; z-index: 2; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.lanehead span { padding: 0.3rem 0.1rem; text-align: center; font-size: 0.74rem; font-weight: 700; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+.lanehead .long { display: none; }
+@media (min-width: 1300px) {
+  .lanehead .long { display: inline; }
+  .lanehead .short { display: none; }
+}
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-left: 4px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.25rem 0 0.4rem;
+  position: relative;
+}
+.rows button .guides { position: absolute; inset: 0; pointer-events: none; }
+.rows button .guides i { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
+.rows .rowtitle { display: block; position: relative; padding: 0 0.4rem; font-size: 0.84rem; background: var(--surface); }
+.rows .rowtitle b { font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
+.rows .track { display: block; position: relative; height: 1.5rem; }
+.rows .arrow { position: absolute; top: 0.7rem; border-top: 2px solid var(--ink); }
+.rows .arrow.reply { border-top-style: dashed; }
+.rows .arrow::after { content: ""; position: absolute; top: -6px; border: 5px solid transparent; }
+.rows .arrow.right::after { right: -1px; border-left: 8px solid var(--ink); border-right: 0; }
+.rows .arrow.left::after { left: -1px; border-right: 8px solid var(--ink); border-left: 0; }
+.rows .origin { position: absolute; top: 0.45rem; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink); }
+.rows .self { position: absolute; top: 0.3rem; width: 1rem; height: 0.9rem; margin-left: -0.5rem; border: 2px solid var(--ink); background: var(--surface-2); border-radius: 3px; }
+.rows .data { display: block; position: relative; text-align: center; font-size: 0.74rem; color: var(--muted); padding: 0 0.4rem; font-family: var(--mono); overflow-wrap: anywhere; }
+.rows .data span { background: var(--surface); padding: 0 0.2rem; }
+.rows button.current { border-left-color: var(--accent); background: var(--accent-soft); }
+.rows button.current .data span, .rows button.current .self, .rows button.current .rowtitle { background: var(--accent-soft); }
+.rows button.current .rowtitle { font-weight: 700; }
+.rows button.future .rowtitle { color: var(--muted); }
+.rows button.future .arrow { border-top-color: var(--muted); }
+.rows button.future .arrow.right::after { border-left-color: var(--muted); }
+.rows button.future .arrow.left::after { border-right-color: var(--muted); }
+.rows button.future .origin { background: var(--muted); }
+.rows button.future .self { border-color: var(--muted); border-style: dashed; }
+
+.panels { display: grid; gap: 0.6rem; grid-template-columns: minmax(0, 1fr); }
+.panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.panel.touched { border: 2px solid var(--accent); }
+.panel header { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius) var(--radius) 0 0; }
+.panel header .where { display: block; color: var(--muted); }
+.panel .flag { float: right; margin-left: 0.5rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; }
+.panel table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.panel th, .panel td { text-align: left; vertical-align: top; padding: 0.22rem 0.6rem; border-bottom: 1px solid var(--line); font-weight: 400; overflow-wrap: anywhere; }
+.panel th { width: 38%; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
+.panel td { font-family: var(--mono); font-size: 0.8rem; }
+.panel tr:last-child th, .panel tr:last-child td { border-bottom: 0; }
+.panel tr.chg th, .panel tr.chg td, .panel li.chg { background: var(--accent-soft); }
+.panel tr.chg td, .panel li.chg { font-weight: 700; }
+.mark { display: inline-block; font-family: system-ui, sans-serif; font-size: 0.7rem; font-weight: 700; border: 1px solid currentColor; border-radius: 3px; padding: 0 0.25rem; margin-left: 0.35rem; text-transform: uppercase; }
+.panel ol { margin: 0; padding: 0.3rem 0; list-style: none; font-family: var(--mono); font-size: 0.78rem; }
+.panel li { padding: 0.14rem 0.6rem; overflow-wrap: anywhere; }
+.empty { padding: 0.4rem 0.6rem; color: var(--muted); margin: 0; font-style: italic; }
+
+footer { margin-top: 1.2rem; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: 0.6rem; }
+footer ul { margin: 0.3rem 0; padding-left: 1.1rem; }
+kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 0.35rem; }
+
+@media (max-width: 699px) {
+  body { padding-bottom: 9.5rem; }
+  .transport { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; border-radius: 0; border-width: 2px 0 0; padding: 0.4rem 0.6rem; gap: 0.3rem 0.5rem; }
+  .transport .buttons { width: 100%; }
+  .transport .buttons button { flex: 1 1 0; min-width: 0; padding: 0.35rem 0.2rem; }
+  .transport button.play { min-width: 0; }
+  .transport input[type="range"] { flex-basis: 100%; }
+  .meta { grid-template-columns: minmax(0, 1fr); }
+  .panel th { width: 34%; }
+}
+@media (max-height: 520px) {
+  .transport { position: static; }
+  body { padding-bottom: 0; }
+  .seq { position: static; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rows button, .panel { transition: background-color 120ms linear, border-color 120ms linear; }
+}
+@media print {
+  .transport { position: static; }
+  .diagram { max-height: none; overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <nav aria-label="Explainers">
+    <a href="index.html">All explainers</a>
+    <a href="job-to-result.html" aria-current="page">Job to result</a>
+    <a href="collection-pass.html">Collection pass</a>
+    <a href="job-lifecycle.html">Job lifecycle</a>
+    <a href="story-and-scoring.html">Story and scoring</a>
+  </nav>
+  <h1>From a submitted job to a results row and a verdict</h1>
+  <p class="lede">One job, end to end: which part holds the data at each moment, what moves between node and collector host, and when the results page and the gallery can see it.</p>
+</header>
+<noscript><p class="box">This page needs JavaScript. The same material is in the written chapters linked at the foot of the page.</p></noscript>
+<main>
+  <div class="scenario">
+    <label for="scenario">Scenario</label>
+    <select id="scenario"></select>
+    <p class="lede" id="scendesc"></p>
+  </div>
+  <div class="transport" role="group" aria-label="Playback">
+    <div class="buttons">
+      <button type="button" id="first" aria-label="Back to the start">&#8676; Start</button>
+      <button type="button" id="back" aria-label="Step back">&#9664; Back</button>
+      <button type="button" id="play" class="play">&#9654; Play</button>
+      <button type="button" id="fwd" aria-label="Step forward">Forward &#9654;</button>
+    </div>
+    <input type="range" id="scrub" min="0" max="1" step="1" value="0" aria-label="Position in the scenario">
+    <span class="counter" id="counter"></span>
+    <label class="pace">Playback pace
+      <select id="pace"><option value="slow">slow</option><option value="normal">normal</option><option value="fast">fast</option></select>
+    </label>
+  </div>
+  <div class="layout">
+    <section class="now box" aria-label="Current step"><h2>Current step</h2><div id="nowbody"></div></section>
+    <section class="seq box" aria-label="Order of events">
+      <h2>Order of events</h2>
+      <div class="legend">
+        <span>Solid arrow: call, command or write</span>
+        <span>Dashed arrow: answer</span>
+        <span>Square: work inside one part</span>
+        <span>Rows show order only, not elapsed time</span>
+      </div>
+      <ul class="lanekey" id="lanekey"></ul>
+      <div class="diagram" id="diagram">
+        <div class="lanes lanehead" id="lanehead" aria-hidden="true"></div>
+        <ol class="rows" id="rows"></ol>
+      </div>
+    </section>
+    <section class="state" aria-label="Files and records"><h2>Files and records after this step</h2><div class="panels" id="panels"></div></section>
+  </div>
+</main>
+<footer>
+  <p>Keys: <kbd>&#8592;</kbd> step back, <kbd>&#8594;</kbd> step forward, <kbd>Space</kbd> play or pause (in a focused list, Space opens it). Click a row to jump to it. The address bar keeps the scenario and step, so a position can be bookmarked.</p>
+  <p>Names, ids and byte counts in the file panels are made-up examples. <code>&lt;...&gt;</code> marks a placeholder. Constants, file names, field names and messages are copied from the code at commit <code>0c8a7c95c</code>.</p>
+  <p>p/t stands for tests passed out of tests run. The collector, benchmarker and gallery each run on their own timers: their steps are shown at the first point where they can act.</p>
+  <p>Written chapters:</p>
+  <ul>
+    <li><a href="../architecture/seq-job-lifecycle.md">Job lifecycle diagrams</a></li>
+    <li><a href="../architecture/seq-collection.md">Collection diagrams</a></li>
+    <li><a href="../architecture/seq-reporting-and-review.md">Reporting and review diagrams</a></li>
+    <li><a href="../components/benchmarker.md">Benchmarker</a></li>
+    <li><a href="../components/gallery.md">Gallery</a></li>
+    <li><a href="../data/reviews-and-decisions.md">Reviews and decisions</a></li>
+    <li><a href="../repair/benchmarker-and-gallery.md">Repair: benchmarker and gallery</a></li>
+  </ul>
+</footer>
+</div>
+<script>
+"use strict";
+const PAGE = {
+ "lanes": [
+  {
+   "id": "you",
+   "label": "Person",
+   "short": "You"
+  },
+  {
+   "id": "node",
+   "label": "dbench serve (node)",
+   "short": "Node"
+  },
+  {
+   "id": "har",
+   "label": "Harness and agent",
+   "short": "Harn"
+  },
+  {
+   "id": "disk",
+   "label": "Run files on the node",
+   "short": "Disk"
+  },
+  {
+   "id": "coll",
+   "label": "Collector",
+   "short": "Coll"
+  },
+  {
+   "id": "data",
+   "label": "Collector-host data",
+   "short": "Data"
+  },
+  {
+   "id": "web",
+   "label": "Benchmarker and gallery",
+   "short": "Web"
+  }
+ ],
+ "panels": [
+  {
+   "id": "job",
+   "title": "Job record",
+   "where": "\u003cdbench-home>/jobs/\u003cjob>.json on the node",
+   "empty": "No job yet."
+  },
+  {
+   "id": "disk",
+   "title": "Run folder",
+   "where": "\u003ccheckout>/\u003crun>/ on the node",
+   "empty": "Not created yet."
+  },
+  {
+   "id": "work",
+   "title": "Run's own repository",
+   "where": "\u003cwork>/workspace on the node",
+   "empty": "Not created yet."
+  },
+  {
+   "id": "lake",
+   "title": "Lake",
+   "where": "\u003cstate>/collected/\u003cnode>/\u003crun>/",
+   "empty": "Nothing collected yet."
+  },
+  {
+   "id": "git",
+   "title": "Code in the lake",
+   "where": "\u003cstate>/code.git, refs/runs/\u003cnode>/\u003crun>/",
+   "empty": "No refs yet."
+  },
+  {
+   "id": "wh",
+   "title": "Warehouse",
+   "where": "\u003cstate>/insights/conversations.db, analytics.db",
+   "empty": "No rows for this run."
+  },
+  {
+   "id": "row",
+   "title": "Results page row",
+   "where": "benchmarker, port 7760: rebuilt from memory on every request",
+   "empty": "No row."
+  },
+  {
+   "id": "rec",
+   "title": "Gallery recordings",
+   "where": "\u003cprivate>/state/recordings/r\u003chex>/",
+   "empty": "Nothing recorded."
+  },
+  {
+   "id": "csv",
+   "title": "Verdicts",
+   "where": "\u003cprivate>/analysis/story-reviews.csv",
+   "empty": "No verdict for this build."
+  }
+ ],
+ "constants": {
+  "BM_DBENCH": {
+   "kind": "poll interval",
+   "name": "DBENCH_EVERY_MS",
+   "value": "10 000 ms after each read ends",
+   "file": "tools/benchmarker/server/main.ts",
+   "check": "DBENCH_EVERY_MS = 10_000;"
+  },
+  "BM_POLL": {
+   "kind": "poll interval",
+   "name": "POLL_MS",
+   "value": "5 000 ms",
+   "file": "tools/benchmarker/src/useBenchState.ts",
+   "check": "POLL_MS = 5_000;"
+  },
+  "GIT_PULL": {
+   "kind": "time limit",
+   "name": "GIT_PULL_TIMEOUT",
+   "value": "120 s",
+   "file": "tools/dbench/src/runner.rs",
+   "check": "GIT_PULL_TIMEOUT: Duration = Duration::from_secs\\(120\\)"
+  },
+  "SERVER_READY": {
+   "kind": "time limit",
+   "name": "SERVER_READY_TIMEOUT_S",
+   "value": "900 s",
+   "file": "benchmarks/spec-bench/harness/run.sh",
+   "check": "SERVER_READY_TIMEOUT_S=900\\b"
+  },
+  "RUNNING_POLL": {
+   "kind": "wait",
+   "name": "DEFAULT_RUNNING_POLL_MS",
+   "value": "10 000 ms",
+   "file": "tools/dbench/src/cli.rs",
+   "check": "DEFAULT_RUNNING_POLL_MS: u64 = 10_?000\\b"
+  },
+  "SETTLE": {
+   "kind": "wait",
+   "name": "SETTLE_MARGIN_NS",
+   "value": "2 s",
+   "file": "tools/dbench/src/changes.rs",
+   "check": "SETTLE_MARGIN_NS: i64 = 2_000_000_000;"
+  },
+  "CHUNK": {
+   "kind": "limit",
+   "name": "COLLECT_CHUNK_BYTES",
+   "value": "4 MiB",
+   "file": "tools/dbench/src/collect.rs",
+   "check": "COLLECT_CHUNK_BYTES: u64 = 4 \\* 1024 \\* 1024;"
+  },
+  "BM_LAKE": {
+   "kind": "poll interval",
+   "name": "FETCH_EVERY_MS",
+   "value": "60 000 ms after each read ends",
+   "file": "tools/benchmarker/server/main.ts",
+   "check": "FETCH_EVERY_MS = 60_000;"
+  },
+  "BM_CONV": {
+   "kind": "poll interval",
+   "name": "CONVERSATIONS_EVERY_MS",
+   "value": "10 000 ms after each read ends",
+   "file": "tools/benchmarker/server/main.ts",
+   "check": "CONVERSATIONS_EVERY_MS = 10_000;"
+  },
+  "RESCORE_PORT": {
+   "kind": "port",
+   "name": "BASE_PORT",
+   "value": "18800",
+   "file": "benchmarks/spec-bench/harness/rescore.py",
+   "check": "BASE_PORT = 18800\\b"
+  },
+  "SCORINGS": {
+   "kind": "limit",
+   "name": "SCORINGS_IF_ANY_FAIL",
+   "value": "3",
+   "file": "benchmarks/spec-bench/harness/rescore.py",
+   "check": "SCORINGS_IF_ANY_FAIL = 3\\b"
+  },
+  "DIVERGE": {
+   "kind": "limit",
+   "name": "DIVERGENCE_TESTS",
+   "value": "3 tests",
+   "file": "benchmarks/spec-bench/harness/finalize.py",
+   "check": "DIVERGENCE_TESTS = 3\\b"
+  },
+  "GAL_RESCAN": {
+   "kind": "poll interval",
+   "name": "RESCAN_EVERY",
+   "value": "60 s",
+   "file": "tools/vidi-gallery/src/main.rs",
+   "check": "RESCAN_EVERY: std::time::Duration = std::time::Duration::from_secs\\(60\\)"
+  },
+  "GAL_PREP": {
+   "kind": "limit",
+   "name": "PREPARE_PARALLEL",
+   "value": "3 builds",
+   "file": "tools/vidi-gallery/src/main.rs",
+   "check": "PREPARE_PARALLEL: usize = 3;"
+  },
+  "GAL_PORT": {
+   "kind": "port",
+   "name": "REC_PORT_BASE",
+   "value": "19811",
+   "file": "tools/vidi-gallery/src/main.rs",
+   "check": "REC_PORT_BASE: u16 = 19811;"
+  },
+  "GAL_TRIES": {
+   "kind": "limit",
+   "name": "REC_ATTEMPTS",
+   "value": "3",
+   "file": "tools/vidi-gallery/src/main.rs",
+   "check": "REC_ATTEMPTS: usize = 3;"
+  },
+  "EXIT_MISSING": {
+   "kind": "exit code",
+   "name": "EXIT_MISSING_RESOURCES",
+   "value": "3",
+   "file": "tools/dbench/src/runner.rs",
+   "check": "EXIT_MISSING_RESOURCES: i32 = 3;"
+  },
+  "ERR_LINES": {
+   "kind": "limit",
+   "name": "ERR_REASON_LINES",
+   "value": "3 lines",
+   "file": "benchmarks/spec-bench/harness/run.sh",
+   "check": "ERR_REASON_LINES=3\\b"
+  }
+ },
+ "scenarios": [
+  {
+   "id": "normal",
+   "label": "A run that finishes, is scored and gets a verdict",
+   "summary": "A run of two stories on a local model, from dbench submit to a row with a score of record and a person's verdict in the gallery.",
+   "init": {},
+   "steps": [
+    {
+     "title": "Submit the job",
+     "from": "you",
+     "to": "node",
+     "data": "PUT /v1/jobs/\u003cjob>: spec",
+     "text": "dbench submit (or the benchmarker's Queue form, which runs the same command) sends what to run: install, pack, run id, client. If a lake is configured on the submitting machine, the list of runs marked invalid goes with it.",
+     "src": [
+      [
+       "tools/dbench/src/main.rs",
+       "invalid_from_lake"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "submit"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ]
+     ]
+    },
+    {
+     "title": "The node queues it",
+     "from": "node",
+     "to": "you",
+     "kind": "reply",
+     "data": "201, state queued",
+     "text": "The spec is checked, the install and the pack's harness must exist, the record is saved to disk and the id joins the back of the queue.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ],
+      [
+       "tools/dbench/src/store.rs",
+       "save_job"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "attempt": "0"
+      }
+     }
+    },
+    {
+     "title": "A row appears, before any result exists",
+     "from": "node",
+     "to": "web",
+     "data": "dbench status --json",
+     "text": "The benchmarker asks every node for its jobs. A queued or running job with no record yet gets a row of its own. The browser then reads the state. This loop runs on its own: it is placed here because this is the first moment it can show the job.",
+     "why": "The benchmarker joins two sources: jobs from the nodes and records from the lake.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshDbench"
+      ],
+      [
+       "tools/benchmarker/server/sources.ts",
+       "loadJobs"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "mergeRows"
+      ],
+      [
+       "tools/benchmarker/src/useBenchState.ts",
+       "POLL_MS"
+      ]
+     ],
+     "c": [
+      "BM_DBENCH",
+      "BM_POLL"
+     ],
+     "set": {
+      "row": {
+       "status": "queued",
+       "stories": "none yet"
+      }
+     }
+    },
+    {
+     "title": "Pull, choose the harness release, start",
+     "from": "node",
+     "to": "har",
+     "data": "bash run.sh from releases/\u003ctag>",
+     "text": "The runner pulls the checkout, takes the newest harness release (kept for every restart of this job) and starts the harness in its own process group.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "attempt": "1",
+       "harness": "release \u003ctag>"
+      }
+     }
+    },
+    {
+     "title": "The row says running",
+     "from": "node",
+     "to": "web",
+     "data": "dbench status --json: state running",
+     "text": "At the benchmarker's next read of the jobs, the job's state decides the row's status. There are still no results from the lake.",
+     "why": "The job is running.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshDbench"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "runStatus"
+      ]
+     ],
+     "c": [
+      "BM_DBENCH",
+      "BM_POLL"
+     ],
+     "set": {
+      "row": {
+       "status": "running"
+      }
+     }
+    },
+    {
+     "title": "Check the machine and start the model server",
+     "from": "har",
+     "to": "disk",
+     "data": "server.log, run.json, run-status.json",
+     "text": "Machine fit, sandbox, free model port, test browsers and preflight; then a sweep of older unscored runs; then the model server (a cloud install has none), run.json and the 'started' record.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "machine_fit.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "preflight.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "finalize_pending.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ]
+     ],
+     "c": [
+      "SERVER_READY"
+     ],
+     "set": {
+      "disk": {
+       "run.json": "what actually runs",
+       "run-status.json": "started",
+       "server.log": "growing"
+      }
+     }
+    },
+    {
+     "title": "Make the agent's repository",
+     "from": "har",
+     "to": "disk",
+     "data": "work_dir.txt, progress.json",
+     "text": "A fresh git repository with the read-only spec. Once the run folder holds both run.json and work_dir.txt, the node offers the run to the collector.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "setup_workspace"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "tools/dbench/src/collect.rs",
+       "is_own_run"
+      ]
+     ],
+     "set": {
+      "disk": {
+       "work_dir.txt": "path of the work folder",
+       "progress.json": "all stories pending"
+      },
+      "work": {
+       "HEAD": "harness commit with the spec"
+      }
+     }
+    },
+    {
+     "title": "Story 1: agent, gate, held-out score, commit",
+     "from": "har",
+     "to": "disk",
+     "data": "stories/01/, metrics.json, tag story-01",
+     "text": "A sandboxed agent session, then the agent's own checks, then the hidden tests. The work is committed and tagged in the run's repository and the story recorded. The story page shows this step by step.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "disk": {
+       "stories/01/": "prompt, event log, gate.json, accept.json",
+       "metrics.json": "1 stories",
+       "progress.json": "1 stories recorded"
+      },
+      "work": {
+       "HEAD": "story 1 commit",
+       "tags": "story-01"
+      }
+     }
+    },
+    {
+     "title": "The collector asks what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ccursor>",
+     "text": "The collector pulls; nodes push nothing. Passes repeat, so the next several steps happen again and again while the run is going.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL",
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "Pull the new bytes into the lake",
+     "from": "disk",
+     "to": "data",
+     "data": "scopes listing, files, event pages",
+     "text": "Growing logs are appended after a prefix check, small files replaced, large files fetched through a partial file, event streams read by cursor. collection.json records what is held. The run is not complete while its job is live.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ],
+     "c": [
+      "CHUNK"
+     ],
+     "set": {
+      "lake": {
+       "collection.json": "complete false",
+       "run.json, run-status.json": "copied",
+       "metrics.json": "1 story",
+       "stories/01/": "event log and records",
+       "server.log": "partly"
+      }
+     }
+    },
+    {
+     "title": "Pull the code, then move the point",
+     "from": "disk",
+     "to": "data",
+     "data": "git bundle of branches and story tags",
+     "text": "The bundle goes into code.git under this node and run, story refs are set from metrics.json, and the node's point moves because every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "story 1 commit",
+       "story/01": "commit"
+      }
+     }
+    },
+    {
+     "title": "Ingest into the warehouse",
+     "from": "coll",
+     "to": "data",
+     "data": "rows per story, call and tool",
+     "text": "The changed run's records and logs are parsed into conversations.db; analytics.db is derived from it.",
+     "why": "The run changed in this pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/analytics/mod.rs",
+       "after_ingest_profiled"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "stories": "story 1"
+      }
+     }
+    },
+    {
+     "title": "The row gets results",
+     "from": "data",
+     "to": "web",
+     "kind": "reply",
+     "data": "bench-lake records",
+     "text": "The benchmarker reads the lake through bench-lake, which picks one copy per run. Stories, scores and usage come from the records. A job that is running, queued, failed or cancelled decides the status; otherwise the record does.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshRepo"
+      ],
+      [
+       "tools/benchmarker/server/sources.ts",
+       "lakeRecords"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "buildFullRows"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "runStatus"
+      ]
+     ],
+     "c": [
+      "BM_LAKE",
+      "BM_POLL"
+     ],
+     "set": {
+      "row": {
+       "status": "running",
+       "stories": "story 1: held-out p/t",
+       "score of record": "none yet"
+      }
+     }
+    },
+    {
+     "title": "Story 2: agent, gate, held-out score, commit",
+     "from": "har",
+     "to": "disk",
+     "data": "stories/02/, metrics.json, tag story-02",
+     "text": "The next story runs the same way. This example run has two stories.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "disk": {
+       "stories/02/": "prompt, event log, gate.json, accept.json",
+       "metrics.json": "2 stories",
+       "progress.json": "2 stories recorded"
+      },
+      "work": {
+       "HEAD": "story 2 commit",
+       "tags": "story-01, story-02"
+      }
+     }
+    },
+    {
+     "title": "Conversations become readable",
+     "from": "coll",
+     "to": "web",
+     "kind": "reply",
+     "data": "GET /v1/conversations (port 7761)",
+     "text": "The benchmarker asks the collector's conversation API which stories it holds, and links them from the row.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshConversations"
+      ],
+      [
+       "tools/dbench/src/conversation_api.rs",
+       "serve"
+      ]
+     ],
+     "c": [
+      "BM_CONV"
+     ],
+     "set": {
+      "row": {
+       "conversations": "stories 1 and 2"
+      }
+     }
+    },
+    {
+     "title": "Summary, then the score of record",
+     "from": "har",
+     "to": "disk",
+     "data": "summary.md, rescore/\u003cversion>/, finalize.json",
+     "text": "After the last story the final commit is checked out afresh, installed from its lockfile and scored again. The result is compared with the live score before it is accepted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "finalize.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "guard"
+      ]
+     ],
+     "c": [
+      "RESCORE_PORT",
+      "SCORINGS",
+      "DIVERGE"
+     ],
+     "set": {
+      "disk": {
+       "summary.md": "final",
+       "rescore/\u003cversion>/rescore.json": "p/t",
+       "finalize.json": "rescore done, score p/t"
+      }
+     }
+    },
+    {
+     "title": "Record 'finished' and exit 0",
+     "from": "har",
+     "to": "node",
+     "kind": "reply",
+     "data": "exit 0",
+     "tag": "done",
+     "text": "run.sh records finished, gives back the work folder except its repository, sweeps other unscored runs, stops the model server and exits.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "release_work"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "set": {
+      "disk": {
+       "run-status.json": "finished"
+      },
+      "work": {
+       "kept": "workspace/.git only"
+      }
+     }
+    },
+    {
+     "title": "The job is done",
+     "from": "node",
+     "data": "state done",
+     "tag": "done",
+     "text": "The record is saved and the runner takes the next queued job.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "done (exit_code 0)"
+      }
+     }
+    },
+    {
+     "title": "The next pass picks up the end",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ccursor>",
+     "text": "The feed names the run for its new files and for its job's change of state.",
+     "why": "Files and job state changed after the cursor.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL",
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "The run becomes complete",
+     "from": "disk",
+     "to": "data",
+     "data": "scopes listing, files, event pages",
+     "text": "The node now calls the run final. With every file held to its end the note says complete.",
+     "why": "No queued or running job, and a closing state.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ],
+     "c": [
+      "CHUNK"
+     ],
+     "set": {
+      "lake": {
+       "collection.json": "complete true",
+       "run-status.json": "finished",
+       "metrics.json": "2 stories",
+       "stories/02/": "event log and records",
+       "rescore/\u003cversion>/": "score of record",
+       "finalize.json": "rescore done",
+       "server.log": "to its end"
+      }
+     }
+    },
+    {
+     "title": "Pull the code, then move the point",
+     "from": "disk",
+     "to": "data",
+     "data": "git bundle of branches and story tags",
+     "text": "The bundle goes into code.git under this node and run, story refs are set from metrics.json, and the node's point moves because every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "story 2 commit",
+       "story/01": "commit",
+       "story/02": "commit"
+      }
+     }
+    },
+    {
+     "title": "Ingest into the warehouse",
+     "from": "coll",
+     "to": "data",
+     "data": "rows per story, call and tool",
+     "text": "The changed run's records and logs are parsed into conversations.db; analytics.db is derived from it.",
+     "why": "The run changed in this pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/analytics/mod.rs",
+       "after_ingest_profiled"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "stories": "stories 1 and 2",
+       "collection": "complete"
+      }
+     }
+    },
+    {
+     "title": "The row shows the score of record",
+     "from": "data",
+     "to": "web",
+     "kind": "reply",
+     "data": "bench-lake records",
+     "text": "A done job leaves the status to the record, which says finished. The score of record is shown only if the run is finished, the re-score's last result is the last recorded story, and it has no harness fault.",
+     "why": "finalScore's three conditions hold.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshRepo"
+      ],
+      [
+       "tools/benchmarker/server/sources.ts",
+       "lakeRecords"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "buildFullRows"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "runStatus"
+      ]
+     ],
+     "c": [
+      "BM_LAKE",
+      "BM_POLL"
+     ],
+     "set": {
+      "row": {
+       "status": "finished",
+       "stories": "stories 1, 2",
+       "score of record": "p/t"
+      }
+     }
+    },
+    {
+     "title": "The gallery finds the run",
+     "from": "data",
+     "to": "web",
+     "kind": "reply",
+     "data": "lake records and code.git",
+     "text": "On a rescan the gallery adds a run that is reviewable: not in progress, not void, scored, every story of the scope finished, code in code.git, and the same pack version family as the private checkout.",
+     "src": [
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "rescan"
+      ],
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "is_reviewable"
+      ],
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "reviewable"
+      ]
+     ],
+     "c": [
+      "GAL_RESCAN"
+     ]
+    },
+    {
+     "title": "Build it and record the hidden tests",
+     "from": "web",
+     "to": "data",
+     "data": "checkout, build, trace and video",
+     "text": "The code at the review story is checked out, installed and built, and each hidden test of the story is run and recorded. This runs the agent's code unsandboxed as the gallery's user, with no click.",
+     "src": [
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "prepare_one"
+      ],
+      [
+       "tools/vidi-gallery/src/builds.rs",
+       "prepare"
+      ],
+      [
+       "tools/vidi-gallery/src/record.rs",
+       "record"
+      ]
+     ],
+     "c": [
+      "GAL_PREP",
+      "GAL_PORT",
+      "GAL_TRIES"
+     ],
+     "set": {
+      "rec": {
+       "report.json": "automated result of each test",
+       "artifacts/": "trace.zip, video.webm"
+      }
+     }
+    },
+    {
+     "title": "A person opens the review",
+     "from": "web",
+     "to": "you",
+     "kind": "reply",
+     "data": "test titles, no results",
+     "text": "Until a test has an answering verdict the page gets only its title and whether there is a video. The benchmarker's Judge link needs a workspace.bundle, which new runs no longer have, so open the gallery's /review page directly.",
+     "src": [
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "api_review_paths"
+      ],
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "path_json"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "judgeReady"
+      ]
+     ]
+    },
+    {
+     "title": "The person gives a verdict",
+     "from": "you",
+     "to": "web",
+     "data": "POST /api/review/set: story, key, path, verdict pass",
+     "text": "pass, fail or skip, with notes. The person's pass or fail on a test is turned into agree or disagree against the automated result the page never saw.",
+     "src": [
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "api_review_set"
+      ],
+      [
+       "tools/vidi-gallery/src/reviews.rs",
+       "from_own"
+      ]
+     ]
+    },
+    {
+     "title": "The verdict is saved",
+     "from": "web",
+     "to": "data",
+     "data": "story-reviews.csv, rewritten",
+     "tag": "done",
+     "text": "One row per story, build and test. The whole file is written to a temporary file and renamed. There is no lock and no history.",
+     "src": [
+      [
+       "tools/vidi-gallery/src/reviews.rs",
+       "set"
+      ]
+     ],
+     "set": {
+      "csv": {
+       "story": "\u003cstory>",
+       "build": "\u003csetup>_\u003crun>",
+       "path": "\u003ctest title>",
+       "verdict": "agree",
+       "updated_at": "\u003ctime>"
+      }
+     }
+    },
+    {
+     "title": "The automated result is revealed",
+     "from": "web",
+     "to": "you",
+     "kind": "reply",
+     "data": "status, error, trace",
+     "tag": "done",
+     "text": "Only now does the reply show the automated result beside the person's. A skip or a note alone reveals nothing. The verdict stays in the CSV; the benchmarker code does not read that file.",
+     "src": [
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "api_review_set"
+      ],
+      [
+       "tools/vidi-gallery/src/reviews.rs",
+       "answered"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "failed",
+   "label": "A run that fails part-way: what still reaches the page",
+   "summary": "A run of three stories. The start is the same, but the machine cannot score story 2.",
+   "init": {},
+   "steps": [
+    {
+     "title": "Submit the job",
+     "from": "you",
+     "to": "node",
+     "data": "PUT /v1/jobs/\u003cjob>: spec",
+     "text": "dbench submit (or the benchmarker's Queue form, which runs the same command) sends what to run: install, pack, run id, client. If a lake is configured on the submitting machine, the list of runs marked invalid goes with it.",
+     "src": [
+      [
+       "tools/dbench/src/main.rs",
+       "invalid_from_lake"
+      ],
+      [
+       "tools/dbench/src/client.rs",
+       "submit"
+      ],
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ]
+     ]
+    },
+    {
+     "title": "The node queues it",
+     "from": "node",
+     "to": "you",
+     "kind": "reply",
+     "data": "201, state queued",
+     "text": "The spec is checked, the install and the pack's harness must exist, the record is saved to disk and the id joins the back of the queue.",
+     "src": [
+      [
+       "tools/dbench/src/server.rs",
+       "submit"
+      ],
+      [
+       "tools/dbench/src/store.rs",
+       "save_job"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued",
+       "attempt": "0"
+      }
+     }
+    },
+    {
+     "title": "A row appears, before any result exists",
+     "from": "node",
+     "to": "web",
+     "data": "dbench status --json",
+     "text": "The benchmarker asks every node for its jobs. A queued or running job with no record yet gets a row of its own. The browser then reads the state. This loop runs on its own: it is placed here because this is the first moment it can show the job.",
+     "why": "The benchmarker joins two sources: jobs from the nodes and records from the lake.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshDbench"
+      ],
+      [
+       "tools/benchmarker/server/sources.ts",
+       "loadJobs"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "mergeRows"
+      ],
+      [
+       "tools/benchmarker/src/useBenchState.ts",
+       "POLL_MS"
+      ]
+     ],
+     "c": [
+      "BM_DBENCH",
+      "BM_POLL"
+     ],
+     "set": {
+      "row": {
+       "status": "queued",
+       "stories": "none yet"
+      }
+     }
+    },
+    {
+     "title": "Pull, choose the harness release, start",
+     "from": "node",
+     "to": "har",
+     "data": "bash run.sh from releases/\u003ctag>",
+     "text": "The runner pulls the checkout, takes the newest harness release (kept for every restart of this job) and starts the harness in its own process group.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ],
+      [
+       "tools/dbench/src/harness.rs",
+       "materialise"
+      ]
+     ],
+     "c": [
+      "GIT_PULL"
+     ],
+     "set": {
+      "job": {
+       "state.status": "running",
+       "attempt": "1",
+       "harness": "release \u003ctag>"
+      }
+     }
+    },
+    {
+     "title": "The row says running",
+     "from": "node",
+     "to": "web",
+     "data": "dbench status --json: state running",
+     "text": "At the benchmarker's next read of the jobs, the job's state decides the row's status. There are still no results from the lake.",
+     "why": "The job is running.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshDbench"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "runStatus"
+      ]
+     ],
+     "c": [
+      "BM_DBENCH",
+      "BM_POLL"
+     ],
+     "set": {
+      "row": {
+       "status": "running"
+      }
+     }
+    },
+    {
+     "title": "Check the machine and start the model server",
+     "from": "har",
+     "to": "disk",
+     "data": "server.log, run.json, run-status.json",
+     "text": "Machine fit, sandbox, free model port, test browsers and preflight; then a sweep of older unscored runs; then the model server (a cloud install has none), run.json and the 'started' record.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "machine_fit.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "preflight.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "finalize_pending.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ]
+     ],
+     "c": [
+      "SERVER_READY"
+     ],
+     "set": {
+      "disk": {
+       "run.json": "what actually runs",
+       "run-status.json": "started",
+       "server.log": "growing"
+      }
+     }
+    },
+    {
+     "title": "Make the agent's repository",
+     "from": "har",
+     "to": "disk",
+     "data": "work_dir.txt, progress.json",
+     "text": "A fresh git repository with the read-only spec. Once the run folder holds both run.json and work_dir.txt, the node offers the run to the collector.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "setup_workspace"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "tools/dbench/src/collect.rs",
+       "is_own_run"
+      ]
+     ],
+     "set": {
+      "disk": {
+       "work_dir.txt": "path of the work folder",
+       "progress.json": "all stories pending"
+      },
+      "work": {
+       "HEAD": "harness commit with the spec"
+      }
+     }
+    },
+    {
+     "title": "Story 1: agent, gate, held-out score, commit",
+     "from": "har",
+     "to": "disk",
+     "data": "stories/01/, metrics.json, tag story-01",
+     "text": "A sandboxed agent session, then the agent's own checks, then the hidden tests. The work is committed and tagged in the run's repository and the story recorded. The story page shows this step by step.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "disk": {
+       "stories/01/": "prompt, event log, gate.json, accept.json",
+       "metrics.json": "1 stories",
+       "progress.json": "1 stories recorded"
+      },
+      "work": {
+       "HEAD": "story 1 commit",
+       "tags": "story-01"
+      }
+     }
+    },
+    {
+     "title": "The collector asks what changed",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ccursor>",
+     "text": "The collector pulls; nodes push nothing. Passes repeat, so the next several steps happen again and again while the run is going.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL",
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "Pull the new bytes into the lake",
+     "from": "disk",
+     "to": "data",
+     "data": "scopes listing, files, event pages",
+     "text": "Growing logs are appended after a prefix check, small files replaced, large files fetched through a partial file, event streams read by cursor. collection.json records what is held. The run is not complete while its job is live.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ],
+     "c": [
+      "CHUNK"
+     ],
+     "set": {
+      "lake": {
+       "collection.json": "complete false",
+       "run.json, run-status.json": "copied",
+       "metrics.json": "1 story",
+       "stories/01/": "event log and records",
+       "server.log": "partly"
+      }
+     }
+    },
+    {
+     "title": "Pull the code, then move the point",
+     "from": "disk",
+     "to": "data",
+     "data": "git bundle of branches and story tags",
+     "text": "The bundle goes into code.git under this node and run, story refs are set from metrics.json, and the node's point moves because every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "story 1 commit",
+       "story/01": "commit"
+      }
+     }
+    },
+    {
+     "title": "Ingest into the warehouse",
+     "from": "coll",
+     "to": "data",
+     "data": "rows per story, call and tool",
+     "text": "The changed run's records and logs are parsed into conversations.db; analytics.db is derived from it.",
+     "why": "The run changed in this pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/analytics/mod.rs",
+       "after_ingest_profiled"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "stories": "story 1"
+      }
+     }
+    },
+    {
+     "title": "The row gets results",
+     "from": "data",
+     "to": "web",
+     "kind": "reply",
+     "data": "bench-lake records",
+     "text": "The benchmarker reads the lake through bench-lake, which picks one copy per run. Stories, scores and usage come from the records. A job that is running, queued, failed or cancelled decides the status; otherwise the record does.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshRepo"
+      ],
+      [
+       "tools/benchmarker/server/sources.ts",
+       "lakeRecords"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "buildFullRows"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "runStatus"
+      ]
+     ],
+     "c": [
+      "BM_LAKE",
+      "BM_POLL"
+     ],
+     "set": {
+      "row": {
+       "status": "running",
+       "stories": "story 1: held-out p/t",
+       "score of record": "none yet"
+      }
+     }
+    },
+    {
+     "title": "Story 2 cannot be scored",
+     "from": "har",
+     "to": "disk",
+     "data": "story 2 recorded with a harness fault",
+     "tag": "fail",
+     "text": "The machine cannot run the hidden tests. The agent's work is recorded and committed, but the scores are void. The harness stops with exit 3.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "harness_fault"
+      ]
+     ],
+     "c": [
+      "EXIT_MISSING"
+     ],
+     "set": {
+      "disk": {
+       "stories/02/": "accept.json with harness_fault",
+       "metrics.json": "2 stories",
+       "progress.json": "2 stories recorded"
+      },
+      "work": {
+       "HEAD": "story 2 commit",
+       "tags": "story-01, story-02"
+      }
+     }
+    },
+    {
+     "title": "The run ends without a final score",
+     "from": "har",
+     "to": "node",
+     "kind": "reply",
+     "data": "exit 3",
+     "tag": "fail",
+     "text": "run.sh's exit trap records 'failed' and stops the model server. report.py and finalize.py are not reached. A sweep at a later start on this node may still try to score the last recorded commit.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "c": [
+      "EXIT_MISSING",
+      "ERR_LINES"
+     ],
+     "set": {
+      "disk": {
+       "run-status.json": "failed (exit 3: ...)"
+      }
+     }
+    },
+    {
+     "title": "The job fails, with no restart",
+     "from": "node",
+     "data": "state failed",
+     "tag": "fail",
+     "text": "A restart cannot add what the machine lacks.",
+     "src": [
+      [
+       "tools/dbench/src/runner.rs",
+       "run_one"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "missing_resources_reason"
+      ]
+     ],
+     "c": [
+      "EXIT_MISSING"
+     ],
+     "set": {
+      "job": {
+       "state.status": "failed (exit_code 3)",
+       "state.reason": "missing resources: \u003cwhy>..."
+      }
+     }
+    },
+    {
+     "title": "The collector picks up what there is",
+     "from": "coll",
+     "to": "node",
+     "data": "GET /v1/changes?after=\u003ccursor>",
+     "text": "Files and the job's new state are named by the feed.",
+     "why": "The run changed.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "feed_look"
+      ],
+      [
+       "tools/dbench/src/changes.rs",
+       "changes_after"
+      ]
+     ],
+     "c": [
+      "RUNNING_POLL",
+      "SETTLE"
+     ]
+    },
+    {
+     "title": "The failed run is collected in full",
+     "from": "disk",
+     "to": "data",
+     "data": "scopes listing, files, event pages",
+     "text": "A failed run is final like any other, so it becomes complete.",
+     "why": "Closing state and no live job.",
+     "src": [
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "collect_run_as"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "pull_planned"
+      ],
+      [
+       "tools/dbench/src/scope_collect.rs",
+       "pull_stream"
+      ]
+     ],
+     "c": [
+      "CHUNK"
+     ],
+     "set": {
+      "lake": {
+       "collection.json": "complete true",
+       "run-status.json": "failed",
+       "metrics.json": "2 stories",
+       "stories/02/": "event log and records"
+      }
+     }
+    },
+    {
+     "title": "Pull the code, then move the point",
+     "from": "disk",
+     "to": "data",
+     "data": "git bundle of branches and story tags",
+     "text": "The bundle goes into code.git under this node and run, story refs are set from metrics.json, and the node's point moves because every named run was collected.",
+     "src": [
+      [
+       "tools/dbench/src/lake_code.rs",
+       "pull_code"
+      ],
+      [
+       "tools/dbench/src/lake_code.rs",
+       "refs_from_record"
+      ],
+      [
+       "tools/dbench/src/collector.rs",
+       "keep_point"
+      ]
+     ],
+     "set": {
+      "git": {
+       "heads/main": "story 2 commit",
+       "story/01": "commit",
+       "story/02": "commit"
+      }
+     }
+    },
+    {
+     "title": "Ingest into the warehouse",
+     "from": "coll",
+     "to": "data",
+     "data": "rows per story, call and tool",
+     "text": "The changed run's records and logs are parsed into conversations.db; analytics.db is derived from it.",
+     "why": "The run changed in this pass.",
+     "src": [
+      [
+       "tools/dbench/src/collector.rs",
+       "pass_profiled"
+      ],
+      [
+       "tools/dbench/src/ingest/inputs.rs",
+       "run"
+      ],
+      [
+       "tools/dbench/src/analytics/mod.rs",
+       "after_ingest_profiled"
+      ]
+     ],
+     "set": {
+      "wh": {
+       "stories": "stories 1 and 2"
+      }
+     }
+    },
+    {
+     "title": "The row says failed",
+     "from": "data",
+     "to": "web",
+     "kind": "reply",
+     "data": "bench-lake records",
+     "text": "The job's state decides the status. The reason is not on the page: it is in the fault feed (GET /api/faults) and the job record.",
+     "why": "The job is failed.",
+     "src": [
+      [
+       "tools/benchmarker/server/main.ts",
+       "refreshRepo"
+      ],
+      [
+       "tools/benchmarker/server/sources.ts",
+       "lakeRecords"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "buildFullRows"
+      ],
+      [
+       "tools/benchmarker/server/domain.ts",
+       "runStatus"
+      ]
+     ],
+     "c": [
+      "BM_LAKE",
+      "BM_POLL"
+     ],
+     "set": {
+      "row": {
+       "status": "failed",
+       "stories": "stories 1, 2 recorded; story 2's score has a harness fault",
+       "score of record": "none"
+      }
+     }
+    },
+    {
+     "title": "No review for this run",
+     "from": "data",
+     "to": "web",
+     "kind": "reply",
+     "data": "not reviewable",
+     "tag": "refused",
+     "text": "The gallery offers a run for story review only when every story of its scope is finished and its score is not void. Here story 3 never ran, and the score it reads (the last recorded story's) carries a harness fault.",
+     "src": [
+      [
+       "tools/vidi-gallery/src/main.rs",
+       "is_reviewable"
+      ]
+     ]
+    },
+    {
+     "title": "Resume after the fix",
+     "from": "you",
+     "to": "node",
+     "data": "PUT /v1/jobs/\u003cnew job>: same run id",
+     "text": "Fix the machine and submit a new job id with the same run id: the old id would only answer 'already exists'. The run goes on with story 3; story 2 is not run again. The new job takes the newest harness release.",
+     "src": [
+      [
+       "tools/dbench/src/job.rs",
+       "submit_decision"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "tools/dbench/src/runner.rs",
+       "choose_harness"
+      ]
+     ],
+     "set": {
+      "job": {
+       "state.status": "queued (new job id)",
+       "attempt": "0",
+       "state.reason": null,
+       "harness": null
+      }
+     }
+    }
+   ]
+  }
+ ]
+};
+</script>
+<script>
+/* Shared player. PAGE (above) holds the lanes, panels, constants and scenarios of this page.
+ *
+ * Position 0 is the starting state; position n (1..steps) is the state after step n.
+ * The state at a position is rebuilt from the scenario's starting state every time, so stepping back is exact.
+ */
+(function () {
+  "use strict";
+
+  var PACE_MS = { slow: 4200, normal: 2400, fast: 1100 };   // playback pace only: never a time the suite takes
+  var DEFAULT_PACE = "normal";
+  var PERCENT = 100;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  };
+
+  var scenarios = PAGE.scenarios;
+  var laneIndex = {};
+  PAGE.lanes.forEach(function (l, i) { laneIndex[l.id] = i; });
+  var panelById = {};
+  PAGE.panels.forEach(function (p) { panelById[p.id] = p; });
+
+  var cur = 0;      // scenario index
+  var pos = 0;      // 0..steps
+  var timer = null;
+
+  var scen = function () { return scenarios[cur]; };
+
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+  /* The state after `upto` steps, and what the last of them changed. */
+  function stateAt(upto) {
+    var s = scen();
+    var state = {};
+    var changed = [];
+    PAGE.panels.forEach(function (p) {
+      var init = s.init && s.init[p.id];
+      if (init !== undefined) state[p.id] = clone(init);
+    });
+    for (var i = 0; i < upto; i++) {
+      var step = s.steps[i];
+      var last = i === upto - 1;
+      Object.keys(step.set || {}).forEach(function (pid) {
+        var fields = step.set[pid];
+        if (fields === null) {
+          if (last) changed.push({ panel: pid, field: null, kind: "removed", value: "removed" });
+          delete state[pid];
+          return;
+        }
+        var existed = state[pid] !== undefined;
+        var target = state[pid] || {};
+        Object.keys(fields).forEach(function (f) {
+          var v = fields[f];
+          var had = Object.prototype.hasOwnProperty.call(target, f);
+          if (v === null) {
+            delete target[f];
+            if (last) changed.push({ panel: pid, field: f, kind: "removed", value: "removed" });
+          } else {
+            var same = had && existed && target[f] === v;      // written again with the same value: not marked
+            target[f] = v;
+            if (last && !same) changed.push({ panel: pid, field: f, kind: had && existed ? "changed" : "new", value: v });
+          }
+        });
+        state[pid] = target;
+      });
+      Object.keys(step.add || {}).forEach(function (pid) {
+        var list = state[pid] || [];
+        step.add[pid].forEach(function (line) {
+          list.push(line);
+          if (last) changed.push({ panel: pid, field: null, kind: "added", value: line, index: list.length - 1 });
+        });
+        state[pid] = list;
+      });
+    }
+    return { state: state, changed: changed };
+  }
+
+  function panelsOfScenario() {
+    var s = scen();
+    var used = {};
+    Object.keys(s.init || {}).forEach(function (k) { used[k] = true; });
+    s.steps.forEach(function (st) {
+      Object.keys(st.set || {}).forEach(function (k) { used[k] = true; });
+      Object.keys(st.add || {}).forEach(function (k) { used[k] = true; });
+    });
+    return PAGE.panels.filter(function (p) { return used[p.id]; });
+  }
+
+  /* ---------- the sequence diagram ---------- */
+
+  var centre = function (i) { return (i + 0.5) / PAGE.lanes.length * PERCENT; };
+
+  function buildDiagram() {
+    var rows = $("rows");
+    rows.textContent = "";
+    scen().steps.forEach(function (step, i) {
+      var li = el("li");
+      var b = el("button");
+      b.type = "button";
+      b.dataset.pos = String(i + 1);
+      var guides = el("span", "guides");
+      guides.setAttribute("aria-hidden", "true");
+      PAGE.lanes.forEach(function (_, n) {
+        var g = el("i");
+        g.style.left = centre(n) + "%";
+        guides.appendChild(g);
+      });
+      b.appendChild(guides);
+      var title = el("span", "rowtitle");
+      title.appendChild(el("b", null, String(i + 1)));
+      if (step.tag) title.appendChild(el("span", "tag " + step.tag, step.tag));
+      title.appendChild(document.createTextNode(step.title));
+      b.appendChild(title);
+      var track = el("span", "track");
+      track.setAttribute("aria-hidden", "true");
+      var from = laneIndex[step.from];
+      var to = step.to === undefined ? from : laneIndex[step.to];
+      if (from === to) {
+        var box = el("span", "self");
+        box.style.left = centre(from) + "%";
+        track.appendChild(box);
+      } else {
+        var arrow = el("span", "arrow " + (step.kind === "reply" ? "reply " : "") + (to > from ? "right" : "left"));
+        arrow.style.left = centre(Math.min(from, to)) + "%";
+        arrow.style.width = (centre(Math.max(from, to)) - centre(Math.min(from, to))) + "%";
+        track.appendChild(arrow);
+        var dot = el("span", "origin");
+        dot.style.left = centre(from) + "%";
+        track.appendChild(dot);
+      }
+      b.appendChild(track);
+      if (step.data) {
+        var data = el("span", "data");
+        data.setAttribute("aria-hidden", "true");
+        data.appendChild(el("span", null, step.data));
+        b.appendChild(data);
+      }
+      b.setAttribute("aria-label", "Step " + (i + 1) + ": " + step.title + ". " + routeText(step) +
+        (step.data ? ". Data: " + step.data : ""));
+      b.addEventListener("click", function () { stop(); go(i + 1); });
+      li.appendChild(b);
+      rows.appendChild(li);
+    });
+  }
+
+  function laneName(id) { return PAGE.lanes[laneIndex[id]].label; }
+
+  function routeText(step) {
+    if (step.to === undefined || step.to === step.from) return laneName(step.from) + " (on its own)";
+    return laneName(step.from) + (step.kind === "reply" ? " answers " : " to ") + laneName(step.to);
+  }
+
+  function showRow() {
+    var box = $("diagram");
+    var buttons = $("rows").querySelectorAll("button");
+    buttons.forEach(function (b, i) {
+      var n = i + 1;
+      b.classList.toggle("current", n === pos);
+      b.classList.toggle("future", n > pos);
+      if (n === pos) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    if (pos === 0) { box.scrollTop = 0; return; }
+    var row = buttons[pos - 1];
+    var head = $("lanehead").offsetHeight;
+    var top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    /* Scroll the diagram only, never the page: keep one earlier row in sight for cause and effect. */
+    var wanted = top - head - Math.max(0, (box.clientHeight - head - row.offsetHeight) / 2);
+    box.scrollTop = Math.max(0, wanted);
+  }
+
+  /* ---------- the current step ---------- */
+
+  function metaRow(dl, name, node) {
+    dl.appendChild(el("dt", null, name));
+    var dd = el("dd");
+    dd.appendChild(node);
+    dl.appendChild(dd);
+  }
+
+  function renderNow(info) {
+    var box = $("nowbody");
+    box.textContent = "";
+    var s = scen();
+    if (pos === 0) {
+      box.appendChild(el("h3", null, "Starting state"));
+      box.appendChild(el("p", null, s.summary));
+      box.appendChild(el("p", "lede", "Press Play or Forward (right arrow key) to begin. " + s.steps.length + " steps."));
+      return;
+    }
+    var step = s.steps[pos - 1];
+    var h = el("h3");
+    if (step.tag) h.appendChild(el("span", "tag " + step.tag, step.tag));
+    h.appendChild(document.createTextNode(pos + ". " + step.title));
+    box.appendChild(h);
+    box.appendChild(el("p", "narrative", step.text));
+    var dl = el("dl", "meta");
+    metaRow(dl, "Who", document.createTextNode(routeText(step)));
+    if (step.data) metaRow(dl, "Data moved", el("code", null, step.data));
+    if (step.why) metaRow(dl, "Because", document.createTextNode(step.why));
+    var src = el("ul", "sources");
+    step.src.forEach(function (ref) {
+      var li = el("li");
+      li.appendChild(el("code", null, ref[0] + " · " + ref[1]));
+      src.appendChild(li);
+    });
+    metaRow(dl, "Source", src);
+    if (step.c && step.c.length) {
+      var chips = el("ul", "chips");
+      step.c.forEach(function (key) {
+        var c = PAGE.constants[key];
+        var li = el("li");
+        li.appendChild(el("span", null, c.kind + ": "));
+        li.appendChild(el("code", null, c.name + " = " + c.value));
+        chips.appendChild(li);
+      });
+      metaRow(dl, "Defined in code", chips);
+    }
+    box.appendChild(dl);
+    var ch = el("div", "changes");
+    ch.appendChild(el("strong", null, info.changed.length ? "What this step changes" : "This step changes no file or record shown here"));
+    if (info.changed.length) {
+      var ul = el("ul");
+      info.changed.forEach(function (c) {
+        var li = el("li");
+        li.appendChild(el("span", "panel-name", panelById[c.panel].title));
+        li.appendChild(el("span", "mark", c.kind));
+        if (c.field !== null) li.appendChild(el("code", null, " " + c.field + (c.kind === "removed" ? "" : " = " + c.value)));
+        else if (c.kind === "added") li.appendChild(el("code", null, " " + c.value));
+        ul.appendChild(li);
+      });
+      ch.appendChild(ul);
+    }
+    box.appendChild(ch);
+  }
+
+  /* ---------- files and records ---------- */
+
+  function renderPanels(info) {
+    var wrap = $("panels");
+    wrap.textContent = "";
+    panelsOfScenario().forEach(function (p) {
+      var mine = info.changed.filter(function (c) { return c.panel === p.id; });
+      var data = info.state[p.id];
+      var sec = el("section", "panel" + (mine.length ? " touched" : ""));
+      sec.dataset.panel = p.id;
+      var head = el("header");
+      if (mine.length) head.appendChild(el("span", "flag", "● changed now"));
+      head.appendChild(el("h3", null, p.title));
+      head.appendChild(el("code", "where", p.where));
+      sec.appendChild(head);
+      var gone = mine.filter(function (c) { return c.kind === "removed"; });
+      if (data === undefined || (Array.isArray(data) ? data.length : Object.keys(data).length) === 0) {
+        sec.appendChild(el("p", "empty", gone.length ? "Removed by this step." : (p.empty || "Nothing here yet.")));
+      } else if (Array.isArray(data)) {
+        var ol = el("ol");
+        data.forEach(function (line, i) {
+          var fresh = mine.some(function (c) { return c.index === i; });
+          var li = el("li", fresh ? "chg" : null, line);
+          if (fresh) li.appendChild(el("span", "mark", "new"));
+          ol.appendChild(li);
+        });
+        sec.appendChild(ol);
+      } else {
+        var table = el("table");
+        var body = el("tbody");
+        Object.keys(data).forEach(function (f) {
+          var c = mine.filter(function (m) { return m.field === f; })[0];
+          var tr = el("tr", c ? "chg" : null);
+          var th = el("th", null, f);
+          th.scope = "row";
+          tr.appendChild(th);
+          var td = el("td", null, data[f]);
+          if (c) td.appendChild(el("span", "mark", c.kind));
+          tr.appendChild(td);
+          body.appendChild(tr);
+        });
+        gone.forEach(function (c) {
+          if (c.field === null) return;
+          var tr = el("tr", "chg");
+          var th = el("th", null, c.field);
+          th.scope = "row";
+          tr.appendChild(th);
+          var td = el("td", null, "—");
+          td.appendChild(el("span", "mark", "removed"));
+          tr.appendChild(td);
+          body.appendChild(tr);
+        });
+        table.appendChild(body);
+        sec.appendChild(table);
+      }
+      wrap.appendChild(sec);
+    });
+  }
+
+  /* ---------- control ---------- */
+
+  function render() {
+    var s = scen();
+    var info = stateAt(pos);
+    var n = s.steps.length;
+    $("scrub").max = String(n);
+    $("scrub").value = String(pos);
+    var label = pos === 0 ? "Start, " + n + " steps" : "Step " + pos + " of " + n;
+    $("counter").textContent = label;
+    $("scrub").setAttribute("aria-valuetext", pos === 0 ? label : label + ": " + s.steps[pos - 1].title);
+    $("first").disabled = pos === 0;
+    $("back").disabled = pos === 0;
+    $("fwd").disabled = pos === n;
+    $("play").textContent = timer ? "‖ Pause" : "▶ Play";
+    $("play").setAttribute("aria-pressed", timer ? "true" : "false");
+    $("nowbody").setAttribute("aria-live", timer ? "off" : "polite");
+    renderNow(info);
+    renderPanels(info);
+    showRow();
+    try { history.replaceState(null, "", "#" + s.id + "/" + pos); } catch (e) { /* some browsers refuse on file: */ }
+  }
+
+  function go(n) {
+    pos = Math.max(0, Math.min(scen().steps.length, n));
+    render();
+  }
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; render(); }
+  }
+
+  function tick() {
+    if (pos >= scen().steps.length) { stop(); return; }
+    go(pos + 1);
+    if (pos >= scen().steps.length) stop();
+  }
+
+  function toggle() {
+    if (timer) { stop(); return; }
+    if (pos >= scen().steps.length) pos = 0;
+    timer = setInterval(tick, PACE_MS[$("pace").value]);
+    tick();
+    render();
+  }
+
+  function choose(i, at) {
+    if (timer) { clearInterval(timer); timer = null; }
+    cur = i;
+    $("scenario").value = scenarios[i].id;
+    $("scendesc").textContent = scenarios[i].summary;
+    buildDiagram();
+    pos = 0;
+    go(at || 0);
+  }
+
+  function fromHash() {
+    var m = /^#([\w-]+)(?:\/(\d+))?$/.exec(location.hash);
+    var i = 0;
+    var at = 0;
+    if (m) {
+      scenarios.forEach(function (s, n) { if (s.id === m[1]) i = n; });
+      at = m[2] ? Number(m[2]) : 0;
+    }
+    choose(i, at);
+  }
+
+  function init() {
+    var sel = $("scenario");
+    scenarios.forEach(function (s) {
+      var o = el("option", null, s.label);
+      o.value = s.id;
+      sel.appendChild(o);
+    });
+    var head = $("lanehead");
+    var key = $("lanekey");
+    $("diagram").style.setProperty("--n", String(PAGE.lanes.length));
+    PAGE.lanes.forEach(function (l) {
+      var cell = el("span");
+      cell.appendChild(el("span", "short", l.short));
+      cell.appendChild(el("span", "long", l.label));
+      cell.title = l.label;
+      head.appendChild(cell);
+      var li = el("li");
+      li.appendChild(el("b", null, l.short));
+      li.appendChild(document.createTextNode(" = " + l.label));
+      key.appendChild(li);
+    });
+    sel.addEventListener("change", function () {
+      scenarios.forEach(function (s, i) { if (s.id === sel.value) choose(i, 0); });
+    });
+    $("first").addEventListener("click", function () { stop(); go(0); });
+    $("back").addEventListener("click", function () { stop(); go(pos - 1); });
+    $("fwd").addEventListener("click", function () { stop(); go(pos + 1); });
+    $("play").addEventListener("click", toggle);
+    $("scrub").addEventListener("input", function () {
+      var v = Number($("scrub").value);
+      stop();
+      go(v);
+    });
+    $("pace").value = DEFAULT_PACE;
+    $("pace").addEventListener("change", function () {
+      if (timer) { clearInterval(timer); timer = setInterval(tick, PACE_MS[$("pace").value]); }
+    });
+
+    var isSpace = function (e) { return e.key === " " || e.code === "Space"; };
+    /* Left and right step from anywhere, a focused list included (up and down still choose in it). Space opens a
+       focused list, as usual; everywhere else it plays or pauses. */
+    var ownsSpace = function (t) { return t && t.tagName === "SELECT"; };
+    document.addEventListener("keydown", function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "ArrowRight") { e.preventDefault(); stop(); go(pos + 1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); stop(); go(pos - 1); }
+      else if (isSpace(e) && !ownsSpace(e.target)) { e.preventDefault(); if (!e.repeat) toggle(); }
+    });
+    /* A focused button would also click on the release of the space bar. */
+    document.addEventListener("keyup", function (e) {
+      if (isSpace(e) && !ownsSpace(e.target)) e.preventDefault();
+    });
+    window.addEventListener("hashchange", fromHash);
+    window.addEventListener("resize", showRow);
+    fromHash();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

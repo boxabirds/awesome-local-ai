@@ -110,6 +110,26 @@ Internal faults go where they are worked on: the monitor's log (`ops/anomaly-tra
 
 Why: on 1 October 2026 the dashboard listed skipped re-scores and failed time-accounting checks under "Needs you", with causes and commands to run on bench machines, and then explained them at greater length. The owner: "Apps don't share their bugs with users like this. Stop it. Everywhere."
 
+## Keep the dbench manual current
+
+The manual in `benchmarking/docs/` says how the dbench suite works, in enough detail to repair any part of it. It is kept up to
+date when changes are made, with judgement about how much each batch of changes matters: a wrong page is worse than a missing one.
+
+Judge each batch of work (what a session or a series of commits changed, not every edit):
+
+| The change | What to do |
+|---|---|
+| Alters what a person repairing or installing relies on: commands, flags, routes, ports, file formats, database schemas, states, error codes, configuration, units, install or upgrade steps, where data lives, backup and restore, security limits; or a component is added, moved or removed | **Update in the same session**, including affected diagrams and explainers |
+| Changes how something works inside, and the manual describes that inner working | Fix any sentence or diagram that is now false. Add detail only if a repairer would need it |
+| Tests, refactoring with the same behaviour, wording, formatting | No update, unless a cited file or function moved |
+
+- Never leave a page stating something known to be false. If it cannot be updated now, mark that passage "out of date" with the date
+  and the reason.
+- Check every statement against the code before writing it; mark what is unverified. Check that changed diagrams still render.
+- This repository is public: roles and placeholders only, no machine names, addresses, user paths or secrets.
+- Move the "describes commit" line in the manual's `README.md` only after the changes up to that commit have been considered.
+- At the end of the work, say which pages changed, or why none needed to.
+
 ## Keep the benchmark guide current
 
 `benchmarks/docs/guide/index.html` is the interactive guide to how the benchmark system works: its concepts, entities and their relationships, components, key flows and the operational insights that illustrate them. Whenever you make a major change to the benchmark system, update the guide in the same piece of work, and update the insights it embeds when a new analysis is added. Major means: a new or removed entity, component or flow; a change to how a run, a story, a stop or finish rule, scoring, a sandbox boundary, a release or the benchmarker's presentation works; a new combination kind; a change to what is measured or reported. The guide's own `README.md` lists where each entity, flow and insight lives and what to check. Say in the final report what you changed in the guide, or that nothing needed changing and why.

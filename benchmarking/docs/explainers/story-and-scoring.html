@@ -1,0 +1,6152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>A story in the harness: agent, guards, commit, scoring, finalize - dbench explainers</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --ink: #17191d;
+  --muted: #50565f;
+  --line: #c3c8d0;
+  --accent: #0b57a4;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2eefb;
+  --warn-soft: #fff1cc;
+  --bad-soft: #fde3df;
+  --ok-soft: #dff3e4;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --gap: 0.75rem;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101216;
+    --surface: #181b21;
+    --surface-2: #222731;
+    --ink: #e8eaee;
+    --muted: #a9b0bb;
+    --line: #424a57;
+    --accent: #7cb8f5;
+    --accent-ink: #0a1420;
+    --accent-soft: #1b3049;
+    --warn-soft: #3d3112;
+    --bad-soft: #4a211c;
+    --ok-soft: #16361f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: break-word;
+}
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; overflow-wrap: anywhere; }
+h1 { font-size: 1.35rem; margin: 0 0 0.35rem; line-height: 1.25; }
+h2 { font-size: 0.95rem; margin: 0 0 0.5rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+h3 { font-size: 0.95rem; margin: 0; }
+p { margin: 0.35rem 0; }
+.wrap { max-width: 1500px; margin: 0 auto; padding: var(--gap); }
+header nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-bottom: 0.6rem; font-size: 0.9rem; }
+header nav a[aria-current="page"] { color: var(--ink); font-weight: 700; text-decoration: none; }
+.lede { color: var(--muted); max-width: 75ch; }
+button, select, input { font: inherit; color: inherit; }
+button, select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.7rem;
+  min-height: 2.4rem;
+}
+button { cursor: pointer; }
+button:disabled { cursor: default; color: var(--muted); border-style: dashed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--gap); min-width: 0; }
+
+.scenario { margin: var(--gap) 0; display: grid; gap: 0.4rem; }
+.scenario label { font-weight: 700; }
+.scenario select { width: 100%; max-width: 46rem; }
+
+.transport {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem var(--gap);
+  margin-bottom: var(--gap);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.transport .buttons { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.transport button.play { min-width: 6.5rem; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.transport input[type="range"] { flex: 1 1 12rem; min-width: 0; min-height: 2rem; accent-color: var(--accent); }
+.counter { font-variant-numeric: tabular-nums; min-width: 7.5rem; }
+.pace { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+
+.layout { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "seq" "state"; }
+.now { grid-area: now; }
+.seq { grid-area: seq; }
+.state { grid-area: state; }
+@media (min-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "seq now" "seq state"; grid-template-rows: auto 1fr; align-items: start; }
+  .seq { position: sticky; top: 4.6rem; }
+  .diagram { max-height: calc(100vh - 12rem); }
+}
+
+.now h3 { font-size: 1.1rem; margin-bottom: 0.3rem; }
+.tag { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; border: 1px solid var(--ink); border-radius: 3px; padding: 0 0.35rem; margin-right: 0.4rem; vertical-align: 0.1em; text-transform: uppercase; }
+.tag.wait { background: var(--warn-soft); }
+.tag.fail, .tag.refused { background: var(--bad-soft); }
+.tag.done { background: var(--ok-soft); }
+.meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.7rem; margin: 0.6rem 0 0; }
+.meta dt { color: var(--muted); font-size: 0.82rem; padding-top: 0.1rem; }
+.meta dd { margin: 0; min-width: 0; }
+.meta ul { margin: 0; padding: 0; list-style: none; }
+.chips li { border: 1px solid var(--line); border-radius: 4px; padding: 0.15rem 0.45rem; margin-bottom: 0.25rem; background: var(--surface-2); }
+.changes { margin-top: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.changes ul { margin: 0.2rem 0 0; padding: 0; list-style: none; }
+.changes li { padding: 0.12rem 0; }
+.changes .panel-name { font-weight: 700; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; }
+.lanekey { display: flex; flex-wrap: wrap; gap: 0.15rem 0.8rem; font-size: 0.8rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
+.diagram { overflow-y: auto; overflow-x: hidden; max-height: 55vh; border: 1px solid var(--line); border-radius: var(--radius); position: relative; background: var(--surface); }
+.lanes { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.lanehead { position: sticky; top: 0; z-index: 2; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.lanehead span { padding: 0.3rem 0.1rem; text-align: center; font-size: 0.74rem; font-weight: 700; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+.lanehead .long { display: none; }
+@media (min-width: 1300px) {
+  .lanehead .long { display: inline; }
+  .lanehead .short { display: none; }
+}
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-left: 4px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.25rem 0 0.4rem;
+  position: relative;
+}
+.rows button .guides { position: absolute; inset: 0; pointer-events: none; }
+.rows button .guides i { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
+.rows .rowtitle { display: block; position: relative; padding: 0 0.4rem; font-size: 0.84rem; background: var(--surface); }
+.rows .rowtitle b { font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
+.rows .track { display: block; position: relative; height: 1.5rem; }
+.rows .arrow { position: absolute; top: 0.7rem; border-top: 2px solid var(--ink); }
+.rows .arrow.reply { border-top-style: dashed; }
+.rows .arrow::after { content: ""; position: absolute; top: -6px; border: 5px solid transparent; }
+.rows .arrow.right::after { right: -1px; border-left: 8px solid var(--ink); border-right: 0; }
+.rows .arrow.left::after { left: -1px; border-right: 8px solid var(--ink); border-left: 0; }
+.rows .origin { position: absolute; top: 0.45rem; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink); }
+.rows .self { position: absolute; top: 0.3rem; width: 1rem; height: 0.9rem; margin-left: -0.5rem; border: 2px solid var(--ink); background: var(--surface-2); border-radius: 3px; }
+.rows .data { display: block; position: relative; text-align: center; font-size: 0.74rem; color: var(--muted); padding: 0 0.4rem; font-family: var(--mono); overflow-wrap: anywhere; }
+.rows .data span { background: var(--surface); padding: 0 0.2rem; }
+.rows button.current { border-left-color: var(--accent); background: var(--accent-soft); }
+.rows button.current .data span, .rows button.current .self, .rows button.current .rowtitle { background: var(--accent-soft); }
+.rows button.current .rowtitle { font-weight: 700; }
+.rows button.future .rowtitle { color: var(--muted); }
+.rows button.future .arrow { border-top-color: var(--muted); }
+.rows button.future .arrow.right::after { border-left-color: var(--muted); }
+.rows button.future .arrow.left::after { border-right-color: var(--muted); }
+.rows button.future .origin { background: var(--muted); }
+.rows button.future .self { border-color: var(--muted); border-style: dashed; }
+
+.panels { display: grid; gap: 0.6rem; grid-template-columns: minmax(0, 1fr); }
+.panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.panel.touched { border: 2px solid var(--accent); }
+.panel header { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius) var(--radius) 0 0; }
+.panel header .where { display: block; color: var(--muted); }
+.panel .flag { float: right; margin-left: 0.5rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; }
+.panel table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.panel th, .panel td { text-align: left; vertical-align: top; padding: 0.22rem 0.6rem; border-bottom: 1px solid var(--line); font-weight: 400; overflow-wrap: anywhere; }
+.panel th { width: 38%; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
+.panel td { font-family: var(--mono); font-size: 0.8rem; }
+.panel tr:last-child th, .panel tr:last-child td { border-bottom: 0; }
+.panel tr.chg th, .panel tr.chg td, .panel li.chg { background: var(--accent-soft); }
+.panel tr.chg td, .panel li.chg { font-weight: 700; }
+.mark { display: inline-block; font-family: system-ui, sans-serif; font-size: 0.7rem; font-weight: 700; border: 1px solid currentColor; border-radius: 3px; padding: 0 0.25rem; margin-left: 0.35rem; text-transform: uppercase; }
+.panel ol { margin: 0; padding: 0.3rem 0; list-style: none; font-family: var(--mono); font-size: 0.78rem; }
+.panel li { padding: 0.14rem 0.6rem; overflow-wrap: anywhere; }
+.empty { padding: 0.4rem 0.6rem; color: var(--muted); margin: 0; font-style: italic; }
+
+footer { margin-top: 1.2rem; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: 0.6rem; }
+footer ul { margin: 0.3rem 0; padding-left: 1.1rem; }
+kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 0.35rem; }
+
+@media (max-width: 699px) {
+  body { padding-bottom: 9.5rem; }
+  .transport { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; border-radius: 0; border-width: 2px 0 0; padding: 0.4rem 0.6rem; gap: 0.3rem 0.5rem; }
+  .transport .buttons { width: 100%; }
+  .transport .buttons button { flex: 1 1 0; min-width: 0; padding: 0.35rem 0.2rem; }
+  .transport button.play { min-width: 0; }
+  .transport input[type="range"] { flex-basis: 100%; }
+  .meta { grid-template-columns: minmax(0, 1fr); }
+  .panel th { width: 34%; }
+}
+@media (max-height: 520px) {
+  .transport { position: static; }
+  body { padding-bottom: 0; }
+  .seq { position: static; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rows button, .panel { transition: background-color 120ms linear, border-color 120ms linear; }
+}
+@media print {
+  .transport { position: static; }
+  .diagram { max-height: none; overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <nav aria-label="Explainers">
+    <a href="index.html">All explainers</a>
+    <a href="job-to-result.html">Job to result</a>
+    <a href="collection-pass.html">Collection pass</a>
+    <a href="job-lifecycle.html">Job lifecycle</a>
+    <a href="story-and-scoring.html" aria-current="page">Story and scoring</a>
+  </nav>
+  <h1>A story in the harness: agent, guards, commit, scoring, finalize</h1>
+  <p class="lede">One story from prompt to record, the ways it can end, the guards and their limits, and the final re-score of a run.</p>
+</header>
+<noscript><p class="box">This page needs JavaScript. The same material is in the written chapters linked at the foot of the page.</p></noscript>
+<main>
+  <div class="scenario">
+    <label for="scenario">Scenario</label>
+    <select id="scenario"></select>
+    <p class="lede" id="scendesc"></p>
+  </div>
+  <div class="transport" role="group" aria-label="Playback">
+    <div class="buttons">
+      <button type="button" id="first" aria-label="Back to the start">&#8676; Start</button>
+      <button type="button" id="back" aria-label="Step back">&#9664; Back</button>
+      <button type="button" id="play" class="play">&#9654; Play</button>
+      <button type="button" id="fwd" aria-label="Step forward">Forward &#9654;</button>
+    </div>
+    <input type="range" id="scrub" min="0" max="1" step="1" value="0" aria-label="Position in the scenario">
+    <span class="counter" id="counter"></span>
+    <label class="pace">Playback pace
+      <select id="pace"><option value="slow">slow</option><option value="normal">normal</option><option value="fast">fast</option></select>
+    </label>
+  </div>
+  <div class="layout">
+    <section class="now box" aria-label="Current step"><h2>Current step</h2><div id="nowbody"></div></section>
+    <section class="seq box" aria-label="Order of events">
+      <h2>Order of events</h2>
+      <div class="legend">
+        <span>Solid arrow: call, command or write</span>
+        <span>Dashed arrow: answer</span>
+        <span>Square: work inside one part</span>
+        <span>Rows show order only, not elapsed time</span>
+      </div>
+      <ul class="lanekey" id="lanekey"></ul>
+      <div class="diagram" id="diagram">
+        <div class="lanes lanehead" id="lanehead" aria-hidden="true"></div>
+        <ol class="rows" id="rows"></ol>
+      </div>
+    </section>
+    <section class="state" aria-label="Files and records"><h2>Files and records after this step</h2><div class="panels" id="panels"></div></section>
+  </div>
+</main>
+<footer>
+  <p>Keys: <kbd>&#8592;</kbd> step back, <kbd>&#8594;</kbd> step forward, <kbd>Space</kbd> play or pause (in a focused list, Space opens it). Click a row to jump to it. The address bar keeps the scenario and step, so a position can be bookmarked.</p>
+  <p>Names, ids and byte counts in the file panels are made-up examples. <code>&lt;...&gt;</code> marks a placeholder. Constants, file names, field names and messages are copied from the code at commit <code>0c8a7c95c</code>.</p>
+  <p>Commits H0 to H9 and A1, A2 are made-up names. &lt;work&gt; is the agent's work folder, &lt;run&gt; the run folder.</p>
+  <p>Written chapters:</p>
+  <ul>
+    <li><a href="../components/harness.md">Harness</a></li>
+    <li><a href="../components/scoring.md">Scoring</a></li>
+    <li><a href="../components/agent-sandbox.md">Agent sandbox</a></li>
+    <li><a href="../architecture/seq-story-and-scoring.md">Story and scoring sequences and states</a></li>
+    <li><a href="../data/run-records.md">Run records</a></li>
+    <li><a href="../repair/harness.md">Repair: harness</a></li>
+  </ul>
+</footer>
+</div>
+<script>
+"use strict";
+const PAGE = {
+ "lanes": [
+  {
+   "id": "drv",
+   "label": "Harness (drive.py)",
+   "short": "Drive"
+  },
+  {
+   "id": "watch",
+   "label": "Watchers and guards",
+   "short": "Watch"
+  },
+  {
+   "id": "agent",
+   "label": "Agent in sandbox",
+   "short": "Agent"
+  },
+  {
+   "id": "model",
+   "label": "Model server",
+   "short": "Model"
+  },
+  {
+   "id": "repo",
+   "label": "Workspace repo",
+   "short": "Repo"
+  },
+  {
+   "id": "suite",
+   "label": "Gate and suite",
+   "short": "Suite"
+  },
+  {
+   "id": "run",
+   "label": "Run folder",
+   "short": "Files"
+  }
+ ],
+ "panels": [
+  {
+   "id": "ws",
+   "title": "Workspace repository",
+   "where": "\u003cwork>/workspace (the agent's own git repository)"
+  },
+  {
+   "id": "run",
+   "title": "Run folder",
+   "where": "\u003crun>/",
+   "empty": "Nothing here yet."
+  },
+  {
+   "id": "story",
+   "title": "Story 2: files",
+   "where": "\u003crun>/stories/02/",
+   "empty": "Nothing here yet."
+  },
+  {
+   "id": "rec",
+   "title": "Story 2: record",
+   "where": "metrics.json stories[\"2\"] (held in memory until saved)",
+   "empty": "No record yet."
+  },
+  {
+   "id": "watch",
+   "title": "Watchers",
+   "where": "threads of drive.py",
+   "empty": "None running."
+  },
+  {
+   "id": "proc",
+   "title": "Processes",
+   "where": "on the node"
+  },
+  {
+   "id": "score",
+   "title": "Score of record",
+   "where": "\u003crun>/rescore/\u003cversion>/ and \u003crun>/finalize.json",
+   "empty": "Not scored yet."
+  },
+  {
+   "id": "out",
+   "title": "Console (job log)",
+   "where": "standard output and error of the harness",
+   "empty": "No new lines."
+  }
+ ],
+ "constants": {
+  "COND_POLL": {
+   "kind": "poll interval",
+   "name": "CONDITION_POLL_S",
+   "value": "30 s",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nCONDITION_POLL_S = 30\\b"
+  },
+  "COND_WAIT": {
+   "kind": "time limit",
+   "name": "CONDITION_WAIT_LIMIT_S",
+   "value": "1800 s",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nCONDITION_WAIT_LIMIT_S = 30 \\* 60"
+  },
+  "PROG_POLL": {
+   "kind": "poll interval",
+   "name": "PROGRESS_POLL_S",
+   "value": "60 s",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nPROGRESS_POLL_S = 60\\b"
+  },
+  "SKIP_POLL": {
+   "kind": "poll interval",
+   "name": "SKIP_POLL_S",
+   "value": "5 s",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nSKIP_POLL_S = 5\\b"
+  },
+  "HANG_POLL": {
+   "kind": "poll interval",
+   "name": "TOOL_HANG_POLL_S",
+   "value": "30 s",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nTOOL_HANG_POLL_S = 30\\b"
+  },
+  "LOOP": {
+   "kind": "limit",
+   "name": "LOOP_REPEAT_LIMIT",
+   "value": "8 identical calls",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nLOOP_REPEAT_LIMIT = 8\\b"
+  },
+  "STEP_T": {
+   "kind": "time limit",
+   "name": "STEP_TIMEOUT_S",
+   "value": "1200 s per step",
+   "file": "benchmarks/spec-bench/harness/gates.py",
+   "check": "STEP_TIMEOUT_S = 20 \\* 60"
+  },
+  "ACCEPT_T": {
+   "kind": "time limit",
+   "name": "ACCEPT_TIMEOUT_S",
+   "value": "3600 s",
+   "file": "benchmarks/spec-bench/harness/gates.py",
+   "check": "ACCEPT_TIMEOUT_S = 60 \\* 60"
+  },
+  "ACCEPT_TRIES": {
+   "kind": "limit",
+   "name": "ACCEPT_ATTEMPTS",
+   "value": "2",
+   "file": "benchmarks/spec-bench/harness/gates.py",
+   "check": "ACCEPT_ATTEMPTS = 2\\b"
+  },
+  "ACCEPT_PORT": {
+   "kind": "port",
+   "name": "DEFAULT_ACCEPT_PORT",
+   "value": "18787",
+   "file": "benchmarks/spec-bench/harness/gates.py",
+   "check": "DEFAULT_ACCEPT_PORT = 18787\\b"
+  },
+  "MAX_NUDGES": {
+   "kind": "limit",
+   "name": "MAX_NUDGES",
+   "value": "1",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nMAX_NUDGES = 1\\b"
+  },
+  "MAX_TEXT": {
+   "kind": "limit",
+   "name": "MAX_TOOLCALL_TEXT_RESUMES",
+   "value": "3",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nMAX_TOOLCALL_TEXT_RESUMES = 3\\b"
+  },
+  "RESUME_BACKOFF": {
+   "kind": "wait",
+   "name": "RESUME_BACKOFF_S",
+   "value": "60 s",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nRESUME_BACKOFF_S = 60\\b"
+  },
+  "MAX_RESUMES": {
+   "kind": "limit",
+   "name": "MAX_AGENT_RESUMES",
+   "value": "3",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nMAX_AGENT_RESUMES = 3\\b"
+  },
+  "HANG": {
+   "kind": "time limit",
+   "name": "TOOL_HANG_S",
+   "value": "600 s of silence",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nTOOL_HANG_S = 10 \\* 60"
+  },
+  "KILL_GRACE": {
+   "kind": "wait",
+   "name": "KILL_GRACE_S",
+   "value": "2 s (second definition wins)",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nKILL_GRACE_S = 2\\b"
+  },
+  "STORY_CAP": {
+   "kind": "time limit",
+   "name": "MAX_STORY_AGENT_S",
+   "value": "4 h of agent time",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nMAX_STORY_AGENT_S = 4 \\* SECONDS_PER_HOUR"
+  },
+  "MEM_REAP": {
+   "kind": "limit",
+   "name": "MEM_REAP_PCT",
+   "value": "30 % free",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nMEM_REAP_PCT = 30\\b"
+  },
+  "MEM_SNAP": {
+   "kind": "limit",
+   "name": "MEM_SNAPSHOT_PCT",
+   "value": "20 % free",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nMEM_SNAPSHOT_PCT = 20\\b"
+  },
+  "SWAP_ABORT": {
+   "kind": "limit",
+   "name": "SWAP_ABORT_GROWTH_GB",
+   "value": "4.0 GB of growth",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nSWAP_ABORT_GROWTH_GB = 4\\.0\\b"
+  },
+  "MEM_ABORT": {
+   "kind": "limit",
+   "name": "MEM_FREE_ABORT_PCT",
+   "value": "8 % free",
+   "file": "benchmarks/spec-bench/harness/drive.py",
+   "check": "\\nMEM_FREE_ABORT_PCT = 8\\b"
+  },
+  "SWAP_BACK": {
+   "kind": "limit",
+   "name": "SWAP_RECOVERED_MARGIN_GB",
+   "value": "1.0 GB",
+   "file": "benchmarks/spec-bench/harness/machine_fit.py",
+   "check": "SWAP_RECOVERED_MARGIN_GB = 1\\.0\\b"
+  },
+  "FREE_BACK": {
+   "kind": "limit",
+   "name": "FREE_RECOVERED_PCT",
+   "value": "30 % free",
+   "file": "benchmarks/spec-bench/harness/machine_fit.py",
+   "check": "FREE_RECOVERED_PCT = 30\\b"
+  },
+  "INSTALL_T": {
+   "kind": "time limit",
+   "name": "INSTALL_TIMEOUT_S",
+   "value": "900 s",
+   "file": "benchmarks/spec-bench/harness/rescore.py",
+   "check": "INSTALL_TIMEOUT_S = 900\\b"
+  },
+  "RESCORE_PORT": {
+   "kind": "port",
+   "name": "BASE_PORT",
+   "value": "18800",
+   "file": "benchmarks/spec-bench/harness/rescore.py",
+   "check": "BASE_PORT = 18800\\b"
+  },
+  "SCORINGS": {
+   "kind": "limit",
+   "name": "SCORINGS_IF_ANY_FAIL",
+   "value": "3",
+   "file": "benchmarks/spec-bench/harness/rescore.py",
+   "check": "SCORINGS_IF_ANY_FAIL = 3\\b"
+  },
+  "SAMPLE": {
+   "kind": "limit",
+   "name": "PASSING_SAMPLE_FRACTION, PASSING_SAMPLE_MIN",
+   "value": "0.2, 5",
+   "file": "benchmarks/spec-bench/harness/rescore.py",
+   "check": "PASSING_SAMPLE_FRACTION = 0\\.2\\b[\\s\\S]*PASSING_SAMPLE_MIN = 5\\b"
+  },
+  "DIVERGE": {
+   "kind": "limit",
+   "name": "DIVERGENCE_TESTS",
+   "value": "3 tests",
+   "file": "benchmarks/spec-bench/harness/finalize.py",
+   "check": "DIVERGENCE_TESTS = 3\\b"
+  },
+  "SIG_FAILS": {
+   "kind": "limit",
+   "name": "MIN_SIGNATURE_FAILURES, MIN_SIGNATURE_STORIES",
+   "value": "5, 2",
+   "file": "benchmarks/spec-bench/harness/finalize.py",
+   "check": "MIN_SIGNATURE_FAILURES = 5\\b[\\s\\S]*MIN_SIGNATURE_STORIES = 2\\b"
+  },
+  "SWEEP_RUNS": {
+   "kind": "limit",
+   "name": "SWEEP_MAX_RUNS",
+   "value": "3 runs",
+   "file": "benchmarks/spec-bench/harness/finalize_pending.py",
+   "check": "SWEEP_MAX_RUNS = 3\\b"
+  },
+  "SWEEP_BUDGET": {
+   "kind": "time limit",
+   "name": "SWEEP_BUDGET_S",
+   "value": "900 s",
+   "file": "benchmarks/spec-bench/harness/finalize_pending.py",
+   "check": "SWEEP_BUDGET_S = (900|15 \\* 60)\\b"
+  },
+  "SWEEP_RESERVE": {
+   "kind": "limit",
+   "name": "RESCORE_RESERVE_S",
+   "value": "450 s must remain",
+   "file": "benchmarks/spec-bench/harness/finalize_pending.py",
+   "check": "RESCORE_RESERVE_S = (450|SWEEP_BUDGET_S // 2)\\b"
+  },
+  "FIN_ATTEMPTS": {
+   "kind": "limit",
+   "name": "MAX_ATTEMPTS",
+   "value": "5",
+   "file": "benchmarks/spec-bench/harness/finalize.py",
+   "check": "\\nMAX_ATTEMPTS = 5\\b"
+  }
+ },
+ "scenarios": [
+  {
+   "id": "finish",
+   "label": "A story finishes at its first stop",
+   "summary": "Story 1 is recorded. Story 2 is set up, run, checked, gated, scored, committed, tagged and recorded.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H0",
+     "uncommitted": "nothing",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "empty",
+     "progress.json": "story 1 DONE, story 2 pending",
+     "run-status.json": "started"
+    },
+    "proc": {
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "Mark the story current and write its prompt",
+     "from": "drv",
+     "to": "run",
+     "data": "current_story, stories/02/prompt.md",
+     "text": "The pack's template is filled in. The harness adds one paragraph: finish with the line 'STORY 2 DONE \u003chash>', the spec is read-only, progress goes in PROGRESS.md, and the story's own block of ports.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "render_prompt"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "harness_paragraph"
+      ]
+     ],
+     "set": {
+      "run": {
+       "current_story": "2"
+      },
+      "story": {
+       "prompt.md": "written"
+      }
+     }
+    },
+    {
+     "title": "Start PROGRESS.md and remember where the story began",
+     "from": "drv",
+     "to": "repo",
+     "data": "commit 'harness: PROGRESS.md for story 2'; base-commit",
+     "text": "For a fresh story every task is set to todo in a harness commit. base-commit keeps that starting commit. A story continued after a restart keeps the agent's file and the old base.",
+     "why": "The event log holds no earlier session.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "last_session"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "begin_progress_file"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit H1",
+       "PROGRESS.md": "all tasks todo"
+      },
+      "story": {
+       "base-commit": "H1"
+      }
+     }
+    },
+    {
+     "title": "Wait until the machine is fit to measure",
+     "from": "drv",
+     "tag": "wait",
+     "text": "AC power, no Low Power Mode, thermal state nominal or unmonitored. On macOS only power mode 1 is Low Power; Automatic and High Power are both fit, and the mode is recorded by name. The harness waits and never skips, for at most 1800 s: then the run fails and says what was unfit. While it waits, progress.json shows the story as waiting, with the reason. A cloud model run does not wait. (From the release after harness-v2026.11.08.1: before it there is no limit, and High Power is read as Low Power.)",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "wait_for_conditions"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "unfit_reasons"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "power_mode"
+      ]
+     ],
+     "c": [
+      "COND_POLL",
+      "COND_WAIT"
+     ]
+    },
+    {
+     "title": "Start the watchers",
+     "from": "drv",
+     "to": "watch",
+     "data": "four watchers and a memory scope",
+     "text": "A memory snapshot is taken. The conditions sampler, progress watcher and skip watcher start, and on Linux a systemd scope contains the agent. The hang guard starts with the session.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "ConditionSampler"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "ProgressWatcher"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "SkipWatcher"
+      ],
+      [
+       "benchmarks/spec-bench/harness/containment.py",
+       "StoryContainment"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "ToolHangGuard"
+      ]
+     ],
+     "c": [
+      "COND_POLL",
+      "PROG_POLL",
+      "SKIP_POLL",
+      "HANG_POLL"
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+       "ProgressWatcher": "every 60 s: progress.json",
+       "SkipWatcher": "every 5 s: skip request and 4 h cap",
+       "ToolHangGuard": "every 30 s: silent tool call"
+      }
+     }
+    },
+    {
+     "title": "Start the agent inside its sandbox",
+     "from": "drv",
+     "to": "agent",
+     "data": "agent-sandbox run ... -- \u003cclient> \u003cprompt>",
+     "text": "Only the work folder is writable (spec read-only), the environment is an allow-list, the network is the package and browser hosts through a proxy plus the model's loopback port, and the run has its own block of ports.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/sandbox.py",
+       "launch"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "session 1 running",
+       "model server": "running"
+      }
+     }
+    },
+    {
+     "title": "Agent calls the model",
+     "from": "agent",
+     "to": "model",
+     "data": "request on the loopback port",
+     "text": "The harness is not between them (unless the run is metered with a proxy).",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/clients.py",
+       "command"
+      ],
+      [
+       "benchmarks/spec-bench/harness/sandbox.py",
+       "world_for"
+      ]
+     ]
+    },
+    {
+     "title": "Model answers",
+     "from": "model",
+     "to": "agent",
+     "kind": "reply",
+     "data": "text and tool calls",
+     "text": "Calls and tools repeat until the agent ends its turn. The harness's guards watch agent time, identical repeated calls, silent tool calls and the machine's condition.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ]
+     ]
+    },
+    {
+     "title": "Agent edits, tests and commits",
+     "from": "agent",
+     "to": "repo",
+     "data": "files and the agent's own commits",
+     "text": "Its commits carry a neutral author name that says nothing about the benchmark.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "AGENT_GIT_IDENTITY"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "agent_env"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit A1 (agent)",
+       "uncommitted": "agent's work in progress"
+      }
+     }
+    },
+    {
+     "title": "Every output line is logged",
+     "from": "agent",
+     "to": "run",
+     "data": "one JSON event per line, stamped _rx",
+     "text": "drive.py adds the arrival time and appends the line to the story's event log. The same loop watches for repeated identical tool calls.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stamp"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "LoopDetector"
+      ]
+     ],
+     "c": [
+      "LOOP"
+     ],
+     "set": {
+      "story": {
+       "agent-events.jsonl": "growing",
+       "conditions.jsonl": "growing"
+      },
+      "run": {
+       "progress.json": "story 2 running, task evidence"
+      }
+     }
+    },
+    {
+     "title": "Agent commits and sends the DONE line",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "STORY 2 DONE \u003chash>",
+     "text": "The session ends cleanly.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit A2 (agent)",
+       "uncommitted": "nothing"
+      },
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Check the claim of being finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "done",
+     "text": "Finished means all three: a line 'STORY 2 DONE \u003chash>' in the last reply, a hash of 7 to 40 characters that starts the workspace HEAD, and nothing uncommitted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "agent.finished": "true"
+      }
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked DONE. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Tag the story's commit",
+     "from": "drv",
+     "to": "repo",
+     "data": "tag -f story-02",
+     "text": "Task evidence is read first. The agent left nothing uncommitted, so there is normally nothing to commit and HEAD, the agent's own commit, is the story's commit. Had anything changed since (for example through the gate's install), the harness would commit it first as 'harness: snapshot after story 2 (uncommitted agent work)'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "A2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: DONE",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "tag": "done",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "DONE",
+       "ended_by": "agent",
+       "end_reason": "agent-finished"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 DONE",
+       "summary.md": "rewritten"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] DONE gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nudge",
+   "label": "One stop message, then finished",
+   "summary": "The agent stops before committing. The one message is enough.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "Agent stops without the DONE line",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "text": "A clean end of the session, with work uncommitted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Check: not finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "refused",
+     "text": "There is no DONE line (or the hash or the clean tree does not match).",
+     "why": "A clean stop is judged on evidence only.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ]
+    },
+    {
+     "title": "Send the stop message in the same session",
+     "from": "drv",
+     "to": "agent",
+     "data": "fixed script message",
+     "text": "The same text every time: do the first thing that applies (re-issue a tool call, carry on, note what is impossible, or commit), then reply with the DONE line. One such message per story.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_message"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "MAX_NUDGES"
+     ],
+     "set": {
+      "proc": {
+       "agent": "same session continued"
+      },
+      "rec": {
+       "agent.nudges": "1"
+      }
+     },
+     "add": {
+      "out": [
+       "    agent stopped before the story was finished — message 1 of 1 sent"
+      ]
+     }
+    },
+    {
+     "title": "Agent edits, tests and commits",
+     "from": "agent",
+     "to": "repo",
+     "data": "files and the agent's own commits",
+     "text": "Its commits carry a neutral author name that says nothing about the benchmark.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "AGENT_GIT_IDENTITY"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "agent_env"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit A1 (agent)",
+       "uncommitted": "agent's work in progress"
+      }
+     }
+    },
+    {
+     "title": "Agent commits and sends the DONE line",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "text": "The same session ends cleanly.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      },
+      "ws": {
+       "HEAD": "commit A2 (agent)",
+       "uncommitted": "nothing"
+      }
+     }
+    },
+    {
+     "title": "Check the claim of being finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "done",
+     "text": "Finished means all three: a line 'STORY 2 DONE \u003chash>' in the last reply, a hash of 7 to 40 characters that starts the workspace HEAD, and nothing uncommitted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "agent.finished": "true"
+      }
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked DONE. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Tag the story's commit",
+     "from": "drv",
+     "to": "repo",
+     "data": "tag -f story-02",
+     "text": "Task evidence is read first. The agent left nothing uncommitted, so there is normally nothing to commit and HEAD, the agent's own commit, is the story's commit. Had anything changed since (for example through the gate's install), the harness would commit it first as 'harness: snapshot after story 2 (uncommitted agent work)'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "A2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: DONE",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "tag": "done",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "DONE",
+       "ended_by": "agent",
+       "end_reason": "stop-message-then-finished"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 DONE",
+       "summary.md": "rewritten"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] DONE gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "twice",
+   "label": "Stops twice: recorded PARTIAL",
+   "summary": "The agent stops, gets the message, and stops again without finishing.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "First stop without finishing",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "text": "Work is uncommitted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Check: not finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "refused",
+     "text": "No verified DONE line.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ]
+    },
+    {
+     "title": "Send the stop message in the same session",
+     "from": "drv",
+     "to": "agent",
+     "data": "fixed script message",
+     "text": "The same text every time: do the first thing that applies (re-issue a tool call, carry on, note what is impossible, or commit), then reply with the DONE line. One such message per story.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_message"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "MAX_NUDGES"
+     ],
+     "set": {
+      "proc": {
+       "agent": "same session continued"
+      },
+      "rec": {
+       "agent.nudges": "1"
+      }
+     },
+     "add": {
+      "out": [
+       "    agent stopped before the story was finished — message 1 of 1 sent"
+      ]
+     }
+    },
+    {
+     "title": "Second stop without finishing",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "text": "Again no verified DONE line.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Check: not finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "refused",
+     "text": "The message has already been sent.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ]
+    },
+    {
+     "title": "The harness ends the story",
+     "from": "drv",
+     "to": "watch",
+     "data": "story cap",
+     "tag": "refused",
+     "text": "No second message. The story is ended the same way an operator skip would end it.",
+     "why": "nudges has reached the maximum of 1.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "cap_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "SkipWatcher"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "MAX_NUDGES"
+     ],
+     "set": {
+      "rec": {
+       "skip.by": "harness (stop message already sent)"
+      }
+     },
+     "add": {
+      "out": [
+       "    the story cap ended story 2 (harness (stop message already sent)): story cap: the stop message was sent and the story was still not finished (one message per story)"
+      ]
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked PARTIAL. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Commit what is left and tag the story",
+     "from": "drv",
+     "to": "repo",
+     "data": "git add -A; commit; tag -f story-02",
+     "text": "Task evidence is read first, so that uncommitted work does not look committed. Anything left is committed as 'harness: snapshot after story 2 (uncommitted agent work)'. HEAD becomes the story's commit and gets the tag story-02.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit H2",
+       "uncommitted": "nothing",
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "H2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: PARTIAL",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "why": "ended_by says operator even though the harness ended it: read end_reason or skip.by.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "PARTIAL",
+       "ended_by": "operator",
+       "end_reason": "stop-message-exhausted"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 PARTIAL",
+       "summary.md": "rewritten",
+       "interventions.md": "story 2: ended by the operator (harness (stop message already sent)) ..."
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] PARTIAL (ended by the operator) gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "text",
+   "label": "A tool call written as text",
+   "summary": "The model server hands a tool call back as plain text, so it is never run.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "Agent 'stops' with a tool call in its reply",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "tag": "fail",
+     "text": "The reply holds \u003ctool_call> as text. The agent saw no tool call and ended its turn.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Check: not finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "refused",
+     "text": "Not finished, and the reply contains the marker.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ]
+    },
+    {
+     "title": "Continue the session",
+     "from": "drv",
+     "to": "agent",
+     "data": "fixed script message",
+     "text": "The stop message is sent (its first case is exactly this). It is counted apart: it does not use up the one nudge. After 3 of these the normal stop rule applies.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_message"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "MAX_TEXT",
+      "MAX_NUDGES"
+     ],
+     "set": {
+      "proc": {
+       "agent": "same session continued"
+      },
+      "rec": {
+       "agent.toolcall_text_resumes": "1"
+      },
+      "run": {
+       "interventions.md": "story 02: the agent's last reply was a tool call written as text (not run) ... (1/3)"
+      }
+     },
+     "add": {
+      "out": [
+       "    story 02: the agent's last reply was a tool call written as text (not run); continued the session (1/3)"
+      ]
+     }
+    },
+    {
+     "title": "Agent edits, tests and commits",
+     "from": "agent",
+     "to": "repo",
+     "data": "files and the agent's own commits",
+     "text": "Its commits carry a neutral author name that says nothing about the benchmark.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "AGENT_GIT_IDENTITY"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "agent_env"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit A1 (agent)",
+       "uncommitted": "agent's work in progress"
+      }
+     }
+    },
+    {
+     "title": "Agent commits and sends the DONE line",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "text": "The session ends cleanly.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      },
+      "ws": {
+       "HEAD": "commit A2 (agent)",
+       "uncommitted": "nothing"
+      }
+     }
+    },
+    {
+     "title": "Check the claim of being finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "done",
+     "text": "Finished means all three: a line 'STORY 2 DONE \u003chash>' in the last reply, a hash of 7 to 40 characters that starts the workspace HEAD, and nothing uncommitted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "agent.finished": "true"
+      }
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked DONE. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Tag the story's commit",
+     "from": "drv",
+     "to": "repo",
+     "data": "tag -f story-02",
+     "text": "Task evidence is read first. The agent left nothing uncommitted, so there is normally nothing to commit and HEAD, the agent's own commit, is the story's commit. Had anything changed since (for example through the gate's install), the harness would commit it first as 'harness: snapshot after story 2 (uncommitted agent work)'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "A2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: DONE",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "tag": "done",
+     "text": "end_reason is agent-finished: no nudge was used.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "DONE",
+       "ended_by": "agent",
+       "end_reason": "agent-finished"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 DONE",
+       "summary.md": "rewritten"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] DONE gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "errors",
+   "label": "Engine errors: three resumes, then give up",
+   "summary": "The agent's session ends in an error again and again.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "Session ends in an error",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "error",
+     "tag": "fail",
+     "text": "For example a dropped stream or a server error. The session id is known.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Wait, then fork the session (resume 1 of 3)",
+     "from": "drv",
+     "to": "agent",
+     "data": "'Continue with the task from where you left off.'",
+     "tag": "wait",
+     "text": "An error is an engine fault, not a stop: no completion check and no nudge.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "RESUME_BACKOFF",
+      "MAX_RESUMES"
+     ],
+     "set": {
+      "proc": {
+       "agent": "forked session running"
+      },
+      "rec": {
+       "agent.resumes": "1"
+      }
+     },
+     "add": {
+      "out": [
+       "    agent error: \u003cmessage> — fork-resuming session in 60s"
+      ]
+     }
+    },
+    {
+     "title": "Error again",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "error",
+     "tag": "fail",
+     "text": "Same handling.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Wait, then fork (resume 2 of 3)",
+     "from": "drv",
+     "to": "agent",
+     "data": "resume prompt",
+     "tag": "wait",
+     "text": "Another fork.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "RESUME_BACKOFF",
+      "MAX_RESUMES"
+     ],
+     "set": {
+      "proc": {
+       "agent": "forked session running"
+      },
+      "rec": {
+       "agent.resumes": "2"
+      }
+     }
+    },
+    {
+     "title": "Error again",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "error",
+     "tag": "fail",
+     "text": "Same handling.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Wait, then fork (resume 3 of 3)",
+     "from": "drv",
+     "to": "agent",
+     "data": "resume prompt",
+     "tag": "wait",
+     "text": "The last fork allowed.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "RESUME_BACKOFF",
+      "MAX_RESUMES"
+     ],
+     "set": {
+      "proc": {
+       "agent": "forked session running"
+      },
+      "rec": {
+       "agent.resumes": "3"
+      }
+     }
+    },
+    {
+     "title": "Fourth error",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "error",
+     "tag": "fail",
+     "text": "No resume is left, so the loop is left. The story is not checked and no stop message is sent.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked DONE. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Commit what is left and tag the story",
+     "from": "drv",
+     "to": "repo",
+     "data": "git add -A; commit; tag -f story-02",
+     "text": "Task evidence is read first, so that uncommitted work does not look committed. Anything left is committed as 'harness: snapshot after story 2 (uncommitted agent work)'. HEAD becomes the story's commit and gets the tag story-02.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit H2",
+       "uncommitted": "nothing",
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "H2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: DONE",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "tag": "done",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "why": "Status is DONE because nothing recorded a skip. end_reason shows what happened.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "DONE",
+       "ended_by": "agent",
+       "end_reason": "engine-fault-gave-up"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 DONE",
+       "summary.md": "rewritten"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] DONE gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "hang",
+   "label": "A tool call that never returns",
+   "summary": "The agent starts a server in the background inside a tool call, which then never returns.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "A tool call goes silent",
+     "from": "agent",
+     "to": "run",
+     "data": "last event is a tool call",
+     "tag": "wait",
+     "text": "A child process holds the tool's output open. No further line reaches the event log.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tool_hang_check"
+      ]
+     ],
+     "c": [
+      "HANG"
+     ],
+     "set": {
+      "proc": {
+       "agent": "waiting for its tool",
+       "tool processes": "running, holding the output open"
+      }
+     }
+    },
+    {
+     "title": "The hang guard acts",
+     "from": "watch",
+     "to": "agent",
+     "data": "SIGTERM, then SIGKILL",
+     "tag": "refused",
+     "text": "When the log has been silent for the limit and its last event is a tool call, processes under the workspace and the agent's tool processes are stopped, whole groups at a time. The agent itself and the harness are spared.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "ToolHangGuard"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tool_hang_check"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_workspace_tools"
+      ]
+     ],
+     "c": [
+      "HANG",
+      "HANG_POLL",
+      "KILL_GRACE"
+     ],
+     "set": {
+      "proc": {
+       "tool processes": "stopped",
+       "agent": "session 1 running"
+      }
+     }
+    },
+    {
+     "title": "Mark it and carry on",
+     "from": "watch",
+     "to": "run",
+     "data": "harness_tool_interrupted; interventions.md",
+     "text": "A mark is added to the event log for the accounting. The agent sees its tool end and goes on in the same session.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "ToolHangGuard"
+      ]
+     ],
+     "set": {
+      "run": {
+       "interventions.md": "02: interrupted a tool call silent for 600s (killed processes under the workspace)"
+      },
+      "rec": {
+       "agent.tool_interruptions": "1"
+      }
+     },
+     "add": {
+      "out": [
+       "    tool call silent 10 min — interrupted (Ctrl-C equivalent)"
+      ]
+     }
+    },
+    {
+     "title": "Agent edits, tests and commits",
+     "from": "agent",
+     "to": "repo",
+     "data": "files and the agent's own commits",
+     "text": "Its commits carry a neutral author name that says nothing about the benchmark.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "AGENT_GIT_IDENTITY"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "agent_env"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit A1 (agent)",
+       "uncommitted": "agent's work in progress"
+      }
+     }
+    },
+    {
+     "title": "Agent commits and sends the DONE line",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "text": "The session ends cleanly.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      },
+      "ws": {
+       "HEAD": "commit A2 (agent)",
+       "uncommitted": "nothing"
+      }
+     }
+    },
+    {
+     "title": "Check the claim of being finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "done",
+     "text": "Finished means all three: a line 'STORY 2 DONE \u003chash>' in the last reply, a hash of 7 to 40 characters that starts the workspace HEAD, and nothing uncommitted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "agent.finished": "true"
+      }
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked DONE. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Tag the story's commit",
+     "from": "drv",
+     "to": "repo",
+     "data": "tag -f story-02",
+     "text": "Task evidence is read first. The agent left nothing uncommitted, so there is normally nothing to commit and HEAD, the agent's own commit, is the story's commit. Had anything changed since (for example through the gate's install), the harness would commit it first as 'harness: snapshot after story 2 (uncommitted agent work)'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "A2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: DONE",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "tag": "done",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "DONE",
+       "ended_by": "agent",
+       "end_reason": "agent-finished"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 DONE",
+       "summary.md": "rewritten"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] DONE gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "loop",
+   "label": "The same tool call over and over",
+   "summary": "The agent repeats one identical tool call.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "Identical calls in a row",
+     "from": "agent",
+     "to": "drv",
+     "data": "same tool, same input",
+     "text": "Each tool call is compared with the one before as the lines are read.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "LoopDetector"
+      ]
+     ],
+     "c": [
+      "LOOP"
+     ]
+    },
+    {
+     "title": "Kill the agent's process group",
+     "from": "drv",
+     "to": "agent",
+     "data": "SIGTERM, then SIGKILL",
+     "tag": "refused",
+     "text": "The session is marked stalled. There is no resume and no stop message.",
+     "why": "The 8th identical call in a row.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "LOOP",
+      "KILL_GRACE"
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      },
+      "rec": {
+       "agent.stalled": "true"
+      }
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked DONE. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Commit what is left and tag the story",
+     "from": "drv",
+     "to": "repo",
+     "data": "git add -A; commit; tag -f story-02",
+     "text": "Task evidence is read first, so that uncommitted work does not look committed. Anything left is committed as 'harness: snapshot after story 2 (uncommitted agent work)'. HEAD becomes the story's commit and gets the tag story-02.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit H2",
+       "uncommitted": "nothing",
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "H2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: DONE",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "tag": "done",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "why": "Status is DONE because nothing recorded a skip. end_reason shows what happened.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "DONE",
+       "ended_by": "agent",
+       "end_reason": "stalled"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 DONE",
+       "summary.md": "rewritten"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] DONE gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=True"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cap",
+   "label": "The story reaches the 4 hour cap",
+   "summary": "Agent time on the story, counted over every restart, reaches the limit.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "The cap is reached",
+     "from": "watch",
+     "to": "agent",
+     "data": "stop the workspace processes",
+     "tag": "refused",
+     "text": "The skip watcher adds this attempt's time to that of earlier attempts. At the limit it ends the story: the agent is stopped, with no resume and no message.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "SkipWatcher"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "cap_reason"
+      ]
+     ],
+     "c": [
+      "STORY_CAP",
+      "SKIP_POLL"
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      },
+      "rec": {
+       "skip.by": "harness (cap)",
+       "skip.reason": "story cap: 4.0 h of agent time (cap 4.0 h)"
+      }
+     },
+     "add": {
+      "out": [
+       "    the story cap ended story 2 (harness (cap)): story cap: 4.0 h of agent time (cap 4.0 h)"
+      ]
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked PARTIAL. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Commit what is left and tag the story",
+     "from": "drv",
+     "to": "repo",
+     "data": "git add -A; commit; tag -f story-02",
+     "text": "Task evidence is read first, so that uncommitted work does not look committed. Anything left is committed as 'harness: snapshot after story 2 (uncommitted agent work)'. HEAD becomes the story's commit and gets the tag story-02.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit H2",
+       "uncommitted": "nothing",
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "H2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: PARTIAL",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "why": "ended_by says operator even though the harness ended it: read end_reason or skip.by.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "PARTIAL",
+       "ended_by": "operator",
+       "end_reason": "cap-time"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 PARTIAL",
+       "summary.md": "rewritten",
+       "interventions.md": "story 2: ended by the operator (harness (cap)) ..."
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] PARTIAL (ended by the operator) gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "skip",
+   "label": "The operator skips the story",
+   "summary": "dbench skip-story writes a request into the run folder.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "The request appears",
+     "from": "run",
+     "to": "watch",
+     "kind": "reply",
+     "data": "control/skip-story.json",
+     "text": "dbench serve wrote it after checking that story 2 is current. A request for another story is left in place.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "pending_skip"
+      ]
+     ],
+     "c": [
+      "SKIP_POLL"
+     ],
+     "set": {
+      "run": {
+       "control/skip-story.json": "story 2"
+      }
+     }
+    },
+    {
+     "title": "Stop the agent",
+     "from": "watch",
+     "to": "agent",
+     "data": "SIGTERM to workspace processes",
+     "tag": "refused",
+     "text": "The record says only 'operator', never the caller's address.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "SkipWatcher"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_pids"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      },
+      "rec": {
+       "skip.by": "operator",
+       "skip.reason": "\u003cwhy>"
+      }
+     },
+     "add": {
+      "out": [
+       "    operator ended story 2 (operator): \u003cwhy>"
+      ]
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked PARTIAL. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Commit what is left and tag the story",
+     "from": "drv",
+     "to": "repo",
+     "data": "git add -A; commit; tag -f story-02",
+     "text": "Task evidence is read first, so that uncommitted work does not look committed. Anything left is committed as 'harness: snapshot after story 2 (uncommitted agent work)'. HEAD becomes the story's commit and gets the tag story-02.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit H2",
+       "uncommitted": "nothing",
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "H2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: PARTIAL",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "PARTIAL",
+       "ended_by": "operator",
+       "end_reason": "operator-skip"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 PARTIAL",
+       "summary.md": "rewritten",
+       "control/skip-story.json": null,
+       "control/skip-story-2.applied.json": "story 2",
+       "interventions.md": "story 2: ended by the operator (operator) ..."
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] PARTIAL (ended by the operator) gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "guard",
+   "label": "Memory or swap guard, then recovery",
+   "summary": "The machine runs short of memory during story 2.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "Sample the machine",
+     "from": "watch",
+     "to": "run",
+     "data": "conditions.jsonl",
+     "text": "As free memory falls, the sampler records the biggest processes and, with containment, reaps the agent's old orphaned processes.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "ConditionSampler"
+      ],
+      [
+       "benchmarks/spec-bench/harness/containment.py",
+       "reap_pressure"
+      ]
+     ],
+     "c": [
+      "COND_POLL",
+      "MEM_REAP",
+      "MEM_SNAP"
+     ],
+     "set": {
+      "story": {
+       "conditions.jsonl": "free memory falling"
+      }
+     }
+    },
+    {
+     "title": "The guard fires",
+     "from": "watch",
+     "to": "agent",
+     "data": "stop the workspace processes",
+     "tag": "fail",
+     "text": "Swap grew too far since the story began, or free memory is too low. The run is marked to abort and the agent is stopped.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "ConditionSampler"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "RUN_ABORT"
+      ]
+     ],
+     "c": [
+      "SWAP_ABORT",
+      "MEM_ABORT"
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      }
+     },
+     "add": {
+      "out": [
+       "    SWAP GUARD: swap grew \u003cn> GB during the story (\u003ca> -> \u003cb> GB) — stopping the agent to protect the machine"
+      ]
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Mark the machine unfit and exit 75",
+     "from": "drv",
+     "to": "run",
+     "data": "machine-unfit.json",
+     "tag": "fail",
+     "text": "Nothing is gated, scored or recorded for the story. run.sh records 'failed'; dbench waits and does not count a restart.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_machine_unfit"
+      ],
+      [
+       "benchmarks/spec-bench/harness/machine_fit.py",
+       "record_unfit"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "set": {
+      "run": {
+       "machine-unfit.json": "story 2, reason, swap_start_gb",
+       "run-status.json": "failed (exit 75: ...)"
+      },
+      "proc": {
+       "harness": "gone",
+       "model server": "stopped"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] stopped by the swap guard: ... Not checkpointed; the run resumes once the machine has recovered (machine_fit.py)."
+      ]
+     }
+    },
+    {
+     "title": "Next start: has the machine recovered?",
+     "from": "drv",
+     "to": "run",
+     "data": "machine_fit.py",
+     "tag": "wait",
+     "text": "Run first, before anything takes memory. It needs swap back to within 1.0 GB of the story's start and at least 30 % free. Until then it exits 75 again.",
+     "why": "dbench started the job again after its wait.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/machine_fit.py",
+       "check"
+      ],
+      [
+       "benchmarks/spec-bench/harness/machine_fit.py",
+       "main"
+      ]
+     ],
+     "c": [
+      "SWAP_BACK",
+      "FREE_BACK"
+     ],
+     "set": {
+      "run": {
+       "machine-unfit.json": null
+      },
+      "proc": {
+       "harness": "run.sh"
+      }
+     },
+     "add": {
+      "out": [
+       "machine fit again (swap \u003cn> GB, free \u003cn>%): resuming"
+      ]
+     }
+    },
+    {
+     "title": "Continue the agent's own session",
+     "from": "drv",
+     "to": "agent",
+     "data": "resume prompt, same session",
+     "text": "The event log holds a session and base-commit exists, so the story continues: the log is kept, PROGRESS.md is left as it was, and the earlier attempt's time counts towards the cap.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "last_session"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "begin_attempt"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "c": [
+      "STORY_CAP"
+     ],
+     "set": {
+      "run": {
+       "current_story": "2",
+       "run-status.json": "started"
+      },
+      "watch": {
+       "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+       "ProgressWatcher": "every 60 s: progress.json",
+       "SkipWatcher": "every 5 s: skip request and 4 h cap",
+       "ToolHangGuard": "every 30 s: silent tool call"
+      },
+      "proc": {
+       "harness": "run.sh, drive.py",
+       "model server": "running",
+       "agent": "session 1 continued"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] continuing the agent's own session \u003cid> after a harness restart"
+      ]
+     }
+    },
+    {
+     "title": "Agent edits, tests and commits",
+     "from": "agent",
+     "to": "repo",
+     "data": "files and the agent's own commits",
+     "text": "Its commits carry a neutral author name that says nothing about the benchmark.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "AGENT_GIT_IDENTITY"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "agent_env"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit A1 (agent)",
+       "uncommitted": "agent's work in progress"
+      }
+     }
+    },
+    {
+     "title": "Agent commits and sends the DONE line",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "text": "The session ends cleanly.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      },
+      "ws": {
+       "HEAD": "commit A2 (agent)",
+       "uncommitted": "nothing"
+      }
+     }
+    },
+    {
+     "title": "Check the claim of being finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "done",
+     "text": "Finished means all three: a line 'STORY 2 DONE \u003chash>' in the last reply, a hash of 7 to 40 characters that starts the workspace HEAD, and nothing uncommitted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "agent.finished": "true"
+      }
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "text": "The app is built, leftovers of earlier scorings are cleared from the ports, and the hidden tests of every processed story run, with this story marked DONE. The agent never sees these tests. A run stopped from outside before it wrote a report is tried once more.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "per-test results (private)",
+       "accept-summary.json": "counts"
+      },
+      "rec": {
+       "accept": "passed / total"
+      }
+     }
+    },
+    {
+     "title": "Tag the story's commit",
+     "from": "drv",
+     "to": "repo",
+     "data": "tag -f story-02",
+     "text": "Task evidence is read first. The agent left nothing uncommitted, so there is normally nothing to commit and HEAD, the agent's own commit, is the story's commit. Had anything changed since (for example through the gate's install), the harness would commit it first as 'harness: snapshot after story 2 (uncommitted agent work)'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "A2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: DONE",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "tag": "done",
+     "text": "The story joins the processed list. metrics.json is saved with held-out test detail split into heldout-detail.json. With --record the summary is written and home paths are removed from the kept files. Nothing is committed or pushed anywhere.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "DONE",
+       "ended_by": "agent",
+       "end_reason": "agent-finished"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 DONE",
+       "summary.md": "rewritten"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] DONE gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "On to the next story",
+     "from": "drv",
+     "text": "No harness fault in gate or score, so the loop moves to the next story of the scope that is not in the processed list.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "missing",
+   "label": "Scoring cannot run: exit 3",
+   "summary": "The agent finishes, but the machine cannot run the tests (no browser, or a scoring port held).",
+   "init": {
+    "ws": {
+     "HEAD": "commit H1",
+     "uncommitted": "agent's work in progress",
+     "tags": "story-01"
+    },
+    "run": {
+     "current_story": "2",
+     "progress.json": "story 1 DONE, story 2 running",
+     "run-status.json": "started"
+    },
+    "story": {
+     "prompt.md": "written",
+     "base-commit": "H1",
+     "agent-events.jsonl": "growing",
+     "conditions.jsonl": "growing"
+    },
+    "rec": {
+     "agent.nudges": "0",
+     "agent.resumes": "0",
+     "agent.toolcall_text_resumes": "0"
+    },
+    "watch": {
+     "ConditionSampler": "every 30 s: power, thermal, swap, free memory",
+     "ProgressWatcher": "every 60 s: progress.json",
+     "SkipWatcher": "every 5 s: skip request and 4 h cap",
+     "ToolHangGuard": "every 30 s: silent tool call"
+    },
+    "proc": {
+     "agent": "session 1 running",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "Agent commits and sends the DONE line",
+     "from": "agent",
+     "to": "drv",
+     "kind": "reply",
+     "data": "final reply, session ends",
+     "text": "The session ends cleanly.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_agent"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "final_reply_text"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "agent": "stopped"
+      },
+      "ws": {
+       "HEAD": "commit A2 (agent)",
+       "uncommitted": "nothing"
+      }
+     }
+    },
+    {
+     "title": "Check the claim of being finished",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "rev-parse HEAD, status --porcelain",
+     "tag": "done",
+     "text": "Finished means all three: a line 'STORY 2 DONE \u003chash>' in the last reply, a hash of 7 to 40 characters that starts the workspace HEAD, and nothing uncommitted.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_finished"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "run_story_agent"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "agent.finished": "true"
+      }
+     }
+    },
+    {
+     "title": "Stop the watchers and clear what is left",
+     "from": "drv",
+     "to": "watch",
+     "data": "summaries into the record",
+     "text": "Attempt totals, conditions summary and containment result go into the record. Processes left in the workspace are stopped. current_story is emptied: from here a skip request is refused.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "kill_strays"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "record_attempts"
+      ]
+     ],
+     "set": {
+      "watch": {
+       "ConditionSampler": null,
+       "ProgressWatcher": null,
+       "SkipWatcher": null,
+       "ToolHangGuard": null
+      },
+      "run": {
+       "current_story": "empty"
+      },
+      "proc": {
+       "agent": "none"
+      }
+     }
+    },
+    {
+     "title": "Check that the spec is unchanged",
+     "from": "drv",
+     "to": "repo",
+     "data": "hash of spec/",
+     "text": "A backstop behind the read-only sandbox. If the spec differs it is put back in a harness commit and the story is flagged spec_tampered.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tree_hash"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "restore_spec"
+      ]
+     ]
+    },
+    {
+     "title": "Gate: the agent's own scripts",
+     "from": "drv",
+     "to": "suite",
+     "data": "install, build, typecheck, test:*",
+     "text": "Install, then each step the pack lists, in the workspace. A missing script is recorded as missing. This runs outside the sandbox, as the harness user.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "gate"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "install"
+      ]
+     ],
+     "c": [
+      "STEP_T"
+     ],
+     "set": {
+      "story": {
+       "gate.json": "steps and all_green"
+      },
+      "rec": {
+       "gate": "steps and all_green"
+      }
+     }
+    },
+    {
+     "title": "Held-out scoring is spoiled",
+     "from": "drv",
+     "to": "suite",
+     "data": "build, playwright test story-01, story-02",
+     "tag": "fail",
+     "text": "A scoring port is still held by another process, or the browser is missing, or the suite was stopped before writing a report. The numbers say nothing about the app.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "reclaim_ports"
+      ],
+      [
+       "benchmarks/spec-bench/harness/heldout.py",
+       "write_accept"
+      ]
+     ],
+     "c": [
+      "ACCEPT_T",
+      "ACCEPT_TRIES",
+      "ACCEPT_PORT"
+     ],
+     "set": {
+      "story": {
+       "accept.json": "harness_fault: missing resources: ...",
+       "accept-summary.json": "counts and harness_fault"
+      },
+      "rec": {
+       "accept": "harness_fault: missing resources: ..."
+      }
+     }
+    },
+    {
+     "title": "Tag the story's commit",
+     "from": "drv",
+     "to": "repo",
+     "data": "tag -f story-02",
+     "text": "Task evidence is read first. The agent left nothing uncommitted, so there is normally nothing to commit and HEAD, the agent's own commit, is the story's commit. Had anything changed since (for example through the gate's install), the harness would commit it first as 'harness: snapshot after story 2 (uncommitted agent work)'.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "snapshot_story"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "tag_story"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "tags": "story-01, story-02"
+      },
+      "rec": {
+       "commit": "A2"
+      }
+     }
+    },
+    {
+     "title": "Work out the story's figures",
+     "from": "drv",
+     "text": "Server statistics, time split, conversation profile, lines of code, git log and task table. A fault in any of these is recorded in harness_faults and the story carries on.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "derived"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "story_time_split"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "time_split, conversation, tasks": "filled in"
+      }
+     }
+    },
+    {
+     "title": "Record the story: DONE",
+     "from": "drv",
+     "to": "run",
+     "data": "metrics.json, progress.json",
+     "tag": "done",
+     "text": "The story is recorded first, with its fault. The agent's work is kept; only the scores are void.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "end_reason"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "save_metrics"
+      ],
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "prepare_records"
+      ]
+     ],
+     "set": {
+      "rec": {
+       "status": "DONE",
+       "ended_by": "agent",
+       "end_reason": "agent-finished"
+      },
+      "run": {
+       "metrics.json": "story 2 added",
+       "heldout-detail.json": "updated (private)",
+       "progress.json": "story 2 DONE",
+       "summary.md": "rewritten"
+      }
+     },
+     "add": {
+      "out": [
+       "[story 2] DONE gate green=\u003cbool> accept \u003cp>/\u003ct> stalled=False"
+      ]
+     }
+    },
+    {
+     "title": "Stop the run",
+     "from": "drv",
+     "to": "run",
+     "data": "exit 3",
+     "tag": "fail",
+     "text": "Every later story would hit the same wall. dbench fails the job without a restart. A later attempt goes on with the next story; this one is not run again.",
+     "why": "gate or score carries harness_fault.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/drive.py",
+       "stop_if_missing_resources"
+      ],
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "failed (exit 3: ...)"
+      },
+      "proc": {
+       "harness": "gone",
+       "model server": "stopped"
+      }
+     },
+     "add": {
+      "out": [
+       "MISSING RESOURCES: \u003cwhy>. Story 2's scores are void: fix it, re-score the story (gates.py), then re-run to continue with the next story."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "final",
+   "label": "End of run: score of record",
+   "summary": "The last story is recorded. The final build is scored again from a clean checkout.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H9 (last story)",
+     "uncommitted": "nothing",
+     "tags": "story-01 ... story-NN"
+    },
+    "run": {
+     "current_story": "empty",
+     "progress.json": "every story recorded",
+     "metrics.json": "all stories",
+     "run-status.json": "started"
+    },
+    "proc": {
+     "harness": "run.sh",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "drive.py exits 0: write the summary",
+     "from": "drv",
+     "to": "run",
+     "data": "summary.md",
+     "text": "run.sh runs report.py. The model server is still running: run.sh stops it only in its exit trap.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "report.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/report.py",
+       "write_summary"
+      ]
+     ],
+     "set": {
+      "run": {
+       "summary.md": "final",
+       "summary-detail.md": "final (private)"
+      }
+     }
+    },
+    {
+     "title": "Finalize: find the run's code",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "\u003cwork>/workspace",
+     "text": "The run's own repository (an old run's workspace.bundle otherwise). finalize.py exits 0 whatever happens (except when told to stop) and writes problems to finalize.json.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "finalize"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "code_of"
+      ]
+     ]
+    },
+    {
+     "title": "Containment scan and record repair",
+     "from": "drv",
+     "to": "run",
+     "data": "outside_workspace in metrics.json",
+     "text": "Each story's full log is searched for reads outside its workspace. Records with missing figures are recomputed from the logs.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "scan"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "repair_records"
+      ]
+     ],
+     "set": {
+      "run": {
+       "metrics.json": "outside_workspace added"
+      }
+     }
+    },
+    {
+     "title": "Take the suite from the pack's tag",
+     "from": "drv",
+     "to": "suite",
+     "data": "git archive of the suite at pack_ref",
+     "text": "If a score of this final commit already exists it is kept. Otherwise, for a pack that names a pack_ref, the suite comes from git objects at that tag, never from the working tree, and its dependencies are installed.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "scored_already"
+      ],
+      [
+       "benchmarks/spec-bench/harness/tagsuite.py",
+       "for_pack"
+      ]
+     ],
+     "c": [
+      "INSTALL_T"
+     ]
+    },
+    {
+     "title": "Clean checkout of the final commit",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "clone --no-checkout; worktree add --detach",
+     "text": "rescore.py --final scores the last story's commit only, away from the folder the agent worked in.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "_score_one"
+      ]
+     ]
+    },
+    {
+     "title": "Install from the lockfile and score",
+     "from": "drv",
+     "to": "suite",
+     "data": "npm ci, build, held-out suite",
+     "text": "npm ci (then with --legacy-peer-deps), or bun install with a frozen lockfile. Then the same scoring as during a story, on its own port.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "score_checkpoint"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "install"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ]
+     ],
+     "c": [
+      "INSTALL_T",
+      "ACCEPT_T",
+      "RESCORE_PORT"
+     ],
+     "set": {
+      "score": {
+       "stories/NN/accept.json": "first scoring"
+      }
+     }
+    },
+    {
+     "title": "Score failed tests and a sample again",
+     "from": "drv",
+     "to": "suite",
+     "data": "two more scorings, no rebuild",
+     "text": "Every failed test and a sample of the passed ones (at least 5, 20 %, seeded by the commit) run twice more. Each test takes its majority result; the ones that changed are listed as flaky.",
+     "why": "No harness fault in the first scoring.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "repeat_targets"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "majority"
+      ]
+     ],
+     "c": [
+      "SCORINGS",
+      "SAMPLE"
+     ],
+     "set": {
+      "score": {
+       "stories/NN/scoring-2, scoring-3": "repeat results"
+      }
+     }
+    },
+    {
+     "title": "Write the re-score",
+     "from": "drv",
+     "to": "run",
+     "data": "rescore/\u003cversion>/rescore.json",
+     "text": "The result per checkpoint, the suite and harness commits and the environment. The temporary checkout is removed. The live scores are not changed.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "rescore_record"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "main"
+      ]
+     ],
+     "set": {
+      "score": {
+       "rescore.json": "passed / total, flaky counts",
+       "per-story.md": "written"
+      }
+     }
+    },
+    {
+     "title": "Compare with the live score",
+     "from": "drv",
+     "to": "run",
+     "data": "finalize.json",
+     "tag": "done",
+     "text": "The re-score is accepted unless it is far from the live score of the same code, or every failure shares one error that the live scoring did not have, or it left no detail.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "guard"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "write_status"
+      ]
+     ],
+     "c": [
+      "DIVERGE",
+      "SIG_FAILS"
+     ],
+     "set": {
+      "score": {
+       "finalize.json rescore": "done",
+       "finalize.json score": "passed/total"
+      }
+     }
+    },
+    {
+     "title": "Record the run as finished",
+     "from": "drv",
+     "to": "run",
+     "data": "run-status.json",
+     "tag": "done",
+     "text": "run.sh records 'finished' after finalize, whatever finalize found.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "benchmarks/spec-bench/harness/record_event.py",
+       "record"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished"
+      }
+     }
+    },
+    {
+     "title": "Give back the work folder",
+     "from": "drv",
+     "to": "repo",
+     "data": "delete everything but workspace/.git",
+     "text": "Only for a finished run whose score is done. The repository stays: the node serves the run's code from it. Sessions, dependencies and build output go.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "release_work"
+      ]
+     ],
+     "set": {
+      "ws": {
+       "HEAD": "commit H9 (last story)",
+       "uncommitted": null,
+       "files": "removed; only .git kept"
+      }
+     }
+    },
+    {
+     "title": "Sweep other unscored runs",
+     "from": "drv",
+     "to": "run",
+     "data": "finalize_pending.py --exclude \u003cthis run>",
+     "text": "Ended runs on this node still without a score of record get another try, most recently ended first, within a budget. The same sweep also runs before each run starts.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "finalize_pending.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize_pending.py",
+       "pending"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize_pending.py",
+       "sweep"
+      ]
+     ],
+     "c": [
+      "SWEEP_RUNS",
+      "SWEEP_BUDGET",
+      "SWEEP_RESERVE",
+      "FIN_ATTEMPTS"
+     ]
+    },
+    {
+     "title": "run.sh exits 0",
+     "from": "drv",
+     "tag": "done",
+     "text": "The exit trap stops the model server. dbench marks the job done.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "harness": "gone",
+       "model server": "stopped"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "flagged",
+   "label": "End of run: re-score flagged or spoiled",
+   "summary": "The final re-score disagrees with the live score. The run still finishes; the score waits for another try.",
+   "init": {
+    "ws": {
+     "HEAD": "commit H9 (last story)",
+     "uncommitted": "nothing",
+     "tags": "story-01 ... story-NN"
+    },
+    "run": {
+     "current_story": "empty",
+     "progress.json": "every story recorded",
+     "metrics.json": "all stories",
+     "run-status.json": "started"
+    },
+    "proc": {
+     "harness": "run.sh",
+     "model server": "running"
+    }
+   },
+   "steps": [
+    {
+     "title": "drive.py exits 0: write the summary",
+     "from": "drv",
+     "to": "run",
+     "data": "summary.md",
+     "text": "run.sh runs report.py. The model server is still running: run.sh stops it only in its exit trap.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "report.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/report.py",
+       "write_summary"
+      ]
+     ],
+     "set": {
+      "run": {
+       "summary.md": "final",
+       "summary-detail.md": "final (private)"
+      }
+     }
+    },
+    {
+     "title": "Finalize: find the run's code",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "\u003cwork>/workspace",
+     "text": "The run's own repository (an old run's workspace.bundle otherwise). finalize.py exits 0 whatever happens (except when told to stop) and writes problems to finalize.json.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "finalize"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "code_of"
+      ]
+     ]
+    },
+    {
+     "title": "Containment scan and record repair",
+     "from": "drv",
+     "to": "run",
+     "data": "outside_workspace in metrics.json",
+     "text": "Each story's full log is searched for reads outside its workspace. Records with missing figures are recomputed from the logs.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "scan"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "repair_records"
+      ]
+     ],
+     "set": {
+      "run": {
+       "metrics.json": "outside_workspace added"
+      }
+     }
+    },
+    {
+     "title": "Take the suite from the pack's tag",
+     "from": "drv",
+     "to": "suite",
+     "data": "git archive of the suite at pack_ref",
+     "text": "If a score of this final commit already exists it is kept. Otherwise, for a pack that names a pack_ref, the suite comes from git objects at that tag, never from the working tree, and its dependencies are installed.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "scored_already"
+      ],
+      [
+       "benchmarks/spec-bench/harness/tagsuite.py",
+       "for_pack"
+      ]
+     ],
+     "c": [
+      "INSTALL_T"
+     ]
+    },
+    {
+     "title": "Clean checkout of the final commit",
+     "from": "repo",
+     "to": "drv",
+     "kind": "reply",
+     "data": "clone --no-checkout; worktree add --detach",
+     "text": "rescore.py --final scores the last story's commit only, away from the folder the agent worked in.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "main"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "_score_one"
+      ]
+     ]
+    },
+    {
+     "title": "Install from the lockfile and score",
+     "from": "drv",
+     "to": "suite",
+     "data": "npm ci, build, held-out suite",
+     "text": "npm ci (then with --legacy-peer-deps), or bun install with a frozen lockfile. Then the same scoring as during a story, on its own port.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "score_checkpoint"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "install"
+      ],
+      [
+       "benchmarks/spec-bench/harness/gates.py",
+       "accept"
+      ]
+     ],
+     "c": [
+      "INSTALL_T",
+      "ACCEPT_T",
+      "RESCORE_PORT"
+     ],
+     "set": {
+      "score": {
+       "stories/NN/accept.json": "first scoring"
+      }
+     }
+    },
+    {
+     "title": "Score failed tests and a sample again",
+     "from": "drv",
+     "to": "suite",
+     "data": "two more scorings, no rebuild",
+     "text": "Every failed test and a sample of the passed ones (at least 5, 20 %, seeded by the commit) run twice more. Each test takes its majority result; the ones that changed are listed as flaky.",
+     "why": "No harness fault in the first scoring.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "repeat_targets"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "majority"
+      ]
+     ],
+     "c": [
+      "SCORINGS",
+      "SAMPLE"
+     ],
+     "set": {
+      "score": {
+       "stories/NN/scoring-2, scoring-3": "repeat results"
+      }
+     }
+    },
+    {
+     "title": "Write the re-score",
+     "from": "drv",
+     "to": "run",
+     "data": "rescore/\u003cversion>/rescore.json",
+     "text": "The result per checkpoint, the suite and harness commits and the environment. The temporary checkout is removed. The live scores are not changed.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "rescore_record"
+      ],
+      [
+       "benchmarks/spec-bench/harness/rescore.py",
+       "main"
+      ]
+     ],
+     "set": {
+      "score": {
+       "rescore.json": "a result far from the live score",
+       "per-story.md": "written"
+      }
+     }
+    },
+    {
+     "title": "The guard flags it",
+     "from": "drv",
+     "to": "run",
+     "data": "passed counts differ by more than 3",
+     "tag": "refused",
+     "text": "So does a different number of tests run. A spoiled scoring (harness fault) is set aside in the same way, before this comparison. A build that fails from a clean clone but passed live needs a person at once.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "guard"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "classify_fault"
+      ]
+     ],
+     "c": [
+      "DIVERGE"
+     ]
+    },
+    {
+     "title": "Set the re-score aside",
+     "from": "drv",
+     "to": "run",
+     "data": "rescore-spoiled/\u003cversion>-\u003ctime>/",
+     "tag": "refused",
+     "text": "The folder is moved, with the reason beside it, so no page reads it as the score.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "set_aside"
+      ]
+     ],
+     "set": {
+      "score": {
+       "rescore.json": null,
+       "per-story.md": null,
+       "stories/NN/accept.json": null,
+       "stories/NN/scoring-2, scoring-3": null,
+       "rescore-spoiled/": "the whole re-score, set-aside.json"
+      }
+     }
+    },
+    {
+     "title": "Write the outcome",
+     "from": "drv",
+     "to": "run",
+     "data": "finalize.json",
+     "text": "One attempt is counted. A retryable failure is tried again by later sweeps; after 5 attempts for one suite version it needs a person.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "finalize"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "write_status"
+      ]
+     ],
+     "c": [
+      "FIN_ATTEMPTS"
+     ],
+     "set": {
+      "score": {
+       "finalize.json rescore": "flagged",
+       "finalize.json reason_kind": "flagged",
+       "finalize.json attempts": "1",
+       "finalize.json needs_person": "false"
+      }
+     }
+    },
+    {
+     "title": "Record the run as finished",
+     "from": "drv",
+     "to": "run",
+     "data": "run-status.json",
+     "tag": "done",
+     "text": "The run is finished all the same. It has no score of record yet.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "record_event"
+      ],
+      [
+       "benchmarks/spec-bench/harness/record_event.py",
+       "record"
+      ]
+     ],
+     "set": {
+      "run": {
+       "run-status.json": "finished"
+      }
+     }
+    },
+    {
+     "title": "Keep the work folder",
+     "from": "drv",
+     "to": "repo",
+     "data": "nothing deleted",
+     "text": "The work folder is released only when the score is done.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/finalize.py",
+       "release_work"
+      ]
+     ]
+    },
+    {
+     "title": "Sweep other unscored runs",
+     "from": "drv",
+     "to": "run",
+     "data": "finalize_pending.py --exclude \u003cthis run>",
+     "text": "This run is excluded from its own end-of-run sweep. A sweep at a later run's start or end tries it again.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "finalize_pending.py"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize_pending.py",
+       "pending"
+      ],
+      [
+       "benchmarks/spec-bench/harness/finalize_pending.py",
+       "sweep"
+      ]
+     ],
+     "c": [
+      "SWEEP_RUNS",
+      "SWEEP_BUDGET",
+      "SWEEP_RESERVE",
+      "FIN_ATTEMPTS"
+     ]
+    },
+    {
+     "title": "run.sh exits 0",
+     "from": "drv",
+     "tag": "done",
+     "text": "The exit trap stops the model server. dbench marks the job done.",
+     "src": [
+      [
+       "benchmarks/spec-bench/harness/run.sh",
+       "cleanup"
+      ]
+     ],
+     "set": {
+      "proc": {
+       "harness": "gone",
+       "model server": "stopped"
+      }
+     }
+    }
+   ]
+  }
+ ]
+};
+</script>
+<script>
+/* Shared player. PAGE (above) holds the lanes, panels, constants and scenarios of this page.
+ *
+ * Position 0 is the starting state; position n (1..steps) is the state after step n.
+ * The state at a position is rebuilt from the scenario's starting state every time, so stepping back is exact.
+ */
+(function () {
+  "use strict";
+
+  var PACE_MS = { slow: 4200, normal: 2400, fast: 1100 };   // playback pace only: never a time the suite takes
+  var DEFAULT_PACE = "normal";
+  var PERCENT = 100;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  };
+
+  var scenarios = PAGE.scenarios;
+  var laneIndex = {};
+  PAGE.lanes.forEach(function (l, i) { laneIndex[l.id] = i; });
+  var panelById = {};
+  PAGE.panels.forEach(function (p) { panelById[p.id] = p; });
+
+  var cur = 0;      // scenario index
+  var pos = 0;      // 0..steps
+  var timer = null;
+
+  var scen = function () { return scenarios[cur]; };
+
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+  /* The state after `upto` steps, and what the last of them changed. */
+  function stateAt(upto) {
+    var s = scen();
+    var state = {};
+    var changed = [];
+    PAGE.panels.forEach(function (p) {
+      var init = s.init && s.init[p.id];
+      if (init !== undefined) state[p.id] = clone(init);
+    });
+    for (var i = 0; i < upto; i++) {
+      var step = s.steps[i];
+      var last = i === upto - 1;
+      Object.keys(step.set || {}).forEach(function (pid) {
+        var fields = step.set[pid];
+        if (fields === null) {
+          if (last) changed.push({ panel: pid, field: null, kind: "removed", value: "removed" });
+          delete state[pid];
+          return;
+        }
+        var existed = state[pid] !== undefined;
+        var target = state[pid] || {};
+        Object.keys(fields).forEach(function (f) {
+          var v = fields[f];
+          var had = Object.prototype.hasOwnProperty.call(target, f);
+          if (v === null) {
+            delete target[f];
+            if (last) changed.push({ panel: pid, field: f, kind: "removed", value: "removed" });
+          } else {
+            var same = had && existed && target[f] === v;      // written again with the same value: not marked
+            target[f] = v;
+            if (last && !same) changed.push({ panel: pid, field: f, kind: had && existed ? "changed" : "new", value: v });
+          }
+        });
+        state[pid] = target;
+      });
+      Object.keys(step.add || {}).forEach(function (pid) {
+        var list = state[pid] || [];
+        step.add[pid].forEach(function (line) {
+          list.push(line);
+          if (last) changed.push({ panel: pid, field: null, kind: "added", value: line, index: list.length - 1 });
+        });
+        state[pid] = list;
+      });
+    }
+    return { state: state, changed: changed };
+  }
+
+  function panelsOfScenario() {
+    var s = scen();
+    var used = {};
+    Object.keys(s.init || {}).forEach(function (k) { used[k] = true; });
+    s.steps.forEach(function (st) {
+      Object.keys(st.set || {}).forEach(function (k) { used[k] = true; });
+      Object.keys(st.add || {}).forEach(function (k) { used[k] = true; });
+    });
+    return PAGE.panels.filter(function (p) { return used[p.id]; });
+  }
+
+  /* ---------- the sequence diagram ---------- */
+
+  var centre = function (i) { return (i + 0.5) / PAGE.lanes.length * PERCENT; };
+
+  function buildDiagram() {
+    var rows = $("rows");
+    rows.textContent = "";
+    scen().steps.forEach(function (step, i) {
+      var li = el("li");
+      var b = el("button");
+      b.type = "button";
+      b.dataset.pos = String(i + 1);
+      var guides = el("span", "guides");
+      guides.setAttribute("aria-hidden", "true");
+      PAGE.lanes.forEach(function (_, n) {
+        var g = el("i");
+        g.style.left = centre(n) + "%";
+        guides.appendChild(g);
+      });
+      b.appendChild(guides);
+      var title = el("span", "rowtitle");
+      title.appendChild(el("b", null, String(i + 1)));
+      if (step.tag) title.appendChild(el("span", "tag " + step.tag, step.tag));
+      title.appendChild(document.createTextNode(step.title));
+      b.appendChild(title);
+      var track = el("span", "track");
+      track.setAttribute("aria-hidden", "true");
+      var from = laneIndex[step.from];
+      var to = step.to === undefined ? from : laneIndex[step.to];
+      if (from === to) {
+        var box = el("span", "self");
+        box.style.left = centre(from) + "%";
+        track.appendChild(box);
+      } else {
+        var arrow = el("span", "arrow " + (step.kind === "reply" ? "reply " : "") + (to > from ? "right" : "left"));
+        arrow.style.left = centre(Math.min(from, to)) + "%";
+        arrow.style.width = (centre(Math.max(from, to)) - centre(Math.min(from, to))) + "%";
+        track.appendChild(arrow);
+        var dot = el("span", "origin");
+        dot.style.left = centre(from) + "%";
+        track.appendChild(dot);
+      }
+      b.appendChild(track);
+      if (step.data) {
+        var data = el("span", "data");
+        data.setAttribute("aria-hidden", "true");
+        data.appendChild(el("span", null, step.data));
+        b.appendChild(data);
+      }
+      b.setAttribute("aria-label", "Step " + (i + 1) + ": " + step.title + ". " + routeText(step) +
+        (step.data ? ". Data: " + step.data : ""));
+      b.addEventListener("click", function () { stop(); go(i + 1); });
+      li.appendChild(b);
+      rows.appendChild(li);
+    });
+  }
+
+  function laneName(id) { return PAGE.lanes[laneIndex[id]].label; }
+
+  function routeText(step) {
+    if (step.to === undefined || step.to === step.from) return laneName(step.from) + " (on its own)";
+    return laneName(step.from) + (step.kind === "reply" ? " answers " : " to ") + laneName(step.to);
+  }
+
+  function showRow() {
+    var box = $("diagram");
+    var buttons = $("rows").querySelectorAll("button");
+    buttons.forEach(function (b, i) {
+      var n = i + 1;
+      b.classList.toggle("current", n === pos);
+      b.classList.toggle("future", n > pos);
+      if (n === pos) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    if (pos === 0) { box.scrollTop = 0; return; }
+    var row = buttons[pos - 1];
+    var head = $("lanehead").offsetHeight;
+    var top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    /* Scroll the diagram only, never the page: keep one earlier row in sight for cause and effect. */
+    var wanted = top - head - Math.max(0, (box.clientHeight - head - row.offsetHeight) / 2);
+    box.scrollTop = Math.max(0, wanted);
+  }
+
+  /* ---------- the current step ---------- */
+
+  function metaRow(dl, name, node) {
+    dl.appendChild(el("dt", null, name));
+    var dd = el("dd");
+    dd.appendChild(node);
+    dl.appendChild(dd);
+  }
+
+  function renderNow(info) {
+    var box = $("nowbody");
+    box.textContent = "";
+    var s = scen();
+    if (pos === 0) {
+      box.appendChild(el("h3", null, "Starting state"));
+      box.appendChild(el("p", null, s.summary));
+      box.appendChild(el("p", "lede", "Press Play or Forward (right arrow key) to begin. " + s.steps.length + " steps."));
+      return;
+    }
+    var step = s.steps[pos - 1];
+    var h = el("h3");
+    if (step.tag) h.appendChild(el("span", "tag " + step.tag, step.tag));
+    h.appendChild(document.createTextNode(pos + ". " + step.title));
+    box.appendChild(h);
+    box.appendChild(el("p", "narrative", step.text));
+    var dl = el("dl", "meta");
+    metaRow(dl, "Who", document.createTextNode(routeText(step)));
+    if (step.data) metaRow(dl, "Data moved", el("code", null, step.data));
+    if (step.why) metaRow(dl, "Because", document.createTextNode(step.why));
+    var src = el("ul", "sources");
+    step.src.forEach(function (ref) {
+      var li = el("li");
+      li.appendChild(el("code", null, ref[0] + " · " + ref[1]));
+      src.appendChild(li);
+    });
+    metaRow(dl, "Source", src);
+    if (step.c && step.c.length) {
+      var chips = el("ul", "chips");
+      step.c.forEach(function (key) {
+        var c = PAGE.constants[key];
+        var li = el("li");
+        li.appendChild(el("span", null, c.kind + ": "));
+        li.appendChild(el("code", null, c.name + " = " + c.value));
+        chips.appendChild(li);
+      });
+      metaRow(dl, "Defined in code", chips);
+    }
+    box.appendChild(dl);
+    var ch = el("div", "changes");
+    ch.appendChild(el("strong", null, info.changed.length ? "What this step changes" : "This step changes no file or record shown here"));
+    if (info.changed.length) {
+      var ul = el("ul");
+      info.changed.forEach(function (c) {
+        var li = el("li");
+        li.appendChild(el("span", "panel-name", panelById[c.panel].title));
+        li.appendChild(el("span", "mark", c.kind));
+        if (c.field !== null) li.appendChild(el("code", null, " " + c.field + (c.kind === "removed" ? "" : " = " + c.value)));
+        else if (c.kind === "added") li.appendChild(el("code", null, " " + c.value));
+        ul.appendChild(li);
+      });
+      ch.appendChild(ul);
+    }
+    box.appendChild(ch);
+  }
+
+  /* ---------- files and records ---------- */
+
+  function renderPanels(info) {
+    var wrap = $("panels");
+    wrap.textContent = "";
+    panelsOfScenario().forEach(function (p) {
+      var mine = info.changed.filter(function (c) { return c.panel === p.id; });
+      var data = info.state[p.id];
+      var sec = el("section", "panel" + (mine.length ? " touched" : ""));
+      sec.dataset.panel = p.id;
+      var head = el("header");
+      if (mine.length) head.appendChild(el("span", "flag", "● changed now"));
+      head.appendChild(el("h3", null, p.title));
+      head.appendChild(el("code", "where", p.where));
+      sec.appendChild(head);
+      var gone = mine.filter(function (c) { return c.kind === "removed"; });
+      if (data === undefined || (Array.isArray(data) ? data.length : Object.keys(data).length) === 0) {
+        sec.appendChild(el("p", "empty", gone.length ? "Removed by this step." : (p.empty || "Nothing here yet.")));
+      } else if (Array.isArray(data)) {
+        var ol = el("ol");
+        data.forEach(function (line, i) {
+          var fresh = mine.some(function (c) { return c.index === i; });
+          var li = el("li", fresh ? "chg" : null, line);
+          if (fresh) li.appendChild(el("span", "mark", "new"));
+          ol.appendChild(li);
+        });
+        sec.appendChild(ol);
+      } else {
+        var table = el("table");
+        var body = el("tbody");
+        Object.keys(data).forEach(function (f) {
+          var c = mine.filter(function (m) { return m.field === f; })[0];
+          var tr = el("tr", c ? "chg" : null);
+          var th = el("th", null, f);
+          th.scope = "row";
+          tr.appendChild(th);
+          var td = el("td", null, data[f]);
+          if (c) td.appendChild(el("span", "mark", c.kind));
+          tr.appendChild(td);
+          body.appendChild(tr);
+        });
+        gone.forEach(function (c) {
+          if (c.field === null) return;
+          var tr = el("tr", "chg");
+          var th = el("th", null, c.field);
+          th.scope = "row";
+          tr.appendChild(th);
+          var td = el("td", null, "—");
+          td.appendChild(el("span", "mark", "removed"));
+          tr.appendChild(td);
+          body.appendChild(tr);
+        });
+        table.appendChild(body);
+        sec.appendChild(table);
+      }
+      wrap.appendChild(sec);
+    });
+  }
+
+  /* ---------- control ---------- */
+
+  function render() {
+    var s = scen();
+    var info = stateAt(pos);
+    var n = s.steps.length;
+    $("scrub").max = String(n);
+    $("scrub").value = String(pos);
+    var label = pos === 0 ? "Start, " + n + " steps" : "Step " + pos + " of " + n;
+    $("counter").textContent = label;
+    $("scrub").setAttribute("aria-valuetext", pos === 0 ? label : label + ": " + s.steps[pos - 1].title);
+    $("first").disabled = pos === 0;
+    $("back").disabled = pos === 0;
+    $("fwd").disabled = pos === n;
+    $("play").textContent = timer ? "‖ Pause" : "▶ Play";
+    $("play").setAttribute("aria-pressed", timer ? "true" : "false");
+    $("nowbody").setAttribute("aria-live", timer ? "off" : "polite");
+    renderNow(info);
+    renderPanels(info);
+    showRow();
+    try { history.replaceState(null, "", "#" + s.id + "/" + pos); } catch (e) { /* some browsers refuse on file: */ }
+  }
+
+  function go(n) {
+    pos = Math.max(0, Math.min(scen().steps.length, n));
+    render();
+  }
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; render(); }
+  }
+
+  function tick() {
+    if (pos >= scen().steps.length) { stop(); return; }
+    go(pos + 1);
+    if (pos >= scen().steps.length) stop();
+  }
+
+  function toggle() {
+    if (timer) { stop(); return; }
+    if (pos >= scen().steps.length) pos = 0;
+    timer = setInterval(tick, PACE_MS[$("pace").value]);
+    tick();
+    render();
+  }
+
+  function choose(i, at) {
+    if (timer) { clearInterval(timer); timer = null; }
+    cur = i;
+    $("scenario").value = scenarios[i].id;
+    $("scendesc").textContent = scenarios[i].summary;
+    buildDiagram();
+    pos = 0;
+    go(at || 0);
+  }
+
+  function fromHash() {
+    var m = /^#([\w-]+)(?:\/(\d+))?$/.exec(location.hash);
+    var i = 0;
+    var at = 0;
+    if (m) {
+      scenarios.forEach(function (s, n) { if (s.id === m[1]) i = n; });
+      at = m[2] ? Number(m[2]) : 0;
+    }
+    choose(i, at);
+  }
+
+  function init() {
+    var sel = $("scenario");
+    scenarios.forEach(function (s) {
+      var o = el("option", null, s.label);
+      o.value = s.id;
+      sel.appendChild(o);
+    });
+    var head = $("lanehead");
+    var key = $("lanekey");
+    $("diagram").style.setProperty("--n", String(PAGE.lanes.length));
+    PAGE.lanes.forEach(function (l) {
+      var cell = el("span");
+      cell.appendChild(el("span", "short", l.short));
+      cell.appendChild(el("span", "long", l.label));
+      cell.title = l.label;
+      head.appendChild(cell);
+      var li = el("li");
+      li.appendChild(el("b", null, l.short));
+      li.appendChild(document.createTextNode(" = " + l.label));
+      key.appendChild(li);
+    });
+    sel.addEventListener("change", function () {
+      scenarios.forEach(function (s, i) { if (s.id === sel.value) choose(i, 0); });
+    });
+    $("first").addEventListener("click", function () { stop(); go(0); });
+    $("back").addEventListener("click", function () { stop(); go(pos - 1); });
+    $("fwd").addEventListener("click", function () { stop(); go(pos + 1); });
+    $("play").addEventListener("click", toggle);
+    $("scrub").addEventListener("input", function () {
+      var v = Number($("scrub").value);
+      stop();
+      go(v);
+    });
+    $("pace").value = DEFAULT_PACE;
+    $("pace").addEventListener("change", function () {
+      if (timer) { clearInterval(timer); timer = setInterval(tick, PACE_MS[$("pace").value]); }
+    });
+
+    var isSpace = function (e) { return e.key === " " || e.code === "Space"; };
+    /* Left and right step from anywhere, a focused list included (up and down still choose in it). Space opens a
+       focused list, as usual; everywhere else it plays or pauses. */
+    var ownsSpace = function (t) { return t && t.tagName === "SELECT"; };
+    document.addEventListener("keydown", function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "ArrowRight") { e.preventDefault(); stop(); go(pos + 1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); stop(); go(pos - 1); }
+      else if (isSpace(e) && !ownsSpace(e.target)) { e.preventDefault(); if (!e.repeat) toggle(); }
+    });
+    /* A focused button would also click on the release of the space bar. */
+    document.addEventListener("keyup", function (e) {
+      if (isSpace(e) && !ownsSpace(e.target)) e.preventDefault();
+    });
+    window.addEventListener("hashchange", fromHash);
+    window.addEventListener("resize", showRow);
+    fromHash();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
