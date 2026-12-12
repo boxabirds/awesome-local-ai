@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen4-35B-A3B: what will my machine run?</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --panel: #ffffff; --ink: #1c1b19; --muted: #6a675f; --line: #dedad0;
+    --card: #2f6fb7; --ram: #b7791f; --ssd: #7a7466; --free: #ece9e0;
+    --a: #1f7a4d; --b: #9a6a00; --c: #8a4b12; --d: #9b2c2c; --x: #7b7872;
+    --a-bg: #e3f3ea; --b-bg: #fbf0d3; --c-bg: #f8e4d2; --d-bg: #f7dede; --x-bg: #eceae4;
+    --pick: #1c1b19;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --panel: #1f1f1c; --ink: #ecebe6; --muted: #a09d93; --line: #3a3933;
+      --card: #6aa5e6; --ram: #dba648; --ssd: #a8a294; --free: #2b2a26;
+      --a: #7fd3a3; --b: #e6c15a; --c: #eaa26b; --d: #f09a9a; --x: #a09d93;
+      --a-bg: #1d3327; --b-bg: #3a3116; --c-bg: #3b2a1b; --d-bg: #402222; --x-bg: #2b2a26;
+      --pick: #ecebe6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 80px; }
+  h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 1.15rem; margin: 34px 0 10px; }
+  p { margin: 8px 0; } .lede { color: var(--muted); max-width: 70ch; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 18px; align-items: end; }
+  label { display: block; font-size: .82rem; color: var(--muted); margin-bottom: 4px; }
+  select, input[type=number] { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; padding: 7px 16px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+  .seg button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+  .check { display: flex; gap: 8px; align-items: center; font-size: .95rem; color: var(--ink); margin: 0; padding-bottom: 8px; }
+  details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+  .best { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 18px; }
+  .best .panel h3 { margin: 0 0 4px; font-size: .82rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .best .big { font-size: 1.35rem; font-weight: 650; line-height: 1.25; }
+  .best .sub { color: var(--muted); font-size: .93rem; }
+  table { border-collapse: separate; border-spacing: 4px; width: 100%; }
+  th { font-size: .82rem; font-weight: 600; color: var(--muted); text-align: left; padding: 4px 6px; }
+  td.ctx { font-variant-numeric: tabular-nums; white-space: nowrap; padding: 4px 6px; font-weight: 600; }
+  td.cell { padding: 0; }
+  td.cell button { width: 100%; text-align: left; font: inherit; font-size: .88rem; line-height: 1.3; border: 2px solid transparent; border-radius: 7px; padding: 7px 9px; cursor: pointer; color: var(--ink); min-height: 54px; }
+  td.cell button b { display: block; }
+  td.cell button[aria-pressed=true] { border-color: var(--pick); }
+  .tA { background: var(--a-bg); } .tA b { color: var(--a); }
+  .tB { background: var(--b-bg); } .tB b { color: var(--b); }
+  .tC { background: var(--c-bg); } .tC b { color: var(--c); }
+  .tD { background: var(--d-bg); } .tD b { color: var(--d); }
+  .tX { background: var(--x-bg); color: var(--muted); } .tX b { color: var(--x); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .86rem; color: var(--muted); margin: 8px 0 0; }
+  .legend span b { font-weight: 650; }
+  .bar { display: flex; height: 34px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: var(--free); margin: 4px 0 2px; }
+  .bar div { display: flex; align-items: center; justify-content: center; font-size: .74rem; color: #fff; white-space: nowrap; overflow: hidden; border-right: 2px solid var(--panel); }
+  .bar .sh, .bar .cx, .bar .ex, .bar .mt { background: var(--card); } .bar .cx { opacity: .8; } .bar .ex { opacity: .62; } .bar .mt { opacity: .9; }
+  .bar.ram .ex, .bar.ram .tb, .bar.ram .in { background: var(--ram); } .bar.ram .tb { opacity: .7; }
+  .bar.ssd .tb, .bar.ssd .ex { background: repeating-linear-gradient(135deg, var(--ssd) 0 6px, transparent 6px 9px), var(--ssd); }
+  @media (prefers-color-scheme: dark) { .bar div { color: #111; } }
+  .barhead { display: flex; justify-content: space-between; font-size: .86rem; margin-top: 12px; }
+  .barhead span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .parts { font-size: .86rem; color: var(--muted); margin: 0 0 4px; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; overflow-x: auto; font-size: .84rem; margin: 8px 0; }
+  .speed { border-left: 3px solid var(--a); padding: 4px 0 4px 12px; margin: 12px 0; }
+  .speed.none { border-color: var(--x); color: var(--muted); }
+  .tag { display: inline-block; font-size: .72rem; font-weight: 650; border-radius: 4px; padding: 1px 6px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
+  .evidence td, .evidence th { border-bottom: 1px solid var(--line); padding: 6px 8px; font-size: .9rem; vertical-align: top; }
+  .evidence { border-spacing: 0; } .evidence td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+  footer { color: var(--muted); font-size: .86rem; margin-top: 36px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Qwen4-35B-A3B: what will my machine run?</h1>
+  <p class="lede">Pick your graphics card or Mac. The planner works out where each part of the model has to live (card, system memory, SSD) for every context size, and names the best configuration. It answers "will it fit, and how", by arithmetic on measured sizes. It gives a speed only where one has been measured. It says nothing about answer quality.</p>
+
+  <section class="panel" aria-label="Your machine">
+    <div style="margin-bottom:14px"><div class="seg" role="group" aria-label="Kind of machine">
+      <button id="kind-nvidia" aria-pressed="true">NVIDIA card</button><button id="kind-mac" aria-pressed="false">Mac</button>
+    </div></div>
+    <div class="controls">
+      <div id="f-card"><label for="card">Graphics card</label><select id="card"></select></div>
+      <div id="f-ram"><label for="ram" id="ram-label">System memory</label><select id="ram"></select></div>
+      <div id="f-ssd"><label class="check"><input type="checkbox" id="ssd" checked> Model files are on an SSD</label></div>
+    </div>
+    <details>
+      <summary>Assumptions you can change</summary>
+      <div class="controls" style="margin-top:10px">
+        <div id="f-cardfree"><label for="cardfree">Card memory left free (GiB) <span class="tag">assumed</span></label><input type="number" id="cardfree" min="0" max="8" step="0.1"></div>
+        <div><label for="ramfree" id="ramfree-label">Memory kept for the system and other programs (GiB) <span class="tag">assumed</span></label><input type="number" id="ramfree" min="0" max="64" step="0.5"></div>
+      </div>
+    </details>
+  </section>
+
+  <div class="best" id="best"></div>
+
+  <h2>Every context size on this machine</h2>
+  <div class="panel scroll">
+    <table id="grid" aria-label="What fits at each context size"></table>
+    <p class="legend" id="legend"></p>
+  </div>
+
+  <h2 id="detail-title">Where the model lives</h2>
+  <div class="panel" id="detail"></div>
+
+  <h2>What the numbers rest on</h2>
+  <div class="panel scroll"><table class="evidence" id="evidence"></table></div>
+
+  <h2>Why this model fits where a plain 35B model would not</h2>
+  <div class="panel">
+    <p>Each token passes through only a small part of the model, and the parts differ in how fast their memory must be:</p>
+    <ul>
+      <li><b>Shared layers</b> (about 2 GiB): used by every token. They must be on the card.</li>
+      <li><b>The context store</b>: grows with the context window, about 26 KiB per token. Under llama.cpp it must be on the card. This, not the model, is what limits long contexts.</li>
+      <li><b>Experts</b> (16 GiB at 4-bit): 256 per layer, 8 used per token. They can sit in system memory, and each layer moved there costs speed.</li>
+      <li><b>Per-layer token tables</b> (10.7 GiB): a lookup, a few rows read per token. They never need the card, and can be read from an SSD.</li>
+    </ul>
+    <p>The 3-bit file shrinks only the experts. It saves 3.1 GiB of 29.8, because a third of the model is the token tables and they are the same file in both.</p>
+  </div>
+
+  <footer>
+    <p>Engine: llama.cpp (CUDA build 12973) for every measured figure. Other engines differ: one that stores context differently can reach a larger window on the same card. Mac rows assume llama.cpp's Metal backend loading the same files, and assume the context store costs the same per token; neither has been measured on a Mac here.</p>
+    <p>Cards listed are GeForce desktop cards from the 10 series on with 8 GB or more, plus one laptop card that was measured. Whether this engine build still supports a given older card has not been checked.</p>
+  </footer>
+</main>
+
+<script>
+"use strict";
+// ---- Data. Every number carries its basis: "measured", "derived" (arithmetic on a measured or published figure) or "assumed".
+const KIB_PER_GIB = 1048576, MIB_PER_GIB = 1024;
+const LAYERS_WITH_EXPERTS = 40;          // 41 blocks in the file; the last is the drafter's and is not loaded without it
+const QUANTS = {
+  q4: { name: "4-bit", file: "UD-IQ4_XS", fileGiB: 29.83, experts: 16.20, fixed: 2.54, tables: 10.73, input: 0.33, basis: "measured" },
+  q3: { name: "3-bit", file: "UD-IQ3_XXS", fileGiB: 26.75, experts: 13.29, fixed: 2.67, tables: 10.73, input: 0.27, basis: "derived" },
+};
+const CONTEXT = { kibPerToken: 26.2, kibPerTokenWithDrafter: 30.4, drafterFixedGiB: 0.69 };
+const CONTEXTS = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576];
+const CONTEXT_NAMES = { 8192: "8K", 16384: "16K", 32768: "32K", 65536: "64K", 131072: "128K", 262144: "256K", 524288: "512K", 1048576: "1M" };
+const DEFAULTS = { cardFreeGiB: 0.5, systemGiB: 4, macSystemGiB: 4 };
+const DRAFTER_TOKENS = 2;
+
+const CARDS = [
+  ["RTX 50 series", [["RTX 5090", 32], ["RTX 5080", 16], ["RTX 5070 Ti", 16], ["RTX 5070", 12], ["RTX 5060 Ti 16 GB", 16], ["RTX 5060 Ti 8 GB", 8], ["RTX 5060", 8], ["RTX 5050", 8], ["RTX 5090 Laptop", 24]]],
+  ["RTX 40 series", [["RTX 4090", 24], ["RTX 4080 Super", 16], ["RTX 4080", 16], ["RTX 4070 Ti Super", 16], ["RTX 4070 Ti", 12], ["RTX 4070 Super", 12], ["RTX 4070", 12], ["RTX 4060 Ti 16 GB", 16], ["RTX 4060 Ti 8 GB", 8], ["RTX 4060", 8]]],
+  ["RTX 30 series", [["RTX 3090 Ti", 24], ["RTX 3090", 24], ["RTX 3080 Ti", 12], ["RTX 3080 12 GB", 12], ["RTX 3080 10 GB", 10], ["RTX 3070 Ti", 8], ["RTX 3070", 8], ["RTX 3060 Ti", 8], ["RTX 3060 12 GB", 12], ["RTX 3060 8 GB", 8], ["RTX 3050 8 GB", 8]]],
+  ["RTX 20 series", [["RTX 2080 Ti", 11], ["RTX 2080 Super", 8], ["RTX 2080", 8], ["RTX 2070 Super", 8], ["RTX 2070", 8], ["RTX 2060 12 GB", 12], ["RTX 2060 Super", 8]]],
+  ["GTX 10 series", [["GTX 1080 Ti", 11], ["GTX 1080", 8], ["GTX 1070 Ti", 8], ["GTX 1070", 8]]],
+];
+const RAM_SIZES = [8, 16, 24, 32, 48, 64, 96, 128, 192, 256];
+const MAC_SIZES = [8, 16, 18, 24, 32, 36, 48, 64, 96, 128, 192, 256];
+
+// Writing speed, tokens a second, 4-bit, every expert on the card, 64K context loaded, one request at a time.
+// A 1,200-token reply, median of three; "filled" is behind 50,000 tokens of earlier text. Measured 4 Dec 2026.
+const SPEED_ALL_ON_CARD = {
+  "RTX 4090": { empty: 142.2, filled: 129.5, emptyDrafter: 172.8, filledDrafter: 148.4 },
+  "RTX 3090": { empty: 120.7, filled: 109.7, emptyDrafter: 169.0, filledDrafter: 145.8 },
+  "RTX 5090 Laptop": { empty: 123.3, filled: 111.6, emptyDrafter: 171.6, filledDrafter: 144.9 },
+};
+// The cliff: 4-bit, no drafter, RTX 3090 with a Core i9-10900K, empty context, 300-token replies, median of three. Measured 8 Dec 2026.
+const SPEED_EXPERTS_IN_RAM = { rig: "an RTX 3090 with a Core i9-10900K", points: [[0, 120.1], [8, 77.3], [20, 48.3], [41, 30.3]] };
+
+const TIERS = {
+  A: ["All on the card", "Everything that computes is on the card. The fastest arrangement."],
+  B: ["Some experts in memory", "Slower: each layer of experts moved to system memory costs speed."],
+  C: ["Token tables from SSD", "The lookup tables do not fit in memory and are read from the SSD as needed. Not measured."],
+  D: ["Experts from SSD", "Experts do not fit in memory either. Expect it to crawl. Not measured."],
+  X: ["Does not fit", ""],
+};
+const TIER_ORDER = "ABCDX";
+
+// ---- The arithmetic.
+function plan(m, quantId, context, drafter) {
+  const q = QUANTS[quantId];
+  const ctxGiB = context * (drafter ? CONTEXT.kibPerTokenWithDrafter : CONTEXT.kibPerToken) / KIB_PER_GIB;
+  const drafterGiB = drafter ? CONTEXT.drafterFixedGiB : 0;
+  const must = q.fixed + ctxGiB + drafterGiB;                 // has to be on the card (or, on a Mac, in memory)
+  const r = { quantId, context, drafter, q, ctxGiB, drafterGiB, must, card: {}, ram: {}, ssd: {} };
+  if (m.kind === "mac") {
+    const pool = m.ram - m.systemGiB;
+    r.cardTotal = 0; r.ramTotal = m.ram;
+    if (must > pool) return Object.assign(r, { tier: "X", why: `The shared layers and a ${CONTEXT_NAMES[context]} context store need ${must.toFixed(1)} GiB; ${pool.toFixed(1)} GiB is available.` });
+    let left = pool - must;
+    const exRam = Math.min(q.experts, left); left -= exRam;
+    const exSsd = q.experts - exRam;
+    const inRam = Math.min(q.input, left); left -= inRam;
+    const tbRam = exSsd > 0 ? 0 : Math.min(q.tables, left);
+    const tbSsd = q.tables - tbRam;
+    r.ram = { fixed: q.fixed, ctx: ctxGiB, drafter: drafterGiB, experts: exRam, input: inRam, tables: tbRam };
+    r.ssd = { experts: exSsd, tables: tbSsd };
+    r.layersInRam = 0;
+    r.tier = exSsd > 0.01 ? "D" : tbSsd > 0.01 ? "C" : "A";
+  } else {
+    const cardAvail = m.vram - m.cardFreeGiB, ramAvail = m.ram - m.systemGiB;
+    r.cardTotal = m.vram; r.ramTotal = m.ram;
+    if (must > cardAvail) return Object.assign(r, { tier: "X", why: `The shared layers and a ${CONTEXT_NAMES[context]} context store need ${must.toFixed(1)} GiB on the card; ${cardAvail.toFixed(1)} GiB is available.` });
+    const perLayer = q.experts / LAYERS_WITH_EXPERTS;
+    const layersOnCard = Math.min(LAYERS_WITH_EXPERTS, Math.floor((cardAvail - must) / perLayer));   // experts move a whole layer at a time
+    const exCard = layersOnCard * perLayer, exOff = q.experts - exCard;
+    let left = Math.max(0, ramAvail);
+    const inRam = Math.min(q.input, left); left -= inRam;
+    const exRam = Math.min(exOff, left); left -= exRam;
+    const exSsd = exOff - exRam;
+    const tbRam = exSsd > 0 ? 0 : Math.min(q.tables, left);
+    const tbSsd = q.tables - tbRam;
+    r.card = { fixed: q.fixed, ctx: ctxGiB, drafter: drafterGiB, experts: exCard };
+    r.ram = { experts: exRam, input: inRam, tables: tbRam };
+    r.ssd = { experts: exSsd, tables: tbSsd };
+    r.layersInRam = LAYERS_WITH_EXPERTS - layersOnCard;
+    r.tier = exSsd > 0.01 ? "D" : tbSsd > 0.01 ? "C" : r.layersInRam > 0 ? "B" : "A";
+  }
+  if ((r.tier === "C" || r.tier === "D") && !m.ssd) return Object.assign(r, { tier: "X", why: `${(r.ssd.experts + r.ssd.tables).toFixed(1)} GiB of the model does not fit in memory and would be read from disk on every token; without an SSD that is not workable.` });
+  return r;
+}
+const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+const COLUMNS = [["q4", true], ["q4", false], ["q3", true], ["q3", false]];
+
+// "Best" = the fastest arrangement first (tier A before B before C before D), then 4-bit before 3-bit, then the largest
+// context, then the drafter on (it was faster wherever it was measured).
+function best(m, tiers) {
+  for (const tier of tiers) for (const qid of ["q4", "q3"]) for (const context of [...CONTEXTS].reverse()) for (const drafter of [true, false]) {
+    const p = plan(m, qid, context, drafter);
+    if (p.tier === tier) return p;
+  }
+  return null;
+}
+function largest(m) {
+  for (const context of [...CONTEXTS].reverse()) {
+    const options = [];
+    for (const [qid, drafter] of COLUMNS) { const p = plan(m, qid, context, drafter); if (p.tier !== "X") options.push(p); }
+    if (options.length) return options.sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) || (a.quantId < b.quantId ? 1 : -1) || (b.drafter - a.drafter))[0];
+  }
+  return null;
+}
+
+// ---- The page.
+const $ = id => document.getElementById(id);
+const state = { kind: "nvidia", pick: null };
+function machine() {
+  const mac = state.kind === "mac";
+  const [name, vram] = mac ? ["Mac", 0] : $("card").value.split("|");
+  return { kind: state.kind, name, vram: +vram, ram: +$("ram").value, ssd: $("ssd").checked, cardFreeGiB: +$("cardfree").value || 0, systemGiB: +$("ramfree").value || 0 };
+}
+const label = p => `${p.q.name}, ${CONTEXT_NAMES[p.context]} context, drafter ${p.drafter ? "on" : "off"}`;
+function oneLine(p, m) {
+  if (p.tier === "X") return "";
+  if (m.kind === "mac") return p.tier === "A" ? "all in memory" : p.tier === "C" ? `${p.ssd.tables.toFixed(1)} GiB of token tables read from SSD` : `${p.ssd.experts.toFixed(1)} GiB of experts read from SSD`;
+  if (p.tier === "A") return "every expert on the card";
+  const bits = [`${p.layersInRam} of ${LAYERS_WITH_EXPERTS} expert layers off the card`];
+  if (p.ssd.tables > 0.01 && p.tier === "C") bits.push("token tables from SSD");
+  if (p.tier === "D") bits.push(`${p.ssd.experts.toFixed(1)} GiB of experts from SSD`);
+  return bits.join("; ");
+}
+function command(p, m) {
+  const parts = [`llama-server -m Qwen4-35B-A3B-${p.q.file}-00001-of-00002.gguf`, "-ngl 999 -fa on --jinja", `-c ${p.context}`, "-ot per_layer_token_embd=CPU"];
+  if (m.kind !== "mac" && p.layersInRam > 0) parts.push(`--n-cpu-moe ${p.layersInRam}`);
+  if (p.drafter) parts.push(`--spec-type draft-mtp --spec-draft-n-max ${DRAFTER_TOKENS}`);
+  return parts.join(" \\\n  ");
+}
+function speedNote(p, m) {
+  if (m.kind === "mac") return ["none", "No speed has been measured on a Mac for this model here."];
+  const s = SPEED_ALL_ON_CARD[m.name];
+  if (p.tier === "A" && p.quantId === "q4" && s) {
+    const e = p.drafter ? s.emptyDrafter : s.empty, f = p.drafter ? s.filledDrafter : s.filled;
+    return ["", `<b>Measured on this card:</b> ${e} tokens a second writing on an empty context, ${f} behind 50,000 tokens of earlier text (4-bit, drafter ${p.drafter ? "on" : "off"}, 64K context loaded, 4 Dec 2026). Speed falls as the context fills.`];
+  }
+  if (p.tier === "B" && p.quantId === "q4") {
+    const share = p.layersInRam / LAYERS_WITH_EXPERTS;
+    const near = SPEED_EXPERTS_IN_RAM.points.reduce((a, b) => Math.abs(b[0] / 41 - share) < Math.abs(a[0] / 41 - share) ? b : a);
+    const all = SPEED_EXPERTS_IN_RAM.points.map(([n, t]) => `${n} layers: ${t}`).join(", ");
+    return ["", `<b>Not measured for this exact setup.</b> The nearest measurement is on ${SPEED_EXPERTS_IN_RAM.rig}: with ${near[0]} expert layers in system memory it wrote ${near[1]} tokens a second, against ${SPEED_EXPERTS_IN_RAM.points[0][1]} with none (no drafter, empty context, 8 Dec 2026). The whole series, layers in memory to tokens a second: ${all}. Your processor and memory speed set this figure more than your card does.`];
+  }
+  return ["none", "No speed has been measured for this arrangement. It is predicted to load, by arithmetic; it has not been run."];
+}
+function bar(cls, total, segs) {
+  const used = segs.reduce((a, s) => a + s[1], 0), scale = Math.max(total, used);
+  const divs = segs.filter(s => s[1] > 0.005).map(([name, g, c]) => `<div class="${c}" style="width:${(100 * g / scale).toFixed(2)}%" title="${name}: ${g.toFixed(2)} GiB">${100 * g / scale > 9 ? name + " " + g.toFixed(1) : ""}</div>`).join("");
+  return `<div class="bar ${cls}" role="img" aria-label="${segs.map(s => `${s[0]} ${s[1].toFixed(1)} GiB`).join(", ")}">${divs}</div>
+    <p class="parts">${segs.filter(s => s[1] > 0.005).map(s => `${s[0]} ${s[1].toFixed(2)}`).join(" · ") || "nothing"} GiB</p>`;
+}
+function renderDetail(p, m) {
+  $("detail-title").textContent = `Where the model lives: ${label(p)}`;
+  if (p.tier === "X") { $("detail").innerHTML = `<p><b>Does not fit.</b> ${p.why}</p>`; return; }
+  let html = `<p><b>${TIERS[p.tier][0]}.</b> ${TIERS[p.tier][1]}</p>`;
+  if (m.kind !== "mac") {
+    const c = p.card;
+    html += `<div class="barhead"><span><b>Graphics card</b></span><span>${sum(c).toFixed(1)} of ${m.vram} GiB</span></div>` +
+      bar("", m.vram, [["Shared layers", c.fixed, "sh"], ["Context store", c.ctx, "cx"], ["Drafter", c.drafter, "mt"], ["Experts", c.experts, "ex"]]);
+    html += `<div class="barhead"><span><b>System memory</b></span><span>${sum(p.ram).toFixed(1)} of ${m.ram} GiB, ${m.systemGiB} kept for the system</span></div>` +
+      bar("ram", m.ram, [["Experts", p.ram.experts, "ex"], ["Input table", p.ram.input, "in"], ["Token tables", p.ram.tables, "tb"]]);
+  } else {
+    const r = p.ram;
+    html += `<div class="barhead"><span><b>Unified memory</b></span><span>${sum(r).toFixed(1)} of ${m.ram} GiB, ${m.systemGiB} kept for the system</span></div>` +
+      bar("ram", m.ram, [["Shared layers", r.fixed, "ex"], ["Context store", r.ctx, "ex"], ["Drafter", r.drafter, "ex"], ["Experts", r.experts, "ex"], ["Input table", r.input, "in"], ["Token tables", r.tables, "tb"]]);
+  }
+  if (sum(p.ssd) > 0.01) html += `<div class="barhead"><span><b>Read from SSD while running</b></span><span>${sum(p.ssd).toFixed(1)} GiB</span></div>` +
+      bar("ssd", sum(p.ssd), [["Experts", p.ssd.experts, "ex"], ["Token tables", p.ssd.tables, "tb"]]);
+  const [cls, text] = speedNote(p, m);
+  html += `<div class="speed ${cls}">${text}</div>`;
+  html += `<p style="margin-bottom:2px">Start it like this (files: ${p.q.fileGiB} GiB to download, plus the same folder's second part):</p><pre>${command(p, m)}</pre>`;
+  if (m.kind === "mac") html += `<p class="parts">On a Mac the card and the memory are one pool, so there is no expert setting to choose. Not run on a Mac here.</p>`;
+  $("detail").innerHTML = html;
+}
+function render() {
+  const m = machine();
+  const fast = best(m, ["A"]) || best(m, ["B"]) || best(m, ["C", "D"]), big = largest(m);
+  let cards = "";
+  if (!fast) cards = `<div class="panel"><h3>Best configuration</h3><div class="big">This machine cannot run Qwen4-35B-A3B under llama.cpp.</div><div class="sub">Even the smallest context does not fit. See the table for the reason at each size.</div></div>`;
+  else {
+    cards += `<div class="panel"><h3>Best configuration</h3><div class="big">${label(fast)}</div><div class="sub">${TIERS[fast.tier][0]}: ${oneLine(fast, m)}.</div></div>`;
+    if (big && (big.context !== fast.context || big.quantId !== fast.quantId))
+      cards += `<div class="panel"><h3>Largest context that still loads</h3><div class="big">${label(big)}</div><div class="sub">${TIERS[big.tier][0]}: ${oneLine(big, m)}. Slower.</div></div>`;
+  }
+  $("best").innerHTML = cards;
+  if (!state.pick || state.userPicked !== true) state.pick = fast ? [fast.quantId, fast.context, fast.drafter] : ["q4", CONTEXTS[0], false];
+  let rows = `<tr><th>Context</th>${COLUMNS.map(([q, d]) => `<th>${QUANTS[q].name}${d ? " + drafter" : ""}</th>`).join("")}</tr>`;
+  for (const context of CONTEXTS) {
+    rows += `<tr><td class="ctx">${CONTEXT_NAMES[context]}</td>`;
+    for (const [qid, drafter] of COLUMNS) {
+      const p = plan(m, qid, context, drafter), on = state.pick[0] === qid && state.pick[1] === context && state.pick[2] === drafter;
+      rows += `<td class="cell"><button class="t${p.tier}" aria-pressed="${on}" data-q="${qid}" data-c="${context}" data-d="${drafter ? 1 : 0}"><b>${TIERS[p.tier][0]}</b>${oneLine(p, m)}</button></td>`;
+    }
+    rows += "</tr>";
+  }
+  $("grid").innerHTML = rows;
+  $("legend").innerHTML = Object.entries(TIERS).filter(([k]) => k !== "X").map(([, [n, d]]) => `<span><b>${n}.</b> ${d}</span>`).join("");
+  renderDetail(plan(m, state.pick[0], state.pick[1], state.pick[2]), m);
+}
+function setKind(kind) {
+  state.kind = kind; state.userPicked = false;
+  $("kind-nvidia").setAttribute("aria-pressed", kind === "nvidia"); $("kind-mac").setAttribute("aria-pressed", kind === "mac");
+  for (const id of ["f-card", "f-cardfree"]) $(id).hidden = kind === "mac";
+  $("ram-label").textContent = kind === "mac" ? "Unified memory" : "System memory";
+  const sizes = kind === "mac" ? MAC_SIZES : RAM_SIZES, keep = kind === "mac" ? 16 : 32;
+  $("ram").innerHTML = sizes.map(g => `<option value="${g}"${g === keep ? " selected" : ""}>${g} GB</option>`).join("");
+  $("ramfree").value = kind === "mac" ? DEFAULTS.macSystemGiB : DEFAULTS.systemGiB;
+  render();
+}
+function evidence() {
+  const rows = [
+    ["Experts on the card, 4-bit", `${QUANTS.q4.experts} GiB`, "measured", "Card memory with every expert on the card, less card memory with none, same context. RTX 3090, 8 Dec 2026. The file holds 16.77 GiB; one layer of it belongs to the drafter."],
+    ["Shared layers, output and working buffers, 4-bit", `${QUANTS.q4.fixed} GiB`, "measured", "Card memory with no experts on the card, less the context store."],
+    ["Context store per token", `${CONTEXT.kibPerToken} KiB`, "measured", "Card memory at 8K, 16K, 32K, 64K and 128K contexts; a straight line within 0.3 %. The same slope held to 512K with experts off the card."],
+    ["Context store per token, drafter on", `${CONTEXT.kibPerTokenWithDrafter} KiB`, "measured", "The same sweep with the built-in MTP drafter at 2 tokens a step."],
+    ["Drafter, fixed part", `${CONTEXT.drafterFixedGiB} GiB`, "measured", "Difference between the two sweeps at zero context."],
+    ["Per-layer token tables", `${QUANTS.q4.tables} GiB`, "measured", "A file of their own, byte-identical in the 4-bit and 3-bit releases. The server's own memory stayed near 1 GiB with them mapped, so they are read as needed."],
+    ["256K context on a 24 GB card", "fails, then loads", "measured", "Fails with every expert on the card. Loads with 8 of 41 expert layers in system memory, at 77 tokens a second against 120."],
+    ["512K context on a 24 GB card", "loads", "measured", "Only with every expert in system memory: 29 tokens a second, 16.3 GiB of card memory."],
+    ["3-bit sizes", `${QUANTS.q3.experts} and ${QUANTS.q3.fixed} GiB`, "derived", "From the published 3-bit file's layout, scaled the way the 4-bit file's layout relates to its measurement. The 3-bit file has not been run here."],
+    ["Card memory left free", `${DEFAULTS.cardFreeGiB} GiB`, "assumed", "The measured runs worked with 0.6 to 0.8 GiB free on 24 GB cards. A card that also drives a desktop needs more."],
+    ["Memory kept for the system", `${DEFAULTS.systemGiB} GiB`, "assumed", "Not measured. Raise it if the machine does anything else."],
+    ["Macs", "same arithmetic", "assumed", "One pool instead of card plus memory. Same files, same context cost per token. Nothing here was run on a Mac."],
+    ["Arrangements that read from SSD", "predicted", "assumed", "Never run here. The engine maps the files, so it should load; the speed is unknown and may be unusable."],
+  ];
+  $("evidence").innerHTML = `<tr><th>Number</th><th>Value</th><th>Basis</th><th>Where it comes from</th></tr>` +
+    rows.map(([a, b, c, d]) => `<tr><td>${a}</td><td class="n">${b}</td><td><span class="tag">${c}</span></td><td>${d}</td></tr>`).join("");
+}
+$("card").innerHTML = CARDS.map(([group, list]) => `<optgroup label="${group}">${list.map(([n, v]) => `<option value="${n}|${v}"${n === "RTX 3090" ? " selected" : ""}>${n} (${v} GB)</option>`).join("")}</optgroup>`).join("");
+$("cardfree").value = DEFAULTS.cardFreeGiB;
+$("kind-nvidia").onclick = () => setKind("nvidia"); $("kind-mac").onclick = () => setKind("mac");
+for (const id of ["card", "ram", "ssd", "cardfree", "ramfree"]) $(id).addEventListener("input", () => { state.userPicked = false; render(); });
+$("grid").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.pick = [b.dataset.q, +b.dataset.c, b.dataset.d === "1"]; state.userPicked = true; render();
+});
+evidence(); setKind("nvidia");
+</script>
+</body>
+</html>
