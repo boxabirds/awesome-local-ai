@@ -89,7 +89,7 @@
     "Magnitude",
     "prefill chunk size; KV bytes per token; whether this model gets the 8-bit and 4-bit KV codec in practice; its container image",
     {
-     "t": "~~everything but two requests: a grid, callers, windows, SSD streaming, the tuning's effect ; a sweep on a 24 GB card at large windows (being prepared)~~ (superseded 12 Dec: sweeps on an RTX 3090 and a DGX Spark are in Appendix A) why reading falls and the next turn lengthens past a 69K fill on the RTX 3090; why the 524,288 window was unusable on the DGX Spark under a 100,000 MB limit; the 4- and 8-caller failures on the RTX 3090; SSD streaming (never forced); the standard 4-bit GGUF it also loads; quality.",
+     "t": "~~everything but two requests: a grid, callers, windows, SSD streaming, the tuning's effect ; a sweep on a 24 GB card at large windows (being prepared)~~ (superseded 12 Dec: sweeps on an RTX 3090 and a DGX Spark are in Appendix A) why reading falls and the next turn lengthens past a 69K fill on the RTX 3090; why the 524,288 window was unusable on the DGX Spark under a 100,000 MB limit; the 4- and 8-caller failures on the RTX 3090; SSD streaming (never forced); ~~the standard 4-bit GGUF it also loads~~ (12 Dec: UD-IQ4_XS measured at a 32K window, A.1 and A.17; larger windows and the fine-tune's file in progress); drafter acceptance, which 0.3.22 does not report; quality.",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     }
    ],

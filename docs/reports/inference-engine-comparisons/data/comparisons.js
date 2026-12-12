@@ -1964,7 +1964,7 @@
     "Unsloth GGUF (UD-IQ4_XS and others)",
     "about 4.3 for IQ4_XS [I: 29.8 GiB file]",
     {
-     "t": "llama.cpp, Strata, qwen4_fast (repacked without loss [D]), Maya, Basalt-Ada (converted), Magnitude (some) Also tqLLM, as it is, and Splash [D; tqLLM M 11 Dec].",
+     "t": "llama.cpp, Strata, qwen4_fast (repacked without loss [D]), Maya, Basalt-Ada (converted), Magnitude (some) Also tqLLM, as it is, and Splash [D; tqLLM M 11 Dec]. Magnitude reads UD-IQ4_XS in place [M 12 Dec, A.17].",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     "the one file several engines share: our like-for-like comparisons use it"

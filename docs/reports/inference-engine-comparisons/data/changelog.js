@@ -145,6 +145,27 @@
     "**MTPLX: a pack's MTP depth ceiling is not the depth it is served at.** Two packs of one architecture declare `mtp_depth_max` 2 (built locally with Forge) and 3 (the makers' published pack), yet both were launched at depth 2 **[M 12 Dec, the engines' command lines]**: MTPLX 3.0.1 launches at a pack's `mtp_depth_default`, else a per-family default (2 for Qwen4 MoE), and an explicit `--depth` overrides both **[S MTPLX 3.0.1 `server/openai.py`, `commands/public.py`, `commands/forge.py`]**. Its comment cites a measured 22 % loss when a pack ran at its ceiling **[D source comment]**. Graft consequence: keep the speculative depth a measured, per-pack default with an explicit override, not the deepest head available",
     "source reading, MTPLX 3.0.1; the launch depths measured by us, M5 Max, 12 Dec 2026"
    ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**Strata 0.2.29 with its MTP drafter on: the RTX 3090 grid complete.** Unsloth UD-IQ4_XS, int8 KV, its own 375 MB drafter file beside the model: 23 of 25 configurations passed; 1M with 4 callers and 512K with 8 did not load. One caller at an 8K fill writes 216 to 241 tok/s across windows of 8K to 1M against 171 to 186 with the drafter off (9 to 10 Dec), and the next turn takes 0.06 to 0.08 s against 0.25 to 0.47 s. With 2 or more callers its writing equals the drafter-off rows (32K window: 258 against 257 at 2 callers, 365 against 370 at 4), as its makers' rule that MTP runs only while one slot is active predicts [S `qwen4_family.py`]; its run config reads `drafting: off` in every configuration, one caller included, so it does not show this [M 12 Dec]. The like-for-like cell (32K window, 8K fill, one caller; read / write / next turn): qwen4_fast 5,396 / 291.1 / 0.29 s [M 10 Dec]; Strata drafter on 4,337 / 241.3 / 0.06 s [M 12 Dec]; drafter off 4,389 / 185.6 / 0.30 s [M 9 Dec]; tqLLM 4,454 / 173.3 / 0.21 s [M 11 Dec]. A.1's Strata row is completed and A.17 added. Graft consequence for D1: reading a standard file does not settle which drafter runs; with a third-party GGUF Strata serves through its `.strata` engine and needs its own drafter file, and runs drafter-off silently without it, so an engine should say at start which drafter it runs, and a benchmark should refuse a drafter it cannot see (our grid now does). The relabelling of the earlier drafter-off rows is in the row above of this date and is not repeated",
+    "Our grid on an RTX 3090, 12 Dec 2026, and its check of Strata's run config and engine command line in each configuration; the drafter-off grid of 9 to 10 Dec"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**Magnitude 0.3.22 reads a third-party GGUF.** It accepted the Unsloth UD-IQ4_XS and the fine-tune's IQ4_XS and runs them in place; its drafter setting `auto` chose, for both, its own DFlash2 drafter, trained on the base model, over the files' built-in MTP heads. First cell on an RTX 3090 (32K window, 8K fill, one caller): reading 4,770, writing 153.5, next turn 0.07 s, 23,112 MiB on the card, against its own NVFP4 pack's 4,102 / 150.2 / 0.07 s, 23,164 MiB [M 11 Dec]. Placement as it states it: at 32K \"Fits in GPU\", yet 20.6 GB on the card and 11.7 GB in system memory; at 1M 12.3 GB on the card and 20 GB in system memory [M 12 Dec, its log]. Drafter acceptance: **not found**; 0.3.22 reports none in its logs, usage database, CLI or API documents (searched 12 Dec); only its evaluation harness counts it, in source. The rest of the UD-IQ4_XS sweep is in progress, and the fine-tune's sweep is queued behind it. Folded into A.1, A.17, the weights table and Magnitude's gaps",
+    "Our grid on an RTX 3090, 12 Dec 2026 (first configuration); the engine's log; its NVFP4 pack's grid of 11 Dec"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**Section 7.4 and D1: Magnitude moves to grade 1 for GGUF input.** It had been listed among \"other engines with their own packs\", not looked at. It now has its own row in the fine-tune table: it reads the fine-tune's standard GGUF as it is (accepted 12 Dec, the day after the fine-tune appeared; its run there not yet measured), and its drafter for the fine-tune is the base model's DFlash2, so the run will test whether a base-model drafter carries over. D1's grade 1 list names it",
+    "As the row above"
+   ]
   }
  ]
 };

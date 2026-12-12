@@ -28,7 +28,8 @@
     "qwen4fast",
     "tqllm",
     "splash",
-    "mtplx"
+    "mtplx",
+    "magnitude"
    ],
    "experiments": [],
    "evidenceBasis": "speed",
@@ -36,7 +37,7 @@
    "addedConsequence": {
     "from": "12 Dec 2026",
     "date": "12 Dec",
-    "text": "Stated more sharply after a fine-tune of the model appeared (section 7.4): **the engine's primary input is a standard file; any private pack is a cache the engine builds itself on the user's machine.** Engines fall into three grades. (1) Reads standard files: llama.cpp, tqLLM, Splash, qwen4_fast, Strata's GGUF engine, and the MLX engines for MLX checkpoints. (2) A private pack with a converter the user can run: MTPLX (its converter built a pack of the fine-tune here, reading about 20 GB resident where its own estimate was 143 GB). (3) A private pack made by the engine's makers only: Aldrise, as far as we read. Grade 1 ran the fine-tune the day it appeared, grade 2 after one build, grade 3 not at all. A caveat goes with it: drafters and MTP heads are fitted to a model, so loading a fine-tune does not guarantee the speed-up carries over. The first evidence is that it did, for one fine-tune on three engines [M 12 Dec, section 7.4]."
+    "text": "Stated more sharply after a fine-tune of the model appeared (section 7.4): **the engine's primary input is a standard file; any private pack is a cache the engine builds itself on the user's machine.** Engines fall into three grades. (1) Reads standard files: llama.cpp, tqLLM, Splash, qwen4_fast, Strata's GGUF engine, Magnitude (a GGUF in place, beside its own pack; added 12 Dec), and the MLX engines for MLX checkpoints. (2) A private pack with a converter the user can run: MTPLX (its converter built a pack of the fine-tune here, reading about 20 GB resident where its own estimate was 143 GB). (3) A private pack made by the engine's makers only: Aldrise, as far as we read. Grade 1 ran the fine-tune the day it appeared, grade 2 after one build, grade 3 not at all. A caveat goes with it: drafters and MTP heads are fitted to a model, so loading a fine-tune does not guarantee the speed-up carries over. The first evidence is that it did, for one fine-tune on three engines [M 12 Dec, section 7.4]. **Added 12 Dec, later:** reading a standard file does not settle which drafter runs. Given a third-party GGUF, Strata 0.2.29 serves it through its own `.strata` engine and runs with its MTP drafter only if a separate 375 MB file of its own sits beside the model; without it the drafter is off and only its run config says so [M 12 Dec, A.17]. Magnitude, given the same file, picks its own base-model drafter over the file's MTP head [M 12 Dec]. So the engine should say at start which drafter it runs and why, and a benchmark should refuse a configuration whose drafter it cannot see running (our grid now does)."
    },
    "takenFromAdded": "tqLLM and Splash (standard files converted in memory at load) and MTPLX's converter, added 12 Dec"
   },
@@ -883,6 +884,24 @@
   },
   {
    "cells": [
+    "Magnitude 0.3.22",
+    "1 for GGUF input: it reads a standard GGUF in place, as well as its own NVFP4 pack",
+    "the fine-tune's IQ4_XS GGUF, as it is: Magnitude accepted the file and its drafter setting `auto` chose its own DFlash2 drafter, trained on the base model, over the file's built-in MTP head [M 12 Dec]. The same route ran the base model's Unsloth UD-IQ4_XS at its pack's speed (A.17)",
+    {
+     "t": "accepted, not yet measured: its sweep on an RTX 3090 is queued behind the base model's GGUF sweep",
+     "st": "not-measured"
+    },
+    {
+     "t": "sweep in progress. Its drafter is the base model's, so this asks whether a base-model drafter carries over, as qwen4_fast's did",
+     "st": "not-measured"
+    }
+   ],
+   "engines": [
+    "magnitude"
+   ]
+  },
+  {
+   "cells": [
     "MTPLX 3.0.1",
     "2: private pack, user-run converter",
     "no pack existed. We built one from the original checkpoint with its converter and its named recipe for this model family (\"Optimized Quality\": 8-bit body, 4-bit n-gram table, 8-bit MTP head). The converter trains nothing. Output 8.578 bits a weight, 49 GiB; resident memory peaked at 20.4 GB where its own estimate was 143 GB (source size times 1.35) [M 12 Dec, M5 Max]",
@@ -921,7 +940,7 @@
   },
   {
    "cells": [
-    "Other engines with their own packs (sushi, Strata's pack engine, Magnitude, Perence)",
+    "Other engines with their own packs (sushi, Strata's pack engine, Perence)",
     {
      "t": "whether a user can build their packs was not read for this question",
      "st": "pending"
@@ -942,7 +961,6 @@
    "engines": [
     "sushi",
     "strata",
-    "magnitude",
     "perence"
    ],
    "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"

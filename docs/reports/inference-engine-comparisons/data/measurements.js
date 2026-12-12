@@ -109,18 +109,21 @@
   {
    "cells": [
     "Strata 0.2.29, UD-IQ4_XS",
-    "KV int8, MTP drafter: Strata's own 375 MB `Qwen4-35B-A3B-MTP.strata` placed beside the model, served by its `.strata` engine with `--mtp` and `--spec 3`; thinking off",
-    "4,130 at 8K (a 4K fill in an 8K window; the rest of the grid in progress)",
-    "237 at 8K (drafts accepted 310 of 490 in that 600-token reply)",
-    "0.06 s / -",
+    "KV int8, MTP drafter: Strata's own 375 MB `Qwen4-35B-A3B-MTP.strata` placed beside the model, served by its `.strata` engine with `--mtp` and `--spec 3`; thinking off. 25 configurations (windows 8K to 1M, 1 to 8 callers), 23 passed. Its makers say MTP is used only while one slot is active [S `strata_control/qwen4_family.py`]; its run config reads `drafting: off` in every configuration, one caller included, so the config does not show whether MTP is drafting [M 12 Dec, the grid's check of each configuration]",
+    "131,072 window: 4,283 / 4,846 at 34K / 4,272 at 127K. First cell, a 4K fill in an 8K window: 4,129",
     {
-     "t": "sweep in progress",
-     "st": "not-measured"
+     "t": "131,072 window: 235 / 211 at 34K / 115 at 127K (that cell's per-caller figure is 248; the two disagree, not looked into). One caller at an 8K fill across windows 8K to 1M: 216 to 241 against 171 to 186 drafter off (measured 9 to 10 Dec, same windows; the 8K window holds a 4K fill). First cell: 237 (drafts accepted 310 of 490 in that 600-token reply)",
+     "marks": [
+      {
+       "st": "not-measured",
+       "what": "drafter acceptance outside the first cell",
+       "basis": "The grid rows do not record acceptance; it was read from the engine's log for the first cell only."
+      }
+     ]
     },
-    {
-     "t": "sweep in progress",
-     "st": "not-measured"
-    },
+    "0.06 s / 0.09 s (drafter off: 0.37 s / 0.49 s, same window)",
+    "235 / 247 / 325 / 340 at a 131,072 window and 8K conversations (drafter off, same window: 182 / 247 / 345 / 347). With 2 or more callers writing equals the drafter-off rows (32,768 window: 258 against 257 at 2 callers, 365 against 370 at 4), as its makers' one-slot rule predicts",
+    "1M with 1 and 2 callers; 1M with 4 and 512K with 8 did not load. 1M at a 1,024K fill: 1,972 read, 105 write, next turn 0.33 s",
     "12 Dec"
    ],
    "engines": [
@@ -392,6 +395,36 @@
     "magnitude"
    ],
    "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Magnitude 0.3.22, Unsloth UD-IQ4_XS read in place (a third-party GGUF, not its pack)",
+    "its published image; drafter `auto`, which chose its own DFlash2 drafter, trained on the base model, over the file's built-in MTP head; thinking off; temperature 1, prose; 32,768 window. Placement it states: at 32K \"Fits in GPU\", yet 20.6 GB on the card and 11.7 GB in system memory; at 1M \"Streams from RAM\", 12.3 GB on the card and 20 GB in system memory, 52 % of experts allowed on the card [M 12 Dec, the engine's own log]. Load 2 min 29 s, the first load of this file",
+    "4,770 / 4,343 at 17K / 3,590 at 29K (its NVFP4 pack, same cells: 4,102 / 3,682 / 2,940)",
+    {
+     "t": "154 / 146 at 17K / 150 at 29K (its NVFP4 pack: 150 / 155 / 146)",
+     "marks": [
+      {
+       "st": "not-found",
+       "what": "drafter acceptance",
+       "basis": "Magnitude 0.3.22 reports none. Searched 12 Dec: its logs (`inference.log`, `service.log`), its usage database, its CLI and its API documents. Only its evaluation harness counts acceptance, in source, not in the image."
+      }
+     ]
+    },
+    "0.07 s / 0.10 s at 29K",
+    {
+     "t": "sweep in progress",
+     "st": "not-measured"
+    },
+    {
+     "t": "sweep in progress (32K window done; 131K to 1M, then 2, 4, 8 callers, running)",
+     "st": "not-measured"
+    },
+    "12 Dec"
+   ],
+   "engines": [
+    "magnitude"
+   ]
   }
  ]
 };
@@ -2114,6 +2147,111 @@
     "splash"
    ],
    "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  }
+ ]
+};
+
+  IEC.data.tables["m-3090-drafters"] = {
+ "id": "m-3090-drafters",
+ "title": "A.17 One caller with a drafter on an RTX 3090: one cell, six setups",
+ "columns": [
+  "Engine, version, file",
+  "Drafter",
+  "Read tok/s",
+  "Write tok/s",
+  "Next turn",
+  "Card memory",
+  "Date"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "Measured by us on the grid: 32,768 window, an 8K-token conversation (8,321 to 8,325 tokens), one caller, thinking off, temperature 1, prose, one sample per cell"
+ },
+ "rows": [
+  {
+   "cells": [
+    "qwen4_fast with our prefix-cache change (the series of 10 Dec; the record labels it 0.3.1), UD-IQ4_XS repacked",
+    "its block drafter (hybrid); KV int8",
+    "5,396",
+    "291.1",
+    "0.29 s",
+    "20,980 MiB",
+    "10 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "Strata 0.2.29, UD-IQ4_XS (served by its `.strata` engine)",
+    "MTP: its own 375 MB `.strata` file beside the model; KV int8",
+    "4,337",
+    "241.3",
+    "0.06 s",
+    "21,438 MiB",
+    "12 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
+    "Strata 0.2.29, UD-IQ4_XS",
+    "no MTP drafter (its suffix lookup on); KV int8",
+    "4,389",
+    "185.6",
+    "0.30 s",
+    "20,484 MiB",
+    "9 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
+    "tqLLM 3.1.0, UD-IQ4_XS as it is",
+    "the model's MTP head, exact mode; KV auto",
+    "4,454",
+    "173.3",
+    "0.21 s",
+    "22,242 MiB",
+    "11 Dec"
+   ],
+   "engines": [
+    "tqllm"
+   ]
+  },
+  {
+   "cells": [
+    "Magnitude 0.3.22, UD-IQ4_XS read in place",
+    "its own DFlash2, trained on the base model (chosen by `auto` over the file's MTP head)",
+    "4,770",
+    "153.5",
+    "0.07 s",
+    "23,112 MiB",
+    "12 Dec"
+   ],
+   "engines": [
+    "magnitude"
+   ]
+  },
+  {
+   "cells": [
+    "Magnitude 0.3.22, its NVFP4 pack",
+    "the same DFlash2",
+    "4,102",
+    "150.2",
+    "0.07 s",
+    "23,164 MiB",
+    "11 Dec"
+   ],
+   "engines": [
+    "magnitude"
+   ]
   }
  ]
 };
