@@ -19,6 +19,55 @@
 #      for Flash-Next, a 30 GB n-gram table. Its own CLI already knows how to
 #      validate, resume and delta-update that cache, so this adapter asks
 #      MTPLX rather than reimplementing the checks.
+#
+# That is how the MTPLX 2.x combinations install, and it is unchanged. A
+# combination written for MTPLX 3 opts into three further things, each by
+# setting a variable; a combination that sets none of them installs exactly as
+# before:
+#
+#   MTPLX_VERSION   an exact version. MTPLX is then installed at that version
+#                   into the install root (the same `uv tool install`, pointed
+#                   there), and that copy is the one the launcher runs. The
+#                   machine's own `mtplx`, which other combinations use, is
+#                   neither used nor changed.
+#   MODEL_FILES     the pack's large files, one "path|bytes|sha256" record per
+#                   line, with MODEL_REVISION (a Hub commit). The pack is then
+#                   a plain folder, <org>/<repo>@<first 12 of the commit>/,
+#                   and it is looked for before anything is fetched: in the
+#                   machine's models folder (MTPLX_MODELS_DIR, default
+#                   $HOME/models), where it is used in place at the listed
+#                   sizes with nothing downloaded or hashed; then in this
+#                   backend's own pack cache (MTPLX_PACK_CACHE); and only then
+#                   downloaded there, hash-verified. Nothing is built: the
+#                   Forge path below is for 2.x models with no published pack.
+#   MTPLX_DRAFTER   MTPLX 3 downloads an optional block drafter by itself the
+#                   first time a model is served. `install` (the default when
+#                   MODEL_FILES is set) lets it do that during the installer's
+#                   own smoke test and at no other time; `none` never. The
+#                   launcher serves with --offline in both cases, so nothing
+#                   is fetched while a benchmark runs.
+#
+# Three more, each inert when unset:
+#
+#   MTPLX_SESSION_CACHE   MTPLX 3's persistent session cache on SSD
+#                   (`mtplx serve --ssd-session-cache`): off, on or write-only.
+#                   Unset, the flag is not passed and MTPLX's own default (on)
+#                   applies. SESSION_CACHE=<mode> overrides it for one start.
+#   MTPLX_FIXED_EFFORT   the one reasoning effort this combination is served at.
+#                   The launcher then passes it whatever REASONING_EFFORT the
+#                   caller set, and says so when the two differ: a combination
+#                   that exists to be run at one effort is run at it by every
+#                   caller, a benchmark harness with its own default included.
+#   MTPLX_LOCAL_PACK_REL   the pack is BUILT ON THE MACHINE (MTPLX Forge), not
+#                   published: its folder beneath the models folder
+#                   (MTPLX_MODELS_DIR). With MODEL_FILES it is used there when
+#                   every listed file is present at its size and SHA-256
+#                   (hashed at install: a size cannot tell two packs of one
+#                   architecture apart). It is never downloaded and never built
+#                   by the installer: when it is absent the installer stops and
+#                   prints the combination's MTPLX_LOCAL_PACK_HOWTO. No
+#                   MODEL_REVISION is needed; MODEL_SOURCE_REPO and
+#                   MODEL_SOURCE_REVISION name what it was built from.
 
 BACKEND_NEEDS_BUILD_TOOLS=0
 BACKEND_NEEDS_HF=0
@@ -28,7 +77,7 @@ BACKEND_REQUIRED_VARS="MODEL_REPO"
 
 # The column layout of this backend's profiles.tsv. Recorded in the manifest so
 # a reader can tell the shapes apart without guessing from the header comment.
-PROFILE_SCHEMA="name|ctx|mtp_depth|effort|max_tokens|need_mib|summary"
+PROFILE_SCHEMA="${PROFILE_SCHEMA:-name|ctx|mtp_depth|effort|max_tokens|need_mib|summary}"
 
 # No KV-type switch to guard: MTPLX quantises its own KV cache per profile.
 SAFE_KV_TYPES="${SAFE_KV_TYPES:-n/a}"
@@ -40,9 +89,113 @@ MIN_MTPLX_VERSION="${MIN_MTPLX_VERSION:-2.10.0}"
 MTPLX_BIN=""
 MTPLX_CACHE_DIR=""
 
+# ---- MTPLX 3 opt-ins (see the header) -------------------------------------
+MTPLX_VERSION="${MTPLX_VERSION:-}"
+# The Python the pinned install uses; a combination names the one its pinned
+# wheel was published for.
+MTPLX_PYTHON="${MTPLX_PYTHON:-}"
+# Where the pinned copy goes, beneath the install root.
+MTPLX_TOOL_DIR_REL="mtplx-tool"
+MTPLX_TOOL_BIN_REL="bin"
+MTPLX_BIN_REL=""        # set when a pinned copy is installed; the launcher runs $ROOT/<this>
+
+MTPLX_MODELS_DIR_REL="models"
+MTPLX_PACK_CACHE_REL="${MTPLX_PACK_CACHE_REL:-.cache/awesome-local-ai/mtplx-packs}"
+MTPLX_SHORT_REV_LEN=12
+MTPLX_BYTES_PER_KB=1024
+MTPLX_KB_PER_MIB=1024
+# Small files a pack cannot be served without; the large ones are MODEL_FILES.
+MTPLX_PACK_REQUIRED_FILES="config.json mtplx_runtime.json model.safetensors.index.json"
+MTPLX_PACK_REL=""       # <org>/<repo>@<short revision>, set by backend_fetch_model for a pinned pack
+MTPLX_PACK_FILES=""     # its large files, space-separated
+
+MTPLX_DRAFTER_POLICIES="install none"
+MTPLX_DRAFTER="${MTPLX_DRAFTER:-}"
+
+# `mtplx serve --ssd-session-cache {off,on,write-only}` (MTPLX 3.0.0 and 3.0.1, their own --help).
+MTPLX_SESSION_CACHE_MODES="off on write-only"
+MTPLX_SESSION_CACHE="${MTPLX_SESSION_CACHE:-}"
+MTPLX_FIXED_EFFORT="${MTPLX_FIXED_EFFORT:-}"
+MTPLX_LOCAL_PACK_REL="${MTPLX_LOCAL_PACK_REL:-}"
+# 1 (the default) hashes a locally built pack at install; 0 accepts it on its sizes alone, and the install says so.
+MTPLX_LOCAL_PACK_HASH="${MTPLX_LOCAL_PACK_HASH:-1}"
+
+declare -F hf_pinned_state >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/hf.sh"
+
+# What the launcher needs that the generic manifest does not carry. Only the
+# keys a combination opted into are written, so a 2.x manifest is unchanged.
+backend_manifest_extra() {
+  local v wrote=0
+  for v in MTPLX_BIN_REL MTPLX_VERSION MTPLX_PACK_REL MTPLX_PACK_FILES MTPLX_MODELS_DIR_REL MTPLX_PACK_CACHE_REL \
+           MTPLX_DRAFTER MTPLX_SESSION_CACHE MTPLX_FIXED_EFFORT MTPLX_LOCAL_PACK_REL; do
+    case "$v" in
+      MTPLX_MODELS_DIR_REL|MTPLX_PACK_CACHE_REL) [[ -n "$MTPLX_PACK_REL" ]] || continue ;;
+      *) [[ -n "${!v:-}" ]] || continue ;;
+    esac
+    if (( ! wrote )); then echo; echo "# mtplx backend (lib/mtplx.sh)"; wrote=1; fi
+    printf '%s=%q\n' "$v" "${!v}"
+  done
+}
+
 # ---- install --------------------------------------------------------------
 
-ensure_backend() { ensure_mtplx; }
+ensure_backend() {
+  _mtplx_check_settings
+  if [[ -n "$MTPLX_VERSION" ]]; then ensure_mtplx_pinned; else ensure_mtplx; fi
+}
+
+# A setting the server would refuse is refused here, before anything is installed or loaded.
+_mtplx_check_settings() {
+  if [[ -n "$MTPLX_SESSION_CACHE" ]] && [[ " ${MTPLX_SESSION_CACHE_MODES} " != *" ${MTPLX_SESSION_CACHE} "* ]]; then
+    err "MTPLX_SESSION_CACHE='${MTPLX_SESSION_CACHE}' is not one of: ${MTPLX_SESSION_CACHE_MODES}."
+  fi
+  if [[ -n "$MTPLX_FIXED_EFFORT" && -n "${REASONING_EFFORTS:-}" ]] \
+     && [[ " ${REASONING_EFFORTS} " != *" ${MTPLX_FIXED_EFFORT} "* ]]; then
+    err "MTPLX_FIXED_EFFORT='${MTPLX_FIXED_EFFORT}' is not one of this combination's REASONING_EFFORTS: ${REASONING_EFFORTS}."
+  fi
+  return 0
+}
+
+# The first word after "mtplx" that looks like a version: "mtplx 3.0.0", or
+# "mtplx <display name> (3.0.0)" as a pre-release prints.
+_mtplx_version_of() {
+  "$1" --version 2>/dev/null | tr -d '\r()' | awk '{print $NF}'
+}
+
+# MTPLX at exactly MTPLX_VERSION, in the install root. Idempotent: a copy
+# already there at that version is used and uv is not run. A wheel install:
+# nothing is compiled.
+ensure_mtplx_pinned() {
+  info "Ensuring MTPLX ${MTPLX_VERSION} in the install root..."
+  local bin="${INSTALL_ROOT}/${MTPLX_TOOL_BIN_REL}/mtplx" ver=""
+  [[ -x "$bin" ]] && ver="$(_mtplx_version_of "$bin")"
+  if [[ "$ver" != "$MTPLX_VERSION" ]]; then
+    need_cmd uv || err \
+      "MTPLX installs via uv, which is not on PATH.
+       Install it with:  curl -LsSf https://astral.sh/uv/install.sh | sh
+       then re-run this installer."
+    info "Installing mtplx==${MTPLX_VERSION} (uv tool install, into ${INSTALL_ROOT})..."
+    local py=(); [[ -n "$MTPLX_PYTHON" ]] && py=(--python "$MTPLX_PYTHON")
+    UV_TOOL_DIR="${INSTALL_ROOT}/${MTPLX_TOOL_DIR_REL}" UV_TOOL_BIN_DIR="${INSTALL_ROOT}/${MTPLX_TOOL_BIN_REL}" \
+      uv tool install --force ${py[@]+"${py[@]}"} "mtplx==${MTPLX_VERSION}" \
+      || err "uv tool install mtplx==${MTPLX_VERSION} failed."
+    [[ -x "$bin" ]] || err "uv reported success but there is no mtplx at ${bin}."
+    ver="$(_mtplx_version_of "$bin")"
+    [[ "$ver" == "$MTPLX_VERSION" ]] || err \
+      "The installed MTPLX reports version '${ver:-nothing}', expected ${MTPLX_VERSION}.
+       Run it directly to see why:  ${bin} --version"
+  fi
+  _version_ge "$ver" "$MIN_MTPLX_VERSION" || err \
+    "MTPLX_VERSION=${MTPLX_VERSION} is older than this combination's MIN_MTPLX_VERSION=${MIN_MTPLX_VERSION}."
+  MTPLX_BIN="$bin"; MTPLX_BIN_REL="${MTPLX_TOOL_BIN_REL}/mtplx"
+  ok "MTPLX ${ver} at \$ROOT/${MTPLX_BIN_REL} (pinned; the machine's own mtplx is not used)"
+
+  if ! "$MTPLX_BIN" hardware >/dev/null 2>&1; then
+    err "'mtplx hardware' reports this machine is not eligible for MLX acceleration.
+       Run it directly to see why:  ${MTPLX_BIN} hardware"
+  fi
+  ok "MLX acceleration eligible."
+}
 
 ensure_mtplx() {
   info "Ensuring MTPLX..."
@@ -99,6 +252,17 @@ BACKEND_MTP_INTERNAL=1
 backend_install_summary() {
   local size="-"
   [[ -d "${MODEL_ARTIFACT:-}" ]] && size="$(du -sh "$MODEL_ARTIFACT" 2>/dev/null | cut -f1)"
+  if [[ -n "$MTPLX_PACK_REL" ]]; then
+    printf '  %-11s %s  (%s)\n' "Model pack" "$MTPLX_PACK_REL" "$size"
+    printf '  %-11s %s\n' "Found in" "${MTPLX_PACK_WHERE:-?}"
+    printf '  %-11s %s\n' "Verified" "${MTPLX_PACK_VERIFIED:-?}"
+    printf '  %-11s %s\n' "MTP head" "inside the pack, verified by 'mtplx inspect --require-mtp'"
+    case "$MTPLX_DRAFTER" in
+      install) printf '  %-11s %s\n' "Drafter" "optional; MTPLX may fetch it during the installer's smoke test, never at run time" ;;
+      none)    printf '  %-11s %s\n' "Drafter" "none: served with --no-drafter" ;;
+    esac
+    return 0
+  fi
   printf '  %-11s %s  (%s)\n' "Model pack" "$(basename "${MODEL_ARTIFACT:-?}")" "$size"
   printf '  %-11s %s\n' "MTP head" "inside the pack, verified by 'mtplx inspect --require-mtp'"
   printf '  %-11s %s\n' "Vision" "not available in this pack -- text only"
@@ -119,9 +283,190 @@ mtplx_sha() { "${MTPLX_BIN:-mtplx}" --version 2>/dev/null | awk '{print $NF}' ||
 # Re-running the installer is the supported way to regenerate the runtime after
 # a config change; it must never re-fetch 107 GB to do that.
 
+# ---- a prepared pack, pinned (MODEL_FILES) ---------------------------------
+
+_mtplx_records() {
+  local line
+  while IFS= read -r line; do
+    line="${line//[[:space:]]/}"
+    [[ -n "$line" ]] && printf '%s\n' "$line"
+  done <<< "${MODEL_FILES:-}"
+  return 0
+}
+
+# Every listed file is in <dir> at its listed size, and the pack's small
+# required files are there. Prints what is not and returns 1.
+_mtplx_pack_complete() {
+  local dir="$1" path bytes sha f bad=""
+  while IFS='|' read -r path bytes sha; do
+    if [[ ! -f "${dir}/${path}" ]]; then bad+="${bad:+, }${path} (absent)"
+    elif [[ "$(wc -c < "${dir}/${path}" | tr -d ' ')" != "$bytes" ]]; then bad+="${bad:+, }${path} (not ${bytes} bytes)"
+    fi
+  done < <(_mtplx_records)
+  for f in $MTPLX_PACK_REQUIRED_FILES; do
+    [[ -s "${dir}/${f}" ]] || bad+="${bad:+, }${f} (absent)"
+  done
+  [[ -z "$bad" ]] || { printf '%s' "$bad"; return 1; }
+}
+
+_mtplx_require_disk() {
+  local dir="$1" path bytes sha need_kb=0 have_kb free_kb
+  while IFS='|' read -r path bytes sha; do
+    need_kb=$(( need_kb + bytes / MTPLX_BYTES_PER_KB + 1 ))
+  done < <(_mtplx_records)
+  have_kb="$(du -sk "$dir" 2>/dev/null | cut -f1)"; have_kb="${have_kb:-0}"
+  free_kb="$(df -k "$dir" 2>/dev/null | awk 'NR==2 {print $4}')"; free_kb="${free_kb:-0}"
+  (( free_kb + have_kb >= need_kb )) || err \
+    "Not enough disk space for ${MODEL_REPO} in ${dir}:
+         needed      $(( need_kb / MTPLX_KB_PER_MIB )) MiB
+         already in  $(( have_kb / MTPLX_KB_PER_MIB )) MiB
+         free        $(( free_kb / MTPLX_KB_PER_MIB )) MiB
+       Free some space, or set MTPLX_PACK_CACHE to a bigger volume, then re-run.
+       If the pack is already on this machine, set MTPLX_MODELS_DIR to the folder
+       that holds ${MTPLX_PACK_REL}/."
+}
+
+# A pack built on the machine: used in the models folder or not at all (see the header).
+_mtplx_use_local_pack() {
+  MTPLX_DRAFTER="${MTPLX_DRAFTER:-install}"
+  [[ " ${MTPLX_DRAFTER_POLICIES} " == *" ${MTPLX_DRAFTER} "* ]] || err \
+    "MTPLX_DRAFTER='${MTPLX_DRAFTER}' is not one of: ${MTPLX_DRAFTER_POLICIES}."
+  info "Ensuring ${MODEL_DISPLAY_NAME} (a pack built on this machine, ${MTPLX_LOCAL_PACK_REL})..."
+
+  MTPLX_PACK_REL="$MTPLX_LOCAL_PACK_REL"
+  MTPLX_PACK_FILES="$(_mtplx_records | cut -d'|' -f1 | tr '\n' ' ' | sed 's/ $//')"
+  MODEL_SHA256="$(_mtplx_records | awk -F'|' '{print $3 "  " $1}')"
+
+  local models_dir="${MTPLX_MODELS_DIR:-${HOME}/${MTPLX_MODELS_DIR_REL}}" gap
+  local dir="${models_dir}/${MTPLX_PACK_REL}"
+  if ! gap="$(_mtplx_pack_complete "$dir")"; then
+    err "This combination's pack is built on the machine and is not published, so it cannot be downloaded.
+       Looked in ${dir}: ${gap}.
+${MTPLX_LOCAL_PACK_HOWTO:-       Build it with MTPLX Forge (mtplx forge build --help) into that folder, then re-run.}"
+  fi
+  if [[ "$MTPLX_LOCAL_PACK_HASH" == "1" ]]; then
+    hf_verify_sha256 "$dir"
+    MTPLX_PACK_VERIFIED="every listed file matches the combination's SHA-256 (hashed by this installer)"
+  else
+    MTPLX_PACK_VERIFIED="sizes match the combination's list; NOT hashed (MTPLX_LOCAL_PACK_HASH=0), so this may be another build"
+    warn "MTPLX_LOCAL_PACK_HASH=0: the pack was accepted on its sizes alone. Sizes follow from the architecture,"
+    warn "  so another model's pack of the same recipe passes this check."
+  fi
+  MTPLX_PACK_WHERE="the machine's models folder (MTPLX_MODELS_DIR); built locally, never downloaded"
+  ok "Found in ${dir} -- using it there."
+
+  MODEL_ARTIFACT="$dir"
+  local parent="${dir%/*}"
+  if [[ "$parent" == "${HOME}/"* ]]; then
+    MODEL_SUBDIR="${parent#"${HOME}/"}"
+  else
+    MODEL_SUBDIR="${MTPLX_MODELS_DIR_REL}/${MTPLX_PACK_REL%/*}"
+    warn "The pack is outside \$HOME (${dir}). The manifest holds no absolute path, so the"
+    warn "  server command must be run with the same MTPLX_MODELS_DIR set."
+  fi
+  MODEL_CACHE_ENV_VAR=""
+
+  if ! "$MTPLX_BIN" inspect "$MODEL_ARTIFACT" --require-mtp >/dev/null 2>&1; then
+    err "${MTPLX_PACK_REL} did not pass 'mtplx inspect --require-mtp'.
+       Inspect it with:  ${MTPLX_BIN} inspect ${MODEL_ARTIFACT} --require-mtp"
+  fi
+  ok "MTP contract verified: ${MTPLX_PACK_REL}"
+
+  if [[ "$MTPLX_DRAFTER" == "install" ]]; then
+    export MTPLX_ALLOW_FETCH=1
+    if [[ "${SKIP_SMOKE_TEST:-0}" == "1" ]]; then
+      warn "SKIP_SMOKE_TEST=1: MTPLX's optional drafter is fetched during the smoke test, so it was not"
+      warn "  fetched now. Re-run the installer without it to get the drafter; runs never fetch it."
+    fi
+  fi
+  MMPROJ=""; MTP_HEAD=""
+}
+
+_mtplx_fetch_pinned() {
+  if [[ -n "$MTPLX_LOCAL_PACK_REL" ]]; then _mtplx_use_local_pack; return; fi
+  : "${MODEL_REVISION:?a combination with MODEL_FILES must set MODEL_REVISION (a Hub commit)}"
+  [[ "$MODEL_REVISION" =~ ^[0-9a-f]{40}$ ]] || err "MODEL_REVISION must be a full Hub commit, got: ${MODEL_REVISION}"
+  MTPLX_DRAFTER="${MTPLX_DRAFTER:-install}"
+  [[ " ${MTPLX_DRAFTER_POLICIES} " == *" ${MTPLX_DRAFTER} "* ]] || err \
+    "MTPLX_DRAFTER='${MTPLX_DRAFTER}' is not one of: ${MTPLX_DRAFTER_POLICIES}."
+  info "Ensuring ${MODEL_DISPLAY_NAME} (${MODEL_REPO} @ ${MODEL_REVISION:0:8})..."
+
+  MTPLX_PACK_REL="${MODEL_REPO}@${MODEL_REVISION:0:$MTPLX_SHORT_REV_LEN}"
+  MTPLX_PACK_FILES="$(_mtplx_records | cut -d'|' -f1 | tr '\n' ' ' | sed 's/ $//')"
+  MODEL_SHA256="$(_mtplx_records | awk -F'|' '{print $3 "  " $1}')"
+
+  local models_dir="${MTPLX_MODELS_DIR:-${HOME}/${MTPLX_MODELS_DIR_REL}}"
+  local cache="${MTPLX_PACK_CACHE:-${HOME}/${MTPLX_PACK_CACHE_REL}}"
+  local found="${models_dir}/${MTPLX_PACK_REL}" dir="${cache}/${MTPLX_PACK_REL}" gap
+
+  if _mtplx_pack_complete "$found" >/dev/null; then
+    dir="$found"
+    MTPLX_PACK_VERIFIED="sizes match the combination's list; not downloaded and not hashed by this installer"
+    MTPLX_PACK_WHERE="the machine's models folder (MTPLX_MODELS_DIR)"
+    ok "Found in ${found} at the listed sizes -- using it there, nothing downloaded."
+  else
+    mkdir -p "$dir"
+    if hf_pinned_state "$dir" | grep -qx valid && _mtplx_pack_complete "$dir" >/dev/null; then
+      ok "Already downloaded and verified at this revision -- not re-downloading."
+    else
+      info "Not in ${found}; downloading into this backend's pack cache (${MODEL_APPROX_SIZE:-large})."
+      _mtplx_require_disk "$dir"
+      ensure_hf
+      info "  This resumes if interrupted -- re-run the installer to continue."
+      hf download "$MODEL_REPO" --revision "$MODEL_REVISION" --local-dir "$dir" \
+        || err "Download failed for ${MODEL_REPO}@${MODEL_REVISION}. Re-run to resume."
+      if ! gap="$(_mtplx_pack_complete "$dir")"; then
+        err "${MODEL_REPO} downloaded but is not as listed: ${gap}. Re-run to resume."
+      fi
+      if ! gap="$(_mtplx_shards_present "$dir")"; then
+        err "${MODEL_REPO} downloaded but is incomplete: ${gap}. Re-run to resume."
+      fi
+      hf_verify_sha256 "$dir"
+      hf_write_marker "$dir"
+      ok "Downloaded and verified: ${MTPLX_PACK_REL}"
+    fi
+    MTPLX_PACK_VERIFIED="$(hf_marker_summary "$dir")"
+    MTPLX_PACK_WHERE="this backend's pack cache (MTPLX_PACK_CACHE)"
+  fi
+
+  MODEL_ARTIFACT="$dir"
+  # For the run records only (identity.py finds the folder under
+  # $HOME/<MODEL_SUBDIR>/<MODEL_FILE>). The launcher looks in the two places
+  # again at run time, so nothing absolute is baked. A folder outside $HOME
+  # cannot be named here without an absolute path.
+  local parent="${dir%/*}"
+  if [[ "$parent" == "${HOME}/"* ]]; then
+    MODEL_SUBDIR="${parent#"${HOME}/"}"
+  else
+    MODEL_SUBDIR="${MTPLX_PACK_CACHE_REL}/${MODEL_REPO%%/*}"
+    warn "The pack is outside \$HOME (${dir}). The manifest holds no absolute path, so the"
+    warn "  server command must be run with the same MTPLX_MODELS_DIR or MTPLX_PACK_CACHE set."
+  fi
+  MODEL_CACHE_ENV_VAR=""
+
+  if ! "$MTPLX_BIN" inspect "$MODEL_ARTIFACT" --require-mtp >/dev/null 2>&1; then
+    err "${MODEL_REPO} did not pass 'mtplx inspect --require-mtp'.
+       Inspect it with:  ${MTPLX_BIN} inspect ${MODEL_ARTIFACT} --require-mtp"
+  fi
+  ok "MTP contract verified: ${MTPLX_PACK_REL}"
+
+  # The one time MTPLX may fetch its optional drafter is the installer's own
+  # smoke test: the launcher serves offline unless it is told otherwise, and
+  # this tells it, for this installer's processes only.
+  if [[ "$MTPLX_DRAFTER" == "install" ]]; then
+    export MTPLX_ALLOW_FETCH=1
+    if [[ "${SKIP_SMOKE_TEST:-0}" == "1" ]]; then
+      warn "SKIP_SMOKE_TEST=1: MTPLX's optional drafter is fetched during the smoke test, so it was not"
+      warn "  fetched now. Re-run the installer without it to get the drafter; runs never fetch it."
+    fi
+  fi
+  MMPROJ=""; MTP_HEAD=""
+}
+
 backend_fetch_model() {
-  info "Ensuring ${MODEL_DISPLAY_NAME} in the MTPLX cache..."
   : "${MODEL_REPO:?combination must set MODEL_REPO (the Hugging Face repo id)}"
+  if [[ -n "${MODEL_FILES:-}" ]]; then _mtplx_fetch_pinned; return; fi
+  info "Ensuring ${MODEL_DISPLAY_NAME} in the MTPLX cache..."
 
   MTPLX_CACHE_DIR="${MTPLX_CACHE_DIR:-$(_mtplx_cache_dir)}"
 

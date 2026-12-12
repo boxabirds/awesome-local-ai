@@ -1,0 +1,126 @@
+READ THIS FIRST -- BUILT AND STARTED, NOT BENCHMARKED
+
+  The model. Swift-Qwen4-35B-A3B (ukisai, Apache-2.0) is a fine-tune of
+  Qwen4-35B-A3B that its makers say reaches the base model's scores in
+  fewer thinking tokens. They publish the BF16 checkpoint and GGUF files,
+  and no MTPLX pack. This combination serves a pack BUILT ON THE MACHINE
+  from that checkpoint by MTPLX's own converter, Forge.
+
+  What was measured, once, on an M5 Max with 128 GB, 2026-12-12, with
+  MTPLX 3.0.1 (the version this combination pins, because it built and
+  verified the pack):
+    - Forge's own verify, 512 tokens twice per row, no block drafter:
+      78.2 tokens/s plain, 164.6 tokens/s at MTP depth 2 with 71.9 % of
+      drafts accepted; its verdict "mtp_depth_wins", status "verified".
+    - Three prompts at two efforts, served the default way (block
+      drafter), 32768 window: 169.6 tokens/s decode over the six
+      requests, 48.2 % accepted. One sample per cell.
+  What was NOT measured: the quality of its answers (no benchmark run),
+  how far it is from the BF16 checkpoint (Forge writes no such verdict),
+  long context, memory in an agent session (need_mib 0 in the table above
+  means UNMEASURED, so the free-memory pre-flight says nothing), and
+  whether a reply's 32768-token limit is enough at xhigh.
+
+  REASONING EFFORT IS xhigh, AND FIXED. The model's makers: it "was
+  benchmarked, trained and made to be used at xhigh reasoning effort".
+  The launcher passes --reasoning-effort xhigh whatever REASONING_EFFORT
+  says, and prints a line when it ignored one: a benchmark harness passes
+  low to every launcher. A run's record therefore shows the harness's
+  "requested" effort as low and the engine's as xhigh; the engine's is
+  the true one.
+
+  Context is 131072, the same as the base model's combinations here. The
+  model's makers serve it at 262144 (on vLLM); nothing larger than 131072
+  has been tried with this pack.
+
+  The base model at the same effort, for comparison:
+  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-xhigh-pi/ (it pins MTPLX
+  3.0.0 and the makers' published pack; this one pins 3.0.1).
+
+PROFILES
+
+  coding   The default. MTPLX's default mode, which its makers call
+           lossless: tokens are drafted ahead and every one is verified
+           against the pack's weights, so the output is the pack's own.
+           That is a claim about drafting, not about the pack against the
+           BF16 checkpoint.
+  s-mode   LOSSY. The makers' opt-in S-Mode (--s-mode): faster, and not
+           exact. Never tried with this pack.
+
+HOW IT INSTALLS
+
+  MTPLX 3.0.1 exactly, as a wheel, into this combination's own install
+  root. The machine's own mtplx, and the 3.0.0 another combination may
+  have pinned, are neither used nor changed.
+
+  THE PACK IS NOT DOWNLOADED, BECAUSE IT IS NOT PUBLISHED. The installer
+  looks for it in the machine's models folder (MTPLX_MODELS_DIR, default
+  ~/models) at
+      forged/Swift-Qwen4-35B-A3B-MTPLX-Optimized-Quality@b4be5d497ee6-forge3.0.1/
+  hashes the thirteen large files against the list in config.sh (about
+  52 GB read once), and uses it there. When it is not there the installer
+  stops and prints this:
+
+    1. Fetch the source, the BF16 checkpoint (about 114 GB):
+         hf download ukisai/Swift-Qwen4-35B-A3B \
+           --revision b4be5d497ee6c2ac6312aa32f88fdfead364422e --local-dir <source>
+    2. Build with MTPLX 3.0.1's Forge (under three minutes on an M5 Max
+       with 128 GB; the converter's own memory peaked near 20 GB):
+         mtplx forge build --repo <source> --recipe qwen4-optimized-quality \
+           --out <work folder> --run-id swift-quality \
+           --branded-name Swift-Qwen4-35B-A3B-MTPLX-Optimized-Quality \
+           --model-root <models folder>/forged
+    3. Rename the result to the folder named above.
+
+  Forge trains nothing: it quantises the body and the MTP head already in
+  the checkpoint (8-bit body, 4-bit n-gram table, 8-bit MTP head, BF16
+  vision tower; 8.578 bits per weight), then calibrates and verifies. The
+  hashes in config.sh are of ONE build. Whether a second build gives the
+  same bytes has not been tried; if yours differs, MTPLX_LOCAL_PACK_HASH=0
+  installs it on its file sizes alone and the install says so -- it is
+  then your pack, not the one described here. Its file sizes are exactly
+  those of the base model's Optimized-Quality pack, so a size check cannot
+  tell the two apart; that is why the installer hashes.
+
+  The drafter. Forge fetched the block drafter (0.79 GB, trained on the
+  base model) into the pack's own folder when it built it. Every start
+  other than the installer's smoke test is --offline, so a benchmark never
+  begins with a download. MTPLX_DRAFTER=none at install means the server
+  is started with --no-drafter and falls back to the pack's own draft
+  head.
+
+  The session cache on SSD is OFF (MTPLX_SESSION_CACHE=off in the config;
+  the server is started with --ssd-session-cache off). MTPLX 3 otherwise
+  saves every conversation's state under ~/.mtplx/session-bank so that a
+  conversation can be resumed after a restart. A benchmark never resumes
+  one. The session bank in memory, which keeps the next turn of a live
+  conversation fast, is separate and stays on. SESSION_CACHE=on (or
+  write-only) turns the SSD cache back on for one start. MTPLX still
+  keeps its logs and metrics in ~/.mtplx, shared with any other MTPLX on
+  the machine.
+
+ENVIRONMENT OVERRIDES
+
+  PORT=8010          HOST=127.0.0.1     PROFILE=coding|s-mode
+  CTX=<tokens>       MAX_RESPONSE_TOKENS=<n>   DEPTH=<n>|auto
+  THINKING=1|0       (REASONING_EFFORT is ignored: fixed at xhigh)
+  MODEL=<pack dir>   MTPLX_MODELS_DIR=<dir>
+  SESSION_CACHE=off|on|write-only
+  MTPLX_SWIFT_QWEN4_QUALITY_ROOT=<dir>
+
+  Check what the server resolved:
+
+    curl -s http://127.0.0.1:8010/health | python3 -m json.tool
+
+EXAMPLES
+
+  mtplx-swift-qwen4-35b-a3b-quality-server                  # coding: lossless, effort xhigh
+  PROFILE=s-mode mtplx-swift-qwen4-35b-a3b-quality-server   # LOSSY S-Mode
+  THINKING=0 mtplx-swift-qwen4-35b-a3b-quality-server       # thinking off
+
+SEE ALSO
+
+  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-xhigh-pi/
+                                  the base model, makers' pack, effort xhigh
+  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-pi/
+                                  the base model, makers' pack, effort low

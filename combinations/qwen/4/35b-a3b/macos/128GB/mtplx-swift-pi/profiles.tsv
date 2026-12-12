@@ -1,0 +1,21 @@
+# name|ctx|mtp_depth|effort|max_tokens|need_mib|summary|serve_args
+#
+# NO MEMORY FIGURE HERE WAS MEASURED. The pack has been built and served for a
+# few prompts (help.txt); no agent session has been run on it.
+#
+# need_mib is 0 on every row, which means UNMEASURED: nobody has read this
+# pack's memory in use here. The launcher's free-memory pre-flight compares
+# against it, so with 0 it never warns. Replace it with the figure from a real
+# agent session (not the installer's two-token smoke test) when there is one.
+#
+# mtp_depth `auto` passes no --depth: MTPLX 3 chooses how it speculates.
+# serve_args are flags the profile adds to `mtplx serve`.
+#
+#   coding   the default, and the only profile to benchmark as "this model":
+#            MTPLX's default mode, which its makers call lossless -- every
+#            drafted token is verified against the full weights, so the
+#            output is the pack's own.
+#   s-mode   LOSSY. The makers' opt-in S-Mode: faster, and no longer exact.
+#            Never the default; a run on it is a different thing to compare.
+coding|131072|auto|xhigh|32768|0|default; lossless mode, 128k ctx, effort xhigh (fixed) -- memory UNMEASURED|
+s-mode|131072|auto|xhigh|32768|0|LOSSY: opt-in S-Mode, faster and not exact, effort xhigh (fixed) -- memory UNMEASURED|--s-mode

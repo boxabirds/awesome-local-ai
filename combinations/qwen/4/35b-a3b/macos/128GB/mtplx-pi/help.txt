@@ -1,0 +1,94 @@
+READ THIS FIRST -- NOT RUN BY THIS REPO
+
+  Nothing below is a measurement of ours. What is said about MTPLX 3.0.0
+  comes from its makers' documentation, release notes and model cards,
+  read on 2026-12-10. Memory figures are UNMEASURED (need_mib 0 in the
+  table above), so the free-memory pre-flight says nothing for this
+  combination.
+
+  The pack. Optimized-Quality: the makers' highest-fidelity pack ("8-bit dynamic quant").
+  52.22 GB on disk, of which 12.80 GB is an n-gram table that MTPLX
+  streams from SSD by default rather than holding in memory.
+
+  Context is 131072. The model advertises a far larger window, but the
+  makers publish no result above about 138K context for this model on a
+  128 GB Mac, so nothing larger is offered here. CONTEXT_LIMIT and the
+  client must agree: the server enforces the ceiling, the client-side
+  limit is what makes the client compact before it.
+
+PROFILES
+
+  coding   The default. MTPLX's default mode, which the makers call
+           lossless: tokens are drafted ahead and every one is verified
+           against the full weights, so the output is the pack's own.
+  s-mode   LOSSY. The makers' opt-in S-Mode (--s-mode): faster, and not
+           exact. Use it only to measure S-Mode itself, and never pool its
+           runs with the default's.
+
+HOW IT INSTALLS
+
+  MTPLX 3.0.0 exactly, as a wheel, into this combination's own install
+  root. The machine's own mtplx (the Qwen3.8 combinations run on 2.x) is
+  neither used nor upgraded. Nothing is compiled and nothing is built.
+
+  The pack is used where it already is, with no download, when the
+  machine's models folder holds every listed file at its size:
+      $MTPLX_MODELS_DIR/Youssofal/Qwen4-35B-A3B-MTPLX-Optimized-Quality@2cf058a48866/
+  (MTPLX_MODELS_DIR defaults to ~/models). Otherwise the installer
+  downloads it at the pinned commit into ~/.cache/awesome-local-ai/mtplx-packs
+  (MTPLX_PACK_CACHE) and checks every hash.
+
+  The drafter. MTPLX 3 downloads an optional block drafter (0.8 to 3.9 GB)
+  by itself the first time a model is served. Here that can happen only
+  during the installer's smoke test. Every other start is --offline, so a
+  benchmark never begins with a download. MTPLX_DRAFTER=none at install
+  means never: the server is then started with --no-drafter. With no
+  drafter MTPLX falls back to the pack's own draft head; that is slower,
+  and the output is the same. Installing with SKIP_SMOKE_TEST=1 leaves the
+  drafter unfetched.
+
+  The session cache on SSD is OFF (MTPLX_SESSION_CACHE=off in the config;
+  the server is started with --ssd-session-cache off). MTPLX 3 otherwise
+  saves every conversation's state under ~/.mtplx/session-bank, so that a
+  conversation can be resumed after a restart, up to the smaller of 100 GB
+  and a quarter of the free disk. A benchmark never resumes one, so it was
+  only ever written: the folder held about 98 GiB after the quality
+  pack's first benchmark runs (M5 Max, 2026-12-12; measured with du, not
+  attributed run by run). The session bank in memory, which keeps the next turn of a
+  live conversation fast, is separate and stays on. SESSION_CACHE=on (or
+  write-only) turns the SSD cache back on for one start; MTPLX_SESSION_CACHE
+  at install changes the default. Its makers say a restored turn "decodes
+  as if it had never been paused" (README, 3.0.0); this repo has not
+  checked that, and has not compared output with the cache on and off.
+  MTPLX still keeps its logs and metrics in ~/.mtplx.
+
+ENVIRONMENT OVERRIDES
+
+  PORT=8010          HOST=127.0.0.1     PROFILE=coding|s-mode
+  CTX=<tokens>       MAX_RESPONSE_TOKENS=<n>   DEPTH=<n>|auto
+  THINKING=1|0       REASONING_EFFORT=low|high|xhigh|auto|default
+  MODEL=<pack dir>   MTPLX_MODELS_DIR=<dir>    MTPLX_PACK_CACHE=<dir>
+  SESSION_CACHE=off|on|write-only
+  MTPLX_QWEN4_QUALITY_ROOT=<dir>
+
+  Reasoning effort is a SERVER flag. Check what the server resolved:
+
+    curl -s http://127.0.0.1:8010/health | python3 -m json.tool
+
+EXAMPLES
+
+  mtplx-qwen4-35b-a3b-quality-server                     # coding: lossless, effort low
+  PROFILE=s-mode mtplx-qwen4-35b-a3b-quality-server      # LOSSY S-Mode
+  REASONING_EFFORT=high mtplx-qwen4-35b-a3b-quality-server
+  THINKING=0 mtplx-qwen4-35b-a3b-quality-server          # thinking off
+
+SEE ALSO
+
+  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-xhigh-pi/
+                                  this pack at effort xhigh (fixed)
+  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-swift-pi/
+                                  the Swift fine-tune, a pack built with Forge
+  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-optspeed-pi/
+                                  Optimized-Speed
+  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-barespeed-pi/
+                                  Bare-Speed

@@ -6,7 +6,7 @@
 # time from the install manifest written by the installer:
 #
 #   $ROOT/install.env    key=value manifest
-#   $ROOT/profiles.tsv   name|ctx|mtp_depth|effort|max_tokens|need_mib|summary
+#   $ROOT/profiles.tsv   name|ctx|mtp_depth|effort|max_tokens|need_mib|summary[|serve_args]
 #   $ROOT/help.txt       combination-specific prose for --help
 #
 # It contains NO machine-specific paths: the root and the model cache are
@@ -18,6 +18,20 @@
 # `llama-server` command line and nothing else. The flags here are not a
 # translation of those flags -- several exist because of specific measured
 # failures, documented inline.
+#
+# It serves installs made for MTPLX 2.x and for MTPLX 3 alike. What an MTPLX 3
+# combination adds is in the manifest, and each part is inert when its key is
+# absent, so a 2.x install gets the command line it always got:
+#   MTPLX_BIN_REL    run the copy of MTPLX pinned in the install root, not PATH's
+#   MTPLX_PACK_REL   the pack is a plain folder (the machine's models folder,
+#                    else this backend's pack cache), served in place and
+#                    offline: nothing is fetched while it runs
+#   MTPLX_DRAFTER    none = also --no-drafter
+#   MTPLX_SESSION_CACHE   off|on|write-only -> --ssd-session-cache (MTPLX 3's persistent session cache on SSD);
+#                    SESSION_CACHE=<mode> overrides it for one start
+#   MTPLX_FIXED_EFFORT    the one reasoning effort this install is served at, whatever REASONING_EFFORT says
+# and in profiles.tsv: mtp_depth `auto` passes no --depth (the engine picks),
+# and an optional eighth column holds extra `mtplx serve` flags for that profile.
 
 set -euo pipefail
 
@@ -55,7 +69,27 @@ MODEL_CACHE="$HOME/$MODEL_SUBDIR"
 if [[ -n "${MODEL_CACHE_ENV_VAR:-}" && -n "${!MODEL_CACHE_ENV_VAR:-}" ]]; then
   MODEL_CACHE="${!MODEL_CACHE_ENV_VAR}"
 fi
-MODEL="${MODEL:-$MODEL_CACHE/$MODEL_FILE}"
+# A pinned pack (MTPLX 3 combinations) is looked for where the installer looked, in the same order: the machine's
+# models folder, then this backend's pack cache. Both resolve from $HOME unless overridden.
+pack_in() { # dir -> 0 when every listed file is in it
+  local f
+  for f in $MTPLX_PACK_FILES; do [[ -s "$1/$f" ]] || return 1; done
+}
+if [[ -n "${MTPLX_PACK_REL:-}" ]]; then
+  PACK_BASES=("${MTPLX_MODELS_DIR:-$HOME/$MTPLX_MODELS_DIR_REL}" "${MTPLX_PACK_CACHE:-$HOME/$MTPLX_PACK_CACHE_REL}")
+  if [[ -z "${MODEL:-}" ]]; then
+    for base in "${PACK_BASES[@]}"; do
+      if pack_in "$base/$MTPLX_PACK_REL"; then MODEL="$base/$MTPLX_PACK_REL"; break; fi
+    done
+  fi
+  MODEL="${MODEL:-${PACK_BASES[0]}/$MTPLX_PACK_REL}"
+else
+  MODEL="${MODEL:-$MODEL_CACHE/$MODEL_FILE}"
+fi
+
+# Which MTPLX: the copy pinned in the install root when the combination has one, else the machine's.
+MTPLX_CMD="mtplx"
+if [[ -n "${MTPLX_BIN_REL:-}" ]]; then MTPLX_CMD="$ROOT/$MTPLX_BIN_REL"; fi
 
 # ---- profile table --------------------------------------------------------
 profile_row() {
@@ -95,10 +129,26 @@ case "${1:-}" in
   -h|--help|help) show_help; exit 0 ;;
 esac
 
+if [[ -n "${MTPLX_BIN_REL:-}" ]]; then
+  [[ -x "$MTPLX_CMD" ]] || {
+    echo "${SERVER_CMD}: this install's own MTPLX is missing at $MTPLX_CMD" >&2
+    echo "Re-run the install-*.sh script for this combination." >&2
+    exit 1; }
+else
 command -v mtplx >/dev/null 2>&1 || {
   echo "${SERVER_CMD}: mtplx is not on PATH." >&2
   echo "Install it with: uv tool install mtplx" >&2
   exit 1; }
+fi
+
+if [[ -n "${MTPLX_PACK_REL:-}" ]] && ! pack_in "$MODEL"; then
+  echo "${SERVER_CMD}: model pack not found, or incomplete. Looked in" >&2
+  if [[ -d "$MODEL" ]]; then echo "  $MODEL" >&2
+  else for base in "${PACK_BASES[@]}"; do echo "  $base/$MTPLX_PACK_REL" >&2; done; fi
+  echo "Set MTPLX_MODELS_DIR or MTPLX_PACK_CACHE if it lives elsewhere, or MODEL for a specific" >&2
+  echo "pack folder, or re-run the install script to (re)download." >&2
+  exit 1
+fi
 
 if [[ ! -d "$MODEL" ]]; then
   echo "${SERVER_CMD}: model pack not found at" >&2
@@ -114,12 +164,19 @@ row="$(profile_row "$PROFILE")" || {
   echo "unknown PROFILE '$PROFILE' ($(profile_names))" >&2
   echo "run '${SERVER_CMD} --help' for the profile table" >&2
   exit 1; }
-IFS='|' read -r _ D_CTX D_DEPTH D_EFFORT D_MAXTOK D_NEED _ <<< "$row"
+IFS='|' read -r _ D_CTX D_DEPTH D_EFFORT D_MAXTOK D_NEED _ D_SERVE_ARGS <<< "$row"
 
 # Validate before doing anything slow. An unsupported effort is fatal, not a
 # warning: the chat template raises on a level it does not know, so every
 # request would fail after a two-minute model load.
 REASONING_EFFORT="${REASONING_EFFORT:-${D_EFFORT:-${REASONING_EFFORT_DEFAULT:-auto}}}"
+# A combination that exists to be run at one effort is run at it by every caller. A benchmark harness passes its
+# own default (low) to every launcher; without this the combination would quietly be the one beside it.
+if [[ -n "${MTPLX_FIXED_EFFORT:-}" && "$REASONING_EFFORT" != "$MTPLX_FIXED_EFFORT" ]]; then
+  echo "${SERVER_CMD}: this combination is served at reasoning effort '${MTPLX_FIXED_EFFORT}' only;" \
+       "REASONING_EFFORT='${REASONING_EFFORT}' is ignored." >&2
+  REASONING_EFFORT="$MTPLX_FIXED_EFFORT"
+fi
 if [[ "$REASONING_EFFORT" != "default" && -n "${REASONING_EFFORTS:-}" ]] \
    && [[ " $REASONING_EFFORTS " != *" $REASONING_EFFORT "* ]]; then
   echo "${SERVER_CMD}: REASONING_EFFORT='$REASONING_EFFORT' is not supported by this model." >&2
@@ -152,7 +209,7 @@ if command -v curl >/dev/null 2>&1 \
   if [[ "$serving" == "${MODEL_ALIAS:-$MODEL_ALIAS_DEFAULT}" ]]; then
     echo "         That is this combination's model -- you can use it as it is." >&2
   else
-    echo "         Stop it first:  mtplx stop --port ${PORT}" >&2
+    echo "         Stop it first:  ${MTPLX_CMD} stop --port ${PORT}" >&2
     echo "         Or serve elsewhere:  PORT=<other> ${SERVER_CMD}" >&2
   fi
   exit 1
@@ -221,10 +278,17 @@ ARGS=(
   # Stable model id for API clients. Without this the served id follows the
   # pack directory name, so every client config breaks when the pack changes.
   --model-id "${MODEL_ALIAS:-$MODEL_ALIAS_DEFAULT}"
-  --cache-dir "$MODEL_CACHE"
+)
+# A pack in MTPLX's own cache is served with that cache named. A pinned pack is a plain folder somewhere else:
+# naming its parent as MTPLX's cache would point MTPLX's own downloads at the machine's models folder.
+if [[ -z "${MTPLX_PACK_REL:-}" ]]; then ARGS+=(--cache-dir "$MODEL_CACHE"); fi
+ARGS+=(
   --host "$HOST"
   --port "$PORT"
-  --depth "$DEPTH"
+)
+# `auto` (or `-`) leaves the speculation depth to the engine.
+if [[ "$DEPTH" != "auto" && "$DEPTH" != "-" ]]; then ARGS+=(--depth "$DEPTH"); fi
+ARGS+=(
   # The context ceiling is deliberately well below what the model advertises.
   # Measured: a session run out to 202k returned zero-token responses, and
   # decode had already fallen from ~35 tok/s at 27k to ~11-18 at 200k. This
@@ -237,6 +301,34 @@ ARGS=(
   --max-tokens "$MAX_RESPONSE_TOKENS"
   --yes
 )
+
+# A pinned pack is served offline: MTPLX 3 otherwise fetches an optional block drafter by itself the first time a
+# model is served, and a benchmark must not start a download. The installer's smoke test is the one start that
+# may fetch it (it sets MTPLX_ALLOW_FETCH=1, when the combination's drafter policy is `install`). With the policy
+# `none` the drafter is never fetched and never used.
+if [[ -n "${MTPLX_PACK_REL:-}" ]]; then
+  if [[ "${MTPLX_DRAFTER:-install}" == "none" ]]; then
+    ARGS+=(--no-drafter --offline)
+  elif [[ "${MTPLX_ALLOW_FETCH:-0}" != "1" ]]; then
+    ARGS+=(--offline)
+  fi
+fi
+
+# MTPLX 3's persistent session cache on SSD (its SessionBank: each conversation's state, written under
+# ~/.mtplx/session-bank so a conversation can be resumed after the server restarts; MTPLX caps it at the smaller
+# of 100 GB and a quarter of the free disk). Passed only when the combination or the caller names a mode: with
+# neither, MTPLX's own default (on) applies, as it did before this setting existed.
+SESSION_CACHE="${SESSION_CACHE:-${MTPLX_SESSION_CACHE:-}}"
+if [[ -n "$SESSION_CACHE" ]]; then
+  case "$SESSION_CACHE" in
+    off|on|write-only) ARGS+=(--ssd-session-cache "$SESSION_CACHE") ;;
+    *) echo "${SERVER_CMD}: SESSION_CACHE='$SESSION_CACHE' is not one of: off on write-only." >&2; exit 1 ;;
+  esac
+fi
+
+# Flags this profile always adds (profiles.tsv, eighth column), one token per whitespace-separated word.
+# shellcheck disable=SC2206
+ARGS+=(${D_SERVE_ARGS:-})
 
 # --no-auth only relaxes localhost binds; a non-localhost bind still demands a
 # key, so this cannot accidentally expose an unauthenticated server. Anything
@@ -289,4 +381,4 @@ if [[ "${ALLOW_COEXIST:-0}" != "1" ]]; then
   fi
 fi
 
-exec mtplx "${ARGS[@]}" "$@"
+exec "$MTPLX_CMD" "${ARGS[@]}" "$@"
