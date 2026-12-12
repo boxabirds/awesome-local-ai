@@ -173,6 +173,13 @@
     "**Section 7.4: qwen4_fast's drafter acceptance on the fine-tune, measured.** The \"not measured\" mark on acceptance is replaced. Same engine build (the thinking-budget image with the prefix cache, without the drafter-ring fix), drafter on (DFlash2 trained on the base model plus prompt-lookup copying), int8 KV, 32K window, one caller, thinking off, greedy, three requests each of a short code prompt, a short prose prompt and the grid's 8K and 29K fills: median acceptance fine-tune against base 4.83 against 5.01 (code), 2.52 against 2.52 (prose), 2.91 against 2.78 (8K), 2.63 against 2.85 (29K); the fills' ranges overlap. The drafter's benefit carries over to this fine-tune; code is about 4 % lower. Greedy held: the short prompts gave identical acceptance on every repeat **[M 12 Dec, RTX 3090 class]**. One fine-tune, three requests a cell: no difference smaller than the spread is claimed",
     "Our run on an RTX 3090, 12 Dec 2026, the engine's per-request log lines"
    ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**tqLLM 3.1.0 on an RTX 4090: first configuration of its grid (Appendix A.2).** The same 44-configuration grid as the RTX 3090, still running. One caller, 32,768 window, drafter on, thinking off: reading 6,798 tok/s at 8K, writing 230, next turn 0.16 s, against 4,454, 175 and 0.21 s on the RTX 3090; qwen4_fast with both patches on the same card, its own file, read 11,287 and wrote 345 at 8K. At a fill of about 29K reading fell to 1,935 (15.2 s), a third of the RTX 3090's at that fill; its own log says why: on this card it has 2,456 MB free against 2,947 MB for a full context, so a long prompt borrows expert banks (18 banks, 7.5 GB, at 34K) and refills them after (4.3 s). The grid's reading-collapse rule then ended the 131,072 window at 34K. The grid now records what the server sends when a reply carries no text, for the empty replies near a full 131,072 window seen on every earlier tqLLM card",
+    "Our grid on an RTX 4090, 12 Dec 2026 (first configuration); qwen4_fast's grid of 11 Dec on the same card"
+   ]
   }
  ]
 };
