@@ -648,14 +648,14 @@
    "cells": [
     "tqLLM 3.1.0, UD-IQ4_XS as it is",
     "its makers' image; exact mode; MTP drafter at its own depth; KV its own choice (bf16 at this window); thinking off; 32,768 window",
-    "6,798 / 6,610 at 17K / 1,935 at 29K (15.2 s; a third of the RTX 3090's 4,331. Its log: with 2,456 MB free against 2,947 MB for a full context, a long prompt borrows expert banks and refills them after) / 128K window ended at 34K by the grid's reading-collapse rule (1,691)",
-    "230 / 226 at 17K / 224 at 29K / 128K pending",
-    "0.16 s / 128K pending",
+    "6,798 / 6,610 at 17K / 1,935 at 29K (15.2 s; a third of the RTX 3090's 4,331. Its log: with 2,456 MB free against 2,947 MB for a full context, a long prompt borrows expert banks and refills them after) / 131K window, run past the grid's reading rule: 2,115 at 34K, 2,526 at 69K",
+    "230 / 226 at 17K / 224 at 29K / 172 at 69K (131K window)",
+    "0.16 s / 3.13 s at 69K",
     {
      "t": "grid running",
      "st": "pending"
     },
-    "32K so far; the grid goes to 262,144",
+    "131K: to a 69K fill (read 2,526, write 172, next turn 3.13 s); at about 127K it refuses: \"prompt leaves no room for generation in the configured context\". 262K pending",
     "12 Dec"
    ]
   }
