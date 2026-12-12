@@ -105,7 +105,9 @@ ensure_llama_cpp() {
       info "Existing llama.cpp source found. Updating (${LLAMA_BRANCH})..."
       git -C "$LLAMA_DIR" fetch --depth 1 origin "$LLAMA_BRANCH" --prune
       git -C "$LLAMA_DIR" checkout -q "$LLAMA_BRANCH" 2>/dev/null || true
-      git -C "$LLAMA_DIR" reset --hard -q "origin/${LLAMA_BRANCH}"
+      # What was just fetched, not origin/<name>: LLAMA_BRANCH may be a release tag (a combination that pins its
+      # engine), and a tag has no origin/<name>, so the second run of such an installer failed here.
+      git -C "$LLAMA_DIR" reset --hard -q FETCH_HEAD
     fi
   else
     info "Cloning llama.cpp from ${LLAMA_REPO_URL} (${LLAMA_BRANCH})..."

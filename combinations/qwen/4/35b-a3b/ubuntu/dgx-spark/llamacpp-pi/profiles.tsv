@@ -1,0 +1,14 @@
+# name|ctx|kv_type|vision|np|ub|need_mib|summary
+#
+# need_mib is what the launcher's pre-flight wants free before it starts. On a
+# DGX Spark that is MemAvailable: CPU and GPU share one memory, and the GPU
+# reports none of its own. EVERY need_mib HERE IS AN ESTIMATE, not a reading:
+# the two files (29.8 GiB, of which the 10.7 GiB token table may be read from
+# disk on demand) plus the conversation memory at 16 bits (26.2 KiB a token
+# for the model and 4.2 KiB for its drafter, both measured on a 24 GB card
+# with this build on 2026-12-08) plus about 2.5 GiB of buffers, rounded up.
+# The windows themselves were measured: each loaded and answered on a DGX
+# Spark on 2026-12-09 with this build, drafter depth 2, one slot.
+coding|131072|f16|0|1|512|38000|default; 128k window, one agent, drafter depth 2 -- need is an ESTIMATE
+small|32768|f16|0|1|512|35000|32k window, for a machine that is also doing something else -- need is an ESTIMATE
+max|262144|f16|0|1|512|42000|256k window -- need is an ESTIMATE

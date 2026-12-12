@@ -1,0 +1,39 @@
+READ THIS FIRST -- NOT YET RUN THROUGH THIS INSTALLER
+  The reference combination for Qwen4-35B-A3B: stock llama.cpp at one
+  pinned release build (b12973), Unsloth's UD-IQ4_XS GGUF, llama.cpp's
+  defaults for everything not named below. The speeds printed by the
+  installer were measured on a DGX Spark with that build from its makers'
+  container image, not with a build made by this installer.
+
+  * The engine is pinned by TAG. Re-running the installer stays on that
+    build; it does not follow llama.cpp's master branch.
+  * The weights are pinned to a commit and checked by SHA-256. The
+    installer keeps them under its install root:
+        <install root>/models/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/
+    If the machine already holds the two files, link them there before
+    installing and nothing is downloaded (the hashes are still checked).
+  * The conversation memory is 16-bit (f16). Smaller precisions load;
+    their effect on answers is not measured, and the launcher warns.
+
+DRAFTER
+  The model's own multi-token-prediction block, inside the GGUF, at depth
+  2 (--spec-type draft-mtp --spec-draft-n-max 2). SPEC_MTP=0 runs without
+  it; SPEC_DRAFT_N_MAX=<n> changes the depth for a run.
+
+THINKING AND REASONING EFFORT
+  Set SERVER-side with --reasoning-effort; this install defaults to 'low'.
+  REASONING_EFFORT=low|high|xhigh|default for a run ('default' passes no
+  flag and leaves the template's own). THINKING=0 passes --reasoning off.
+  THINKING_BUDGET=<tokens> passes --reasoning-budget; none is set here.
+
+ENVIRONMENT OVERRIDES
+  PORT=8080   HOST=127.0.0.1   PROFILE=coding|small|max
+  CTX=<tokens>   KV_TYPE=f16   NP=<slots>   UB=<tokens>   BATCH=<tokens>
+  THINKING=1|0   REASONING_EFFORT=<level>   THINKING_BUDGET=<tokens>
+  SPEC_MTP=1|0   SPEC_DRAFT_N_MAX=<n>   QWEN4_LLAMACPP_SPARK_ROOT=<dir>
+
+EXAMPLES
+  qwen4-35b-a3b-llamacpp-spark-server                 # 128k, drafter depth 2
+  # API: http://127.0.0.1:8080/v1
+  PROFILE=max qwen4-35b-a3b-llamacpp-spark-server     # 256k window
+  SPEC_MTP=0 qwen4-35b-a3b-llamacpp-spark-server      # without the drafter
