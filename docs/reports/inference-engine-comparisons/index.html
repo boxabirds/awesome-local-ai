@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inference engines for Qwen4-35B-A3B: a comparison and a graft design</title>
+<meta name="description" content="A living comparison of about twenty local inference engines for one model, with interactive illustrations of their lineage and ideas, and a design that grafts the best of each.">
+<link rel="stylesheet" href="css/report.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the report</a>
+<header class="mast">
+  <div class="mast-in">
+    <p class="mast-kicker">A living report, version 1, last updated 12 Dec 2026</p>
+    <h1>Inference engines for Qwen4-35B-A3B: what each does, and a design that takes the best of each</h1>
+    <p class="lede">About twenty engines now serve one model on consumer hardware. Most were written for it in the last three months. Can a new engine be built that grafts the best ideas of all of them?</p>
+    <div class="mast-grid">
+      <div class="mast-note">
+        <p>This page is the maintained version. The Markdown file <a href="../inference-engine-comparisons.md">inference-engine-comparisons.md</a> beside this folder is the snapshot of 11 Dec 2026 and is no longer updated.</p>
+        <p>Every claim carries an evidence tag, every unknown a status, and every figure is drawn from the same data files as the tables. Start with <a href="#s1">how to read this</a>, or go straight to the <a href="#fig-lineage">lineage</a>, the <a href="#innovation-cards-h">ideas</a>, the <a href="#fig-graft">graft</a> or the <a href="#fig-coverage">coverage matrix</a>.</p>
+      </div>
+      <div class="mast-cov" id="hero-coverage"></div>
+    </div>
+  </div>
+</header>
+<div class="bar" id="bar" role="region" aria-label="Display options"></div>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+<details open><summary>Contents</summary>
+<ol><li><a href="#s1">1. Purpose</a></li>
+<li><a href="#s2">2. The field at a glance</a></li>
+<li><a href="#s3">3. Comparisons</a><ol><li><a href="#3-1-architecture">3.1 Architecture</a></li><li><a href="#3-2-language-and-build">3.2 Language and build</a></li><li><a href="#3-3-algorithms">3.3 Algorithms</a></li><li><a href="#3-4-driving-goals">3.4 Driving goals</a></li><li><a href="#3-5-concurrency">3.5 Concurrency</a></li></ol></li>
+<li><a href="#s4">4. Near-duplicates</a></li>
+<li><a href="#s5">5. Disproportionate innovation</a></li>
+<li><a href="#s6">6. Best for which use case</a></li>
+<li><a href="#quality">6A. Quality so far (dbench)</a></li>
+<li><a href="#s7">7. The graft: a candidate design</a><ol><li><a href="#7-1-design-decisions">7.1 Design decisions</a></li><li><a href="#7-2-conflicts-that-the-design-must-resolve-at-run-time">7.2 Conflicts that the design must resolve at run time</a></li><li><a href="#7-3-open-questions-and-the-experiments-that-would-settle-them">7.3 Open questions and the experiments that would settle them</a></li><li><a href="#7-4-running-a-new-fine-tune">7.4 Running a new fine-tune</a></li></ol></li>
+<li><a href="#s8">8. Gaps</a></li>
+<li><a href="#s9">9. How to add to this report</a></li>
+<li><a href="#appendix-a">Appendix A. Our measurements</a><ol><li><a href="#a-1-rtx-3090-24-gb">A.1 RTX 3090, 24 GB</a></li><li><a href="#a-2-rtx-4090-24-gb">A.2 RTX 4090, 24 GB</a></li><li><a href="#a-3-rtx-5090-laptop-24-gb-under-wsl">A.3 RTX 5090 laptop, 24 GB (under WSL)</a></li><li><a href="#a-4-dgx-spark-gb10-128-gb">A.4 DGX Spark GB10, 128 GB</a></li><li><a href="#a-5-m5-max-128-gb">A.5 M5 Max, 128 GB</a></li><li><a href="#a-6-the-prefix-cache-trials-on-qwen4-fast">A.6 The prefix-cache trials on qwen4_fast</a></li></ol></li>
+<li><a href="#changelog">Changelog</a></li></ol>
+</details>
+</nav>
+<main id="main">
+<p><strong>Last updated: 12 Dec 2026</strong> (version 1). A living report: section 9 says how to add to it, and the changelog at the bottom says what each update added. This page replaces the Markdown file of the same name, which is kept as the snapshot of 11 Dec 2026.</p>
+<section id="s1">
+<h2 id="s1-h">1. Purpose, and how to read this</h2>
+<p><strong>The hypothesis:</strong> can a new inference engine be created that brings the best of all the other engines? About twenty engines now serve Qwen4-35B-A3B on consumer hardware. Most were written for this one model in the last three months, several in the last week. This report compares them and proposes a design that grafts the best ideas together (section 7).</p>
+<p><strong>The model, as the engines' source describes it:</strong> 40 layers, of which 30 are recurrent &quot;GDN&quot; layers and 10 are attention layers; 256 routed experts per layer with 8 used per token, plus a shared expert; attention that reads a selected 2,048 earlier tokens (in groups of 4) chosen by an indexer, called &quot;QSA&quot; by several engines; a per-layer-embedding (&quot;PLE&quot;) table of about 11 GB looked up by a hash of recent tokens; and drafters for speculative decoding (an MTP head and a separate DFlash2 block drafter) <span class="ev ev-S"><abbr class="ev-l ev-l-S" title="Read in the engine's source">S</abbr><span class="ev-d">Aldrise <code>src/q4_plan.h:21-33,56-77</code>; S qwen4_fast <code>csrc/engine_iq.cu:1463</code>; S TensorFold <code>zig/src/families/qwen4/native_admission.zig:17</code></span></span>. One engine's source disagrees on the expert count (section 8).</p>
+<p><strong>Who &quot;we&quot; are.</strong> The authors of this repository. We run these engines on our own machines, named here only by hardware class, and record each measurement with its date and conditions. &quot;Measured by us&quot; means that and nothing more: one small set of machines, often one run per cell.</p>
+<p><strong><a class="term" href="#t-our-patches">Our patches</a>.</strong> Several of the measurements below are of changes we wrote to one engine, qwen4_fast, and not of the engine as its makers ship it. Wherever one is meant, it is named as follows:</p>
+<div class="tbl" id="t-our-patches" data-table="our-patches"></div>
+<p>A figure &quot;with the <a class="term" href="#t-our-patches">prefix-cache patch</a>&quot; is therefore not a figure for released qwen4_fast, and a reader running the release will not reproduce it.</p>
+<p><strong>Evidence tags.</strong> Every factual claim carries one:</p>
+<div class="tbl" id="t-evidence-tags" data-table="evidence-tags"></div>
+<p>Rules this report keeps:</p>
+<ul>
+  <li>A maker's number is never presented as ours, and never placed beside ours without saying so.</li>
+  <li>Two numbers are compared only when their conditions match, or the sentence names the difference (prompt kind, context fill, one request or a sweep, drafter on or off, thinking on or off, thermal state, weight file).</li>
+  <li>What is unknown is written out, as one of three statuses defined below (not present, not found, pending analysis). Section 8 lists the gaps and shows them as a coverage matrix.</li>
+  <li>The speed tables here say nothing about answer quality. Engines run different encodings of the weights, and some change what the model computes. Speed without a quality check is half a result; quality has been measured for three engines so far (section 6A).</li>
+</ul>
+<p><strong>Three speeds.</strong> The same engine on the same machine has three different figures, and they must not be mixed:</p>
+<div class="tbl" id="t-three-speeds" data-table="three-speeds"></div>
+
+<h3 id="statuses">Three statuses for what is not known</h3>
+<p>The snapshot used "not found", "not yet read", "not measured" and empty cells loosely. Here every such cell carries exactly one status, and the three mean different things:</p>
+<div id="status-legend" class="legend-block"></div>
+<p>The rule applied when converting: a cell is <strong>pending analysis</strong> unless the text documents a real search (then <strong>not found</strong>, with what was searched) or real evidence of absence (then <strong>not present</strong>, with its tag). The first reading pass wrote "not found" where it had not looked hard: one such cell, MTPLX's prefill weights, was found easily on a second look. So a snapshot "not found" with no search named is pending analysis here. A status can sit on a whole cell or, as a small mark, on one thing inside a cell that otherwise holds facts. Use the bar at the top of the page to show only rows with a given status.</p>
+<p>Two things the statuses do not cover. A table cell that states a fact with no evidence tag in the snapshot is left untagged and counted (the coverage matrix in section 8 shows them); no tag was invented for it. And a number written as "-" inside a list of numbers ("1,225 / 1,236 / -") stays as written: that window did not hold that fill.</p>
+<p><strong>Sources read for this version</strong> (on 11 Dec 2026; tqLLM, Splash and the two vLLM candidates on 11 and 12 Dec, from their documents and notices more than their source). For qwen4_fast the lines cited were checked by the author of this version. For every other engine the source was read by one reading pass and has not been checked line by line a second time: treat those <span class="ev ev-S"><abbr class="ev-l ev-l-S" title="Read in the engine's source">S</abbr></span> tags as &quot;read once&quot;.</p>
+<div class="tbl" id="t-sources" data-table="sources"></div>
+<p>Activity counts in this report (commits since 11 Nov 2026, contributors) are from the GitHub API at each default branch on 11 Dec 2026, not at the pinned commit.</p>
+</section>
+<section id="s2">
+<h2 id="s2-h">2. The field at a glance</h2>
+<p>&quot;Callers&quot; means conversations served at the same time. &quot;Exact&quot; means the makers state that drafted output equals undrafted output; we have verified that only where an <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr></span> says so.</p>
+<div class="tbl" id="t-field" data-table="field"></div>
+<p>Others that exist and are not profiled here: a Linux and a Mac port of Yasakani, Squid (8 GB laptop cards, needs AVX-512 VNNI), Paiton (one AMD card), and about ten more single-purpose engines found by a repository search on 11 Dec 2026 (OpenVINO, Hexagon NPU, x86 assembly, Tesla P100 and others). None has been opened.</p>
+</section>
+<section id="s3">
+<h2 id="s3-h">3. Comparisons</h2>
+<h3 id="3-1-architecture">3.1 Architecture</h3>
+<div class="tbl" id="t-architecture" data-table="architecture"></div>
+<p><strong>What this shows.</strong> Three shapes recur. (1) A general framework with this model added (llama.cpp, oMLX, LiteRT-LM, vLLM). (2) A single-model engine with hand-written kernels and a thin server (qwen4_fast, Aldrise, Perence, qwengine, Yasakani). (3) A multi-model engine built from per-family kernels (Strata, Basalt, Maya, Magnitude, TensorFold, sushi). The fastest single-stream figures we measured come from shape 2 (qwen4_fast). The best multi-caller scaling we measured comes from shape 1 (llama.cpp). The widest feature sets are in shape 3. No engine we measured leads on all three.</p>
+<h3 id="3-2-language-and-build">3.2 Language and build</h3>
+<p>Bytes by language are from the GitHub API on 11 Dec 2026 and count everything in the repository (tests, tools, generated tables), so they overstate engine size. Lines of code have not been counted.</p>
+<div class="tbl" id="t-language" data-table="language"></div>
+<p><strong>What this shows.</strong></p>
+<ul>
+  <li><strong>Kernels are CUDA or Metal everywhere.</strong> The host language varies: C++ (most), Rust (Perence, Magnitude, uzu), Zig (sushi, TensorFold), Python (oMLX, MTPLX, and the server of Strata, Basalt, qwen4_fast, Aldrise).</li>
+  <li><strong>Size does not track speed.</strong> qwen4_fast is about 2.4 MB of CUDA from one contributor and writes the fastest single stream we measured on 24 GB cards. Aldrise is 2.6 MB from one contributor and reads fastest on the Spark.</li>
+  <li><strong>The Python-server engines keep the engine a separate process</strong> fed token ids. That makes the engine easy to replace and is why we could add a prefix cache to qwen4_fast by changing one engine file and one header.</li>
+  <li><strong>Commit counts in the thousands a month</strong> (Strata, TensorFold, Basalt) mean a version pin goes stale in days. Every measurement in this report names its version for that reason.</li>
+</ul>
+<h3 id="3-3-algorithms">3.3 Algorithms</h3>
+<h4 id="prefill-reading-the-prompt">Prefill (reading the prompt)</h4>
+<div class="tbl" id="t-prefill" data-table="prefill"></div>
+<p>Reading speed we measured, same weight file (Unsloth UD-IQ4_XS) on the same card, one caller, a 32K prompt <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">9 to 10 Dec</span></span>:</p>
+<div class="tbl" id="t-read-speed" data-table="read-speed"></div>
+<p>On the M5 Max the picture reverses: qwen4_fast's Metal build reads 650 to 960 tok/s <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">10 to 11 Dec</span></span> where sushi, oMLX and TensorFold read 2,800 to 5,000 at 8K to 32K <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">9 to 10 Dec</span></span>. The weight files differ, so this is a comparison of engines as shipped, not of kernels.</p>
+<p><strong>What this shows.</strong> Two things separate fast readers from slow ones in the source. (1) Whether quantised weights are decoded once per chunk and handed to a tensor-core matrix product, or decoded inside the inner loop. qwen4_fast does the first on CUDA and the second on Metal, and its own two builds sit at opposite ends of our reading table. (2) Whether the 30 recurrent layers are processed in a chunked parallel form or token by token. qwen4_fast (CUDA), Perence, qwengine and TensorFold use the chunked form; Strata keeps it opt-in; qwen4_fast (Metal) is serial. We have not isolated either effect by experiment (section 7, X2 and X3).</p>
+<h4 id="decode-and-speculation">Decode and speculation</h4>
+<div class="tbl" id="t-decode" data-table="decode"></div>
+<p>What the drafter is worth, measured <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">9 to 10 Dec, grid prose, one caller, 8K fill</span></span>:</p>
+<div class="tbl" id="t-drafter-gain" data-table="drafter-gain"></div>
+<p><strong>What this shows.</strong> Every engine drafts and verifies; they differ in what proposes the draft and in who decides. The largest measured gain is qwen4_fast's. Its parts are not unique to it: the DFlash2 drafter is the same one Strata, Magnitude, Perence and others load, and prompt-lookup copying exists in most engines. What differs is how far they are turned up: a 128-token verify pass spent on one conversation. That reads as a positioning choice for edit-heavy <a class="term" href="#t-three-speeds">agent work</a> more than an invention <span class="ev ev-I"><abbr class="ev-l ev-l-I" title="Inferred; the sentence says from what">I</abbr></span>. <strong>Why qwen4_fast is fast is an open question.</strong> We have not measured how much of its output comes from lookup, from the drafter, or from neither, and we have not shown that serving one conversation is the cause (section 7, X12). Three engines (Strata, qwengine, Basalt) choose among drafters by measured cost per token rather than by a fixed setting. Gains depend on the text: <a class="term" href="#appendix-a">the grid</a>'s prose is the hard case, code and copied text accept far more (Aldrise wrote 142 to 154 on prose and 268 on a code task <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">11 Dec</span></span>). We have not measured acceptance on text that repeats its input.</p>
+<h4 id="conversation-memory-kv-attention-and-prefix-reuse">Conversation memory (KV), attention and prefix reuse</h4>
+<p>Bytes of conversation memory per token, for the 10 attention layers:</p>
+<div class="tbl" id="t-kv-bytes" data-table="kv-bytes"></div>
+<div class="tbl" id="t-kv-where" data-table="kv-where"></div>
+<p><strong>What this shows.</strong></p>
+<ul>
+  <li><strong>The sparse attention is the model's, not an engine trick.</strong> Every engine read implements the indexer and reads a fixed budget of earlier tokens. That is why writing speed falls slowly with context in all of them, and why 1M windows are possible at all.</li>
+  <li><strong>A prefix cache for this model needs checkpoints of the recurrent state</strong>, because the 30 GDN layers cannot be rewound. The engines that reuse a prefix all snapshot that state at intervals: sushi every 8,192 tokens, llama.cpp 32 per slot, our qwen4_fast change at chunk boundaries (73 MiB each). qwen4_fast upstream has no checkpoint and so no reuse.</li>
+  <li><strong>Next-turn time is the figure that decides <a class="term" href="#t-three-speeds">agent work</a></strong>, and it is where engines differ by three orders of magnitude: 0.07 s (Aldrise at 8K) to 1,039 s (stock qwen4_fast at 1M) <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr></span>.</li>
+  <li><strong>Low-precision KV buys window, not speed.</strong> On the Spark, where memory is not short, 8-bit cost llama.cpp 5 % of writing speed and 4-bit 13 % <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">9 Dec</span></span>. What it costs in answer quality is not measured by anyone in this report.</li>
+</ul>
+<h4 id="mixture-of-experts-handling-and-the-ple-table">Mixture-of-experts handling and the PLE table</h4>
+<div class="tbl" id="t-moe" data-table="moe"></div>
+<p>What we measured of the naive approach <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">9 Dec, llama.cpp b12973, whole expert layers on the CPU, MTP drafter, 8K fill</span></span>:</p>
+<div class="tbl" id="t-moe-naive" data-table="moe-naive"></div>
+<p><strong>What this shows.</strong> Moving whole layers of experts off the card halves writing speed and cuts reading by three to forty times. The engines built for small cards do not move layers: they rank individual experts by how often the router picks them, keep the hot ones on the device, and compute or stream the cold ones. Their makers claim far better results than the table above (for example qwen4_fast's 154 tok/s on an 8 GB card <span class="ev ev-D"><abbr class="ev-l ev-l-D" title="Stated by the makers; not verified by us">D</abbr></span>). <strong>We have measured none of the ranked-expert engines on a small card</strong>, and no lab machine has less than 24 GB.</p>
+<h4 id="weight-encodings">Weight encodings</h4>
+<div class="tbl" id="t-weights" data-table="weights"></div>
+
+<h4 id="thinking-control">Thinking control <span class="folded-tag">added from the changelog of 11 Dec</span></h4>
+<p>Thinking control is an engine feature, and it decides agent quality. In agent work the same model thought 2 to 4 times more per story under one engine than under another, and a reply whose thinking overran the reply limit was thrown away and begun again [M 10-11 Dec].</p>
+<div class="tbl" id="t-thinking" data-table="thinking"></div>
+<h4 id="apple-silicon-matmul">Apple silicon: the matrix-multiply unit and the one route to it <span class="folded-tag">added from the changelog of 11 Dec</span></h4>
+<p>From the M5 on, Apple silicon has a dedicated matrix-multiply unit in each GPU core, and a hand-written kernel has only one way to reach it. This bears on why the Mac engines read at such different speeds, though nothing of ours isolates it.</p>
+<div class="tbl" id="t-apple-matmul" data-table="apple-matmul"></div>
+<h3 id="3-4-driving-goals">3.4 Driving goals</h3>
+<div class="tbl" id="t-goals" data-table="goals"></div>
+<p><strong>What this shows.</strong> The goals appear to conflict in pairs. Verification rows can carry drafts for one caller or tokens for several: Strata does not draft with several callers <span class="ev ev-D"><abbr class="ev-l ev-l-D" title="Stated by the makers; not verified by us">D</abbr></span> and TensorFold drafts only when one stream is active <span class="ev ev-S"><abbr class="ev-l ev-l-S" title="Read in the engine's source">S</abbr></span>. Whether that trade is forced is open: a verify window divided per caller (deep for a caller who is copying, shallow otherwise) is what Strata's unmerged pull request 9141 appears to attempt <span class="ev ev-D"><abbr class="ev-l ev-l-D" title="Stated by the makers; not verified by us">D</abbr><span class="ev-d">I</span></span>. The largest window wants 4-bit KV; the highest-fidelity answer wants 16-bit. Reading speed wants big chunks; other callers want the GPU back between chunks. A design that &quot;takes the best of each&quot; has to decide these per request, not at build time. Section 7 is organised around that.</p>
+<h3 id="3-5-concurrency">3.5 Concurrency</h3>
+<p>Totals in tok/s across N different 8K-token conversations at once, <a class="term" href="#appendix-a">grid prose</a>, 600-token replies, wall time including each caller's wait <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">dates as shown</span></span>. Makers' figures are in the last column and are <strong>not comparable</strong>: their conditions differ or are not stated.</p>
+<div class="tbl" id="t-concurrency" data-table="concurrency"></div>
+
+<p><span class="folded-tag">added 11 Dec</span> <strong>Two later results change how the table above reads.</strong></p>
+<ul>
+<li><strong>Perence on the grid</strong> (DGX Spark, conversations of 8K to 127K, answers checked; Appendix A.9). One caller writes 60 to 83 tok/s. With more callers each caller's speed falls steeply: 35 tok/s per caller at four callers with 8K conversations, 7 at four callers with 127K, and 7 to 10 at 32. In 5 cells, all at 16 or 32 callers, one or two callers did not get their own answer back; those replies have not been read yet [M 11 Dec]. So the 613 tok/s in the last row was a result for short prompts and holds for short prompts only.</li>
+<li><strong>Strata's pull request 9141 on an RTX 3090</strong> (drafter off, 1 to 8 callers; Appendix A.10). With its exact switches it wrote 3 to 10 % more than the release and read about 6 % faster; with no switches it equals main, as its makers say. Eight callers still total less than four at 33K conversations in every build, so the drop at eight is not removed on this card [M 11 Dec]. The drafter was off and we stopped at 8 callers: the request's 2,309 tok/s at 32 callers is still its makers' figure [D].</li>
+</ul>
+<p><strong>What this shows.</strong></p>
+<ul>
+  <li><strong>llama.cpp scales best of what we measured</strong>: 2.8 times from 1 to 8 callers on the RTX 4090. Strata on the RTX 3090 reaches 2.0 times at 4 callers and then falls. Aldrise reaches 1.7 times at 8.</li>
+  <li><strong>Strata's released build is flat from 4 callers and falls past 8</strong> (347 at 8, 319 at 16, 298 at 32 <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">11 Dec</span></span>): the release is capped at a window of 8. That matches its source: 8 verification rows a step in the released CUDA build, with more slots served in pipelined groups. The pull request that claims 2,309 tok/s uses a 64-row build, batch-aware drafting and shorter replies. We have since run it at 1 to 8 callers with the drafter off (Appendix A.10): 8 callers still total less than 4 at 33K fills <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">11 Dec</span></span>. Its figure at 32 callers remains its makers' claim <span class="ev ev-D"><abbr class="ev-l ev-l-D" title="Stated by the makers; not verified by us">D</abbr></span>.</li>
+  <li><strong>Two engines that support many callers on paper fell with callers in our runs</strong>: <code>strata-q4-lite</code> on its own pack, and Aldrise at long fills (4 callers failed at a 127K fill, 8 at 64K) <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr></span>. Both need a second look at our settings before they are held against the engines.</li>
+  <li><strong>Per-caller windows differ.</strong> llama.cpp divides its window or shares a pool; Strata, TensorFold and sushi give each caller the whole window and pay in memory. Strata held two callers at 1M each on an RTX 3090 (42 to 46 tok/s each, next turn 4.8 s) <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">9 to 10 Dec</span></span>.</li>
+</ul>
+</section>
+<section id="s4">
+<h2 id="s4-h">4. Near-duplicates: which engines are almost the same thing</h2>
+
+<p>The figure draws what the table below says: who forked whom, who started from whom, who copied kernels, and who merely reads the same files. The report holds almost no dates (two repository creation dates and two "all commits since" dates), so the lanes are ordered by derivation, left to right, and not by time.</p>
+<p><span class="folded-tag">added 12 Dec</span> <strong>Reading an edge.</strong> Its line style and letter say what kind of link it is (a fork is a solid line; ported kernels are dashed; an idea reimplemented without code is sparsely dashed). Its weight says how much was taken, in three steps: the codebase or the framework underneath; several kernels or a format layer; one item or an idea. The three arrows into sushi show the range: a fork of an MLX server, kernels ported from oMLX and MTPLX, and one tree policy from TensorFold. The amounts are our reading of each project's notice, not a count of lines. tqLLM and Splash are placed from their own notices: both carry llama.cpp code for reading its file formats, Splash adapts one oMLX kernel, and tqLLM reimplements one idea each from Strata and Splash.</p>
+<figure class="fig fig-wide" id="fig-lineage" data-figure="lineage"></figure>
+<div class="tbl" id="t-near-duplicates" data-table="near-duplicates"></div>
+<p><strong>What this shows.</strong> The field is smaller than its list. Four roots account for most of it: the Strata line, the NVFP4 single-model engines, the MLX kernel pool, and llama.cpp (which Strata, Basalt, Maya, Radiance, Splash and Magnitude's converter all vendor or build on for file formats, and whose quantised kernels tqLLM carries <span class="ev ev-S"><abbr class="ev-l ev-l-S" title="Read in the engine's source">S</abbr><span class="ev-d">notices</span></span>). qwen4_fast, TensorFold, Magnitude and Aldrise are the ones with the least borrowed structure.</p>
+</section>
+<section id="s5">
+<h2 id="s5-h">5. Disproportionate innovation</h2>
+<p>Ideas that do more than their size suggests. &quot;Effect&quot; is tagged as measured by us or claimed.</p>
+<div class="tbl" id="t-innovations" data-view="innovations"></div>
+
+<h3 id="innovation-cards-h">Each idea, drawn, with our assessment of how new it is</h3>
+<p>The table above is the snapshot's list. Below are those fourteen and eleven more ideas named in the comparison tables, the graft and the changelog: twenty-five cards. Each shows the mechanism as a small animation, who has it, what it is measured or claimed to do, what it costs, and a novelty rating.</p>
+<div class="rubric" id="rubric">
+<h4 id="rubric-h">The novelty rubric, and its limits</h4>
+<p>The ratings are <strong>our assessments</strong>, made from the reading recorded in this report. They are not findings about who invented what.</p>
+<div id="rubric-legend"></div>
+<p><strong>Limits.</strong> The report has commit dates for almost nothing, so no rating is a claim of priority: "original" means only that no ancestor in the lineage as section 4 draws it has the idea and we know of no earlier engine in this field that does. Source for every engine but qwen4_fast was read once. Prior art outside the field is named only where we are sure of it; otherwise the card says "believed to be established practice". <strong>Confidence</strong> (high, medium, low) follows how much source was read: high where the lines were checked twice or the fact is the model's own; medium where source was read once in the engines that matter; low where the rating rests on makers' statements, a file name, or one header.</p>
+</div>
+<div class="card-tools" id="card-tools"></div>
+<div id="innovation-cards"></div>
+<div id="uncarded"></div>
+<p><strong>The most leverage for the least code</strong>, on present evidence: items 1 and 5 together. One engine file and one header turned the fastest single-stream engine we measured from the worst at <a class="term" href="#t-three-speeds">agent work</a> into one that ran it at 387 tok/s <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">10 to 11 Dec, RTX 4090</span></span>.</p>
+</section>
+<section id="s6">
+<h2 id="s6-h">6. Best for which use case</h2>
+<p>Use cases are our own (three questions: how much is read before writing; does the work return to the same conversation; how many run at once). &quot;Leads&quot; means among engines we measured on that class. Speed only: quality so far is in section 6A.</p>
+<h3 id="rtx-3090-and-rtx-4090-24-gb">RTX 3090 and RTX 4090, 24 GB</h3>
+<div class="tbl" id="t-usecase-24gb" data-table="usecase-24gb"></div>
+<h3 id="rtx-5090-laptop-24-gb-under-wsl">RTX 5090 laptop, 24 GB (under WSL)</h3>
+<div class="tbl" id="t-usecase-5090" data-table="usecase-5090"></div>
+<p>Part of this machine's sweep ran power-capped. Treat its figures as provisional.</p>
+<h3 id="dgx-spark-128-gb">DGX Spark, 128 GB</h3>
+<div class="tbl" id="t-usecase-spark" data-table="usecase-spark"></div>
+<p><span class="folded-tag">added 12 Dec</span> <strong>One caller on this machine, side by side.</strong> These five figures are often quoted together. They were taken on different weight files and at different windows, so each row states both. It is not a ranking of engines: the fastest row also uses the smallest file.</p>
+<div class="tbl" id="t-spark-single" data-table="spark-single"></div>
+<h3 id="m5-max-128-gb">M5 Max, 128 GB</h3>
+<div class="tbl" id="t-usecase-m5" data-table="usecase-m5"></div>
+<p>Sustained speed on this machine is 71 % (sushi), 73 % (oMLX) and 86 % (TensorFold) of its cool speed <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">10 Dec</span></span>.</p>
+</section>
+<section id="quality">
+<h2 id="quality-h">6A. Quality so far: what dbench has measured</h2>
+<p>Everything above is speed. This section is the start of the answer to the report's first gap.</p>
+<p><strong>dbench</strong> is this repository's own agent benchmark (source under <code>benchmarking/</code>; its manual starts at <a href="../../../benchmarking/docs/README.md">benchmarking/docs/README.md</a>). A coding agent, here the client "pi", builds one web application story by story from written specifications. After each story the suite scores the build with held-out acceptance tests that the agent never sees. The pack used here is "vidi" version 2: 11 stories, numbered 1 to 5 and 7 to 12. Every run below used one conversation, a 131,072-token window and thinking effort "low".</p>
+<p>The suite reports two scores for a run, defined in its <a href="../../../benchmarks/spec-bench/EVALUATION-POLICY.md">evaluation policy</a>:</p>
+<ul>
+<li><strong>Cumulative</strong> (the headline): every held-out test for the stories built so far, measured after each story; 75 tests at the end of this pack. It is how usable the finished application is.</li>
+<li><strong>New work</strong>: each story's own held-out tests at the time the story ended. These sum to 71 over the pack. The cumulative total is 4 more because four tests join the cumulative count at story 2 (20 tests after it, against 6 + 10 of the stories' own) [I: arithmetic from the run summaries; what the four are is not stated in them].</li>
+<li>Between them: <strong>repairs</strong> are earlier tests that failed before a story and pass after it; <strong>regressions</strong> are earlier tests that passed before and fail after. A later story can therefore win back what an earlier one lost, which shows in the cumulative score but not in new work.</li>
+</ul>
+<p>A <strong>series</strong> is the same configuration run several times; ours are queued as five runs. The suite's results page treats two results as indistinguishable when both have at most 5 runs and their medians are within 12 tests (<a href="../../../benchmarking/docs/components/benchmarker.md">benchmarker manual</a>, section 8.7). Speed in this setting is reported two ways that must not be mixed: <strong>decode</strong> (tokens written over writing time only) and <strong>whole request</strong> (tokens written over the whole request, reading included).</p>
+<div class="callout">
+<p><strong>Read these beside every number here.</strong></p>
+<ul>
+<li>The engines ran on different hardware classes, with different weight files from different quantisers. A difference between them is not a difference between engines alone.</li>
+<li>No series is complete: no engine has five finished runs. The first qwen4_fast series was halted on 11 Dec after its third run was stopped, because the thinking overrun is a documented fault with a fix; the Aldrise series was stopped on 12 Dec after a loop of identical replies recurred. <strong>No winner is declared.</strong></li>
+<li>The qwen4_fast series ran with <a class="term" href="#t-our-patches">the prefix-cache patch</a> (pull request #8). It is not the released engine.</li>
+<li>The two engines also differ in how much the model thinks (section 3.3, thinking control), and that is what sinks story 2 under qwen4_fast.</li>
+</ul>
+</div>
+<figure class="fig " id="fig-quality-cumulative" data-figure="quality-cumulative"></figure>
+
+<figure class="fig fig-wide" id="fig-quality-stories" data-figure="quality-stories"></figure>
+
+<figure class="fig " id="fig-quality-speed" data-figure="quality-speed"></figure>
+
+<div class="tbl" id="t-quality" data-view="quality"></div>
+<p><strong>What this shows.</strong> At the same point, after story 8, the cumulative scores are 49 of 51 for MTPLX (run 2) against 47 and 48 of 51 for patched qwen4_fast (runs 1 and 2) [M 10-11 Dec]. They are close because the story after the failed one repaired most of its tests: under qwen4_fast story 2 scored 0 of 10 new work in every run that reached it, and story 3 then repaired 12 and 13 earlier tests. The failed story still shows in new work (57 and 51 of 71 for the two finished runs), not in the headline (69 and 64 of 75). Story 2 fails the same way each time: the planning reply's thinking overruns the 32,768-token reply limit and is discarded (section 3.3, thinking control). Across 8 attempts at story 2 with this configuration (5 in-series runs and 3 others), 4 passed fully and 4 scored 0 [M]. The two finished runs of one configuration ended 5 tests apart, inside the suite's 12-test rule for "indistinguishable": differences of that size between engines would mean nothing yet.</p>
+<p><span class="folded-tag">added 11 Dec</span> <strong>The thinking budget, tried on the two stories where the fault shows.</strong> With <a class="term" href="#t-our-patches">the thinking-budget patch</a> and a budget of 12,000 thinking tokens, three runs of stories 1 and 2 reached a cumulative 19, 18 and 20 of 20 (new work 15, 14 and 16 of 16). No reply of 578 was cut off, and the budget fired 7 times. The same two stories in the three runs of the halted series reached 6, 6 and 0 of 20 [M 11 Dec, RTX 4090]. This is two stories of eleven, so it is marked "partial scope" in the table and drawn as three points, not as a series. A full five-run series with the budget started on 11 Dec; its first run is in progress and has no scores here yet. <em>Updated 12 Dec: three of its runs are complete; see below.</em></p>
+<p><span class="folded-tag">added 12 Dec</span> <strong>Three series moved on 11 and 12 Dec.</strong> All figures are from each run's own summary <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">11 to 12 Dec</span></span>.</p>
+<ul>
+<li><strong>qwen4_fast with the thinking budget, the full pack</strong> (RTX 4090): run 1 new work 66 of 71, cumulative 70 of 75; run 2 new work 66 of 71, cumulative 72 of 75; run 3 new work 63 of 71, cumulative 71 of 75. Series in progress, 3 of 5 complete: run 4 has started, run 5 is queued. Before the budget the two finished runs scored 57 of 71 and 69 of 75, and 51 of 71 and 64 of 75, with story 2 lost in both. Story 2 now scores 8, 8 and 6 of 10.</li>
+<li><strong>MTPLX 3.0.0</strong> (M5 Max, its "Optimized Quality" pack): two complete runs, cumulative 71 of 75 each; new work 69 and 67 of 71. Its third run was cancelled before its first request and will be submitted again.</li>
+<li><strong>Aldrise 5.9.2</strong> (DGX Spark, its 3.25 bits-per-weight pack): one complete run, new work 51 of 71, cumulative 63 of 75, with stories 3 and 4 lost to loops of identical replies and mostly repaired at story 5. The next run was stopped by us during story 4 after story 3 failed the same way (0 of 7; cumulative 0 of 27 at that point). What we tried, and what each test ruled out, is in <a href="#a-13-aldrise-loop">Appendix A.13</a>. The cause of the higher loop rate under this engine is not established; its maker has said a fix is in progress <span class="ev ev-D"><abbr class="ev-l ev-l-D" title="Stated by the makers; not verified by us">D</abbr><span class="ev-d">12 Dec</span></span>.</li>
+</ul>
+<p>The story-by-story figure has one panel for each of the four full-pack series; the two-story check has totals only, so it is drawn as points in the cumulative chart. The speed figure draws a point only where an agent-work speed pair was recorded (two series) and names the other two under its panels.</p>
+<p><strong>What it changes in the design.</strong> Each graft decision in section 7 is now marked by what its evidence rests on: a quality series that ran with the mechanism in place, speed only, or makers' claims only. The marks are our classification. None of the four decisions marked "quality context" has been isolated by a comparison; the series shows only that a configuration using them completes agent work at the scores above.</p>
+</section>
+<section id="s7">
+<h2 id="s7-h">7. The graft: a candidate design</h2>
+<p><strong>The claim to test:</strong> one engine can lead on single-stream writing, reading, next-turn time, multi-caller totals and window size at once, because the engines that lead on each do so with ideas that do not exclude one another. Where they do exclude one another, the choice is made per request at run time.</p>
+
+<p>The diagram shows the seventeen decisions in the order of the table below, grouped by the part of the engine they shape. Arcs on the left are the conflicts between decisions; lines to the right lead from each open question to the experiment that would settle it. Select a decision to see where it comes from. Two further consequences from the changelog (a server-side thinking budget, and loop detection outside the engine) are drawn dashed: they are not yet numbered decisions.</p>
+<figure class="fig fig-wide" id="fig-graft" data-figure="graft"></figure>
+<h3 id="7-1-design-decisions">7.1 Design decisions</h3>
+<div class="tbl" id="t-decisions" data-view="decisions"></div>
+<h3 id="7-2-conflicts-that-the-design-must-resolve-at-run-time">7.2 Conflicts that the design must resolve at run time</h3>
+<div class="tbl" id="t-conflicts" data-view="conflicts"></div>
+<h3 id="7-3-open-questions-and-the-experiments-that-would-settle-them">7.3 Open questions and the experiments that would settle them</h3>
+<p>Ordered by dependency: an experiment appears after the ones whose results it needs. No durations are given.</p>
+<div class="tbl" id="t-experiments" data-view="experiments"></div>
+<h3 id="7-4-running-a-new-fine-tune">7.4 Running a new fine-tune <span class="folded-tag">added 12 Dec</span></h3>
+<p>A <strong>fine-tune</strong> is a retrained variant of the model with the same architecture, published by a third party. One appeared on 11 Dec 2026 (Swift-Qwen4-35B-A3B, Apache-2.0), made to think in fewer tokens according to its makers <span class="ev ev-D"><abbr class="ev-l ev-l-D" title="Stated by the makers; not verified by us">D</abbr><span class="ev-d">its model card</span></span>. That gave an engine question a test: <strong>when the model changes, which engines can run the new one that day, and does their speed-up come with them?</strong> The answer depends on what an engine takes as its input. A <strong>pack</strong> here means a weight file in an engine's own format, which only that engine reads.</p>
+<div class="tbl" id="t-fine-tune-day-one" data-table="fine-tune-day-one"></div>
+<p><strong>What this shows.</strong> Engines that read a standard file ran the fine-tune as soon as a standard file existed. One engine with a private pack ran it after we built the pack with its own converter, which took a few minutes and about 20 GB of memory. An engine whose pack only its makers can produce could not run it. This is the evidence behind decision D1 as it now reads: the engine's primary input is a standard file, and any private pack is a cache the engine builds itself on the user's machine. A private format is not a deficiency in itself; it becomes a cost when the model moves and the user cannot rebuild the pack.</p>
+<p><strong>Did the speed-up carry over?</strong> Drafters and MTP heads are fitted to one model, so this had to be measured. For this fine-tune it did, on all three engines we ran: llama.cpp with the model's own MTP head, qwen4_fast with a block drafter trained on the base model, and MTPLX with both <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">12 Dec</span></span>. That is one fine-tune that keeps the base model's MTP head; it does not show the same for one that moves further from the base. Whether the fine-tune answers as well as the base model is a quality question and is not measured here.</p>
+</section>
+<section id="s8">
+<h2 id="s8-h">8. Gaps</h2>
+
+<p>The matrix shows, for every engine and topic, the strongest evidence the report holds and what is missing. It is computed from the tables: nothing in it is typed by hand.</p>
+<figure class="fig fig-wide" id="fig-coverage" data-figure="coverage"></figure>
+<p>What this version has not read or measured. &quot;Read once&quot; means section 1's caveat applies.</p>
+<div class="tbl" id="t-gaps" data-table="gaps"></div>
+<p><strong>Gaps that cut across engines, in order of how much they limit this report:</strong></p>
+<ol>
+  <li><strong>Quality measured for three engines so far.</strong> <a class="term" href="#quality">dbench</a> series exist for patched qwen4_fast, MTPLX and Aldrise, none with five finished runs (section 6A; updated 12 Dec). Different weight files, KV precisions, expert caps and 4-bit activations are otherwise still compared on speed only. &lt;em&gt;Corrected 11 Dec 2026; the snapshot said &quot;No quality measurement at all&quot;.&lt;/em&gt;</li>
+  <li><strong>Half the field is unmeasured</strong> (qwengine, Basalt, Basalt-Ada, Radiance Omni, Yasakani, Maya, uzu, Splash, vLLM, SGLang). Perence has one grid on one machine. <em>Updated 12 Dec: Magnitude and tqLLM now have sweeps on two hardware classes, MTPLX a first grid with one caller, and Splash a first start with one caller and a 32K window (Appendix A.15, A.16).</em></li>
+  <li><strong>No engine's exactness claim is verified</strong> beyond our own temperature-0 trials on qwen4_fast.</li>
+  <li><strong>Small devices are unmeasured</strong>: nothing below 24 GB of GPU memory or 128 GB of unified memory.</li>
+  <li><strong>Source for all engines but qwen4_fast was read once</strong>, and lines of code were not counted.</li>
+  <li><strong>Most cells are one run.</strong> Thermal state is recorded on the Mac and partly on the cards.</li>
+  <li><strong>No measurement on text that repeats its input</strong>, where drafters differ most.</li>
+</ol>
+</section>
+<section id="s9">
+<h2 id="s9-h">9. How to add to this report</h2>
+<p>The facts live in <code>data/*.js</code>. The tables, the figures and the coverage matrix are all drawn from those files, so a fact is changed in one place. <a href="README.md">README.md</a> in this folder has the file-by-file detail; the rules are these.</p>
+<ol>
+<li><strong>Add a measurement</strong> as a row in <code>data/measurements.js</code> under its hardware class, with the date, the engine version, the weight file and the conditions. A dbench series goes in <code>data/quality.js</code>. Then update any comparison table in <code>data/comparisons.js</code> that the number belongs in.</li>
+<li><strong>Never delete a superseded number.</strong> Strike it (<code>~~188~~</code>) and write why beside it. A reader must be able to see what changed.</li>
+<li><strong>Never mix conditions.</strong> A number goes in an existing table only if its conditions match that table's header. Otherwise it gets its own row with its conditions written out.</li>
+<li><strong>A maker's figure stays [D]</strong> until we reproduce it under the maker's conditions. Then add an [M] beside it; do not replace it.</li>
+<li><strong>Every fact carries its tag in its text</strong> (<code>[M 12 Dec]</code>, <code>[S `file:line`]</code>), exactly as before. The page draws the chips from the text.</li>
+<li><strong>An unknown gets a status, not a blank:</strong> <code>{ "t": "", "st": "pending" }</code>. Use <code>not-found</code> only with a note naming what was searched, and <code>not-present</code> only with the evidence of absence. The check refuses either without a note.</li>
+<li><strong>If the result changes a design decision</strong>, edit that decision in <code>data/graft.js</code> (evidence, conflict, open question, and <code>evidenceBasis</code>) and set the experiment's <code>state</code> with its date and result in one line.</li>
+<li><strong>A new idea</strong> is a card in <code>data/innovations.js</code> with its holders, each with a tag, and a novelty rating with its justification. Its drawing goes in <code>js/explainers.js</code>; until it has one the card says so.</li>
+<li><strong>When source is re-read at a new commit</strong>, update the commit in the sources table (<code>data/meta.js</code>) and re-check every [S] for that engine that cites a line number.</li>
+<li><strong>Add a changelog row</strong> in <code>data/changelog.js</code>: the date, what was added, and which experiment or reading it came from.</li>
+<li><strong>Run the checks</strong>: <code>node export/check-data.mjs</code>, then open the page and look at it.</li>
+<li><strong>This repository is public.</strong> Hardware is named by class only. No machine names, addresses, user names or paths.</li>
+<li><strong>No durations.</strong> Say what an experiment depends on, not how long it will take.</li>
+</ol>
+</section>
+<section id="appendix-a">
+<h2 id="appendix-a-h">Appendix A. Our measurements, by engine and hardware class</h2>
+<p>All rows are <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr></span>, taken by one harness between 8 and 12 Dec 2026. Sweeps still running on 12 Dec are marked "in progress" in their rows. Read the conditions before comparing rows.</p>
+<p><strong>Conditions of <a class="term" href="#appendix-a">the grid</a></strong> (unless a row says otherwise):</p>
+<ul>
+  <li>One server per configuration, started at the stated window. A fresh conversation of synthetic prose notes is read. Reading speed = prompt tokens over time to the first piece of the reply, so 5 to 10 % below an engine's own counter.</li>
+  <li>The same conversation is then sent again for a 600-token reply. Writing speed = tokens after the first over writing time, median across callers. Next turn = time to the first piece when the conversation, the reply and one short new turn are sent.</li>
+  <li>Temperature 1.0 (the model publisher's setting). Thinking off where the engine allowed it; llama.cpp, LiteRT-LM and the first Strata series ran with the server's default.</li>
+  <li>&quot;Callers&quot; totals = all reply tokens over wall time for N different 8K-token conversations sent at once. The wall time includes each caller's wait for a first piece. Cells are the best of the windows run.</li>
+  <li>Engines use <strong>different encodings of the weights</strong>. A speed difference between two engines is not like for like unless the rows name the same file.</li>
+  <li>Other cells are medians over the windows that held that fill. One run per cell.</li>
+</ul>
+<h3 id="a-1-rtx-3090-24-gb">A.1 RTX 3090, 24 GB</h3>
+<div class="tbl" id="t-m-3090" data-table="m-3090"></div>
+<p>Notes for this card. It slowed itself for heat in bursts during the sweep of 9 Dec, so its figures include that. Also measured on 11 Dec, one prompt of 47K: qwen4_fast read about 5,500 tok/s. qwen4_fast's 1M reading speed with int8 KV (1,015 tok/s) is less than half its int4 and fp8 figure (2,440): not explained.</p>
+<h3 id="a-2-rtx-4090-24-gb">A.2 RTX 4090, 24 GB</h3>
+<div class="tbl" id="t-m-4090" data-table="m-4090"></div>
+<p>The &quot;queues&quot; totals for qwen4_fast (240 to 246) are below its single-caller writing speed (348) because the total divides by wall time, which includes the read of each 8K conversation.</p>
+<p>In <a class="term" href="#t-three-speeds">agent work</a> on this card (one coding agent, prompts with a median of 56K to 66K tokens, thinking low, qwen4_fast with our <a class="term" href="#t-our-patches">prefix-cache change</a>): 387 tok/s writing only, 344 whole request <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">10 to 11 Dec, one run</span></span>.</p>
+<h3 id="a-3-rtx-5090-laptop-24-gb-under-wsl">A.3 RTX 5090 laptop, 24 GB (under WSL)</h3>
+<div class="tbl" id="t-m-5090" data-table="m-5090"></div>
+<p>Caveat: part of this sweep ran with the card power-capped (about 95 to 105 W of 175 W). The rows above are <a class="term" href="#appendix-a">the grid</a> as recorded; which were re-taken at full power is not separated in this version.</p>
+<h3 id="a-4-dgx-spark-gb10-128-gb">A.4 DGX Spark GB10, 128 GB</h3>
+<div class="tbl" id="t-m-spark" data-table="m-spark"></div>
+<p><span class="folded-tag">added 12 Dec</span> Magnitude's earlier 142 tok/s on this machine was one short code prompt; it is struck in the table and replaced by its sweep. Short code prompts run well above the grid's prose on every engine measured both ways, so the two are never set side by side.</p>
+<p>Aldrise also wrote 268 tok/s on a code task <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">11 Dec, one request</span></span>: a different prompt from <a class="term" href="#appendix-a">the grid</a>'s prose, so not comparable with the 143 to 152 above. Its makers publish 562 tok/s total at 8 callers <span class="ev ev-D"><abbr class="ev-l ev-l-D" title="Stated by the makers; not verified by us">D</abbr></span>; we measured 241 under <a class="term" href="#appendix-a">the grid</a>'s conditions, and have not read theirs.</p>
+<p>Perence, other observations from the first start <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">11 Dec</span></span>: load takes 63 s because it repacks the model at every start; memory in use 38 to 41 GB; 8 callers with 32K prompts over 3 rounds gave 0 wrong of 24 (a weak test: prompts were read one after another and replies were 3 to 12 tokens); no outbound network contact was observed; it has no API key; conversations are kept in RAM; thinking is on at high effort unless turned off. Against its makers' figures <span class="ev ev-D"><abbr class="ev-l ev-l-D" title="Stated by the makers; not verified by us">D</abbr></span>: one stream 66 to 73 against 99 to 103; reading 6,760 to 6,930 at 8K against 7,103 at 9.6K; 32 callers 613 against 520. It is the first engine we measured whose 32-caller total exceeds its makers' claim, while its single stream is below it.</p>
+<h3 id="a-5-m5-max-128-gb">A.5 M5 Max, 128 GB</h3>
+<p>This machine has two speeds: cool for about the first three minutes, then held back by the system for heat. Rows say which. &quot;Cool&quot; cells are few (5 to 14 per series).</p>
+<div class="tbl" id="t-m-m5" data-table="m-m5"></div>
+<p>The multi-caller totals quoted in section 3.5 for this machine (sushi 154 / 192 / 251 / 296, oMLX 155 / 180 / 190 / 226, TensorFold 1.4.2 107 / 137 / 186 / 241) and the sustained-over-cool ratios (71 %, 73 %, 86 %) are from the dedicated cool-against-hot test of 10 Dec. The table above is from <a class="term" href="#appendix-a">the grid</a> and differs by up to 16 tok/s.</p>
+<p>MTPLX in <a class="term" href="#t-three-speeds">agent work</a> (as for qwen4_fast in A.2): 123 tok/s writing only, 97 whole request <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">10 to 11 Dec, one run</span></span>. Over that run the machine reported its thermal state as nominal 66 %, moderate 11 %, heavy 23 % of the time, so the drop from 208 mixes heat with a long conversation. Its first rounds per request fell back to an older compiled path <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">10 to 11 Dec, from its log</span></span>.</p>
+<h3 id="a-6-the-prefix-cache-trials-on-qwen4-fast">A.6 The prefix-cache trials on qwen4_fast</h3>
+<div class="tbl" id="t-m-prefix" data-table="m-prefix"></div>
+
+<h3 id="a-7-thinking-in-agent-work">A.7 Thinking in agent work <span class="folded-tag">added from the changelog of 11 Dec</span></h3>
+<div class="tbl" id="t-m-thinking" data-table="m-thinking"></div>
+<h3 id="a-8-decode-once-on-metal-synthetic">A.8 Decode-once in qwen4_fast's Metal build, synthetic <span class="folded-tag">added from the changelog of 11 Dec</span></h3>
+<div class="tbl" id="t-m-decode-once" data-table="m-decode-once"></div>
+<h3 id="a-9-perence-grid">A.9 Perence on the grid, DGX Spark <span class="folded-tag">added 11 Dec</span></h3>
+<div class="tbl" id="t-m-perence-grid" data-table="m-perence-grid"></div>
+<h3 id="a-10-strata-pull-request-9141">A.10 Strata: release, main and pull request 9141, RTX 3090 <span class="folded-tag">added 11 Dec</span></h3>
+<div class="tbl" id="t-m-strata-pr" data-table="m-strata-pr"></div>
+<h3 id="a-11-thinking-budget-trials">A.11 The thinking-budget trials on qwen4_fast <span class="folded-tag">added 11 Dec</span></h3>
+<div class="tbl" id="t-m-thinking-budget" data-table="m-thinking-budget"></div>
+<h3 id="a-12-the-fixed-build">A.12 qwen4_fast with both of our patches against the release, RTX 4090 <span class="folded-tag">added 11 Dec</span></h3>
+<div class="tbl" id="t-m-fixed-build" data-table="m-fixed-build"></div>
+<h3 id="a-13-aldrise-loop">A.13 A repeated-call loop under Aldrise: what was tried <span class="folded-tag">added 12 Dec</span></h3>
+<p>A <strong>loop</strong> here is an agent sending the same tool call again and again, each reply identical to the last. The benchmark harness stops a story after 8 identical calls. The table is ordered as the investigation went: each row is a question, the test that answered it, and what that test rules out. Nothing in it is a judgement of the engine: the same request loops on a second engine too, and why loops arise more often under this one is not established.</p>
+<div class="tbl" id="t-m-aldrise-loop" data-table="m-aldrise-loop"></div>
+<h3 id="a-14-metal-matmul2d">A.14 Reading through <code>matmul2d</code> in qwen4_fast's Metal build <span class="folded-tag">added 12 Dec</span></h3>
+<p>KLD (Kullback-Leibler divergence) measures how far one path's next-token probabilities are from the other's; 0 means identical. Perplexity is how surprised the model is by a reference text; lower is better.</p>
+<div class="tbl" id="t-m-metal-matmul2d" data-table="m-metal-matmul2d"></div>
+<h3 id="a-15-m5-one-caller">A.15 One caller on the M5 Max: splash beside MTPLX, oMLX and sushi <span class="folded-tag">added 12 Dec</span></h3>
+<p>splash 1.8.0 ran with a 32K window, so this table sets it beside the other Mac engines at the three fills that window holds, one caller each. Read the last column before comparing a row: the four rows differ in weight file, drafter, date and the machine's power and thermal state. splash and oMLX read the same 4-bit file; MTPLX and splash were measured on the same day in the same power mode. splash ran with the previous release's draft, because 1.8.0's own was not available, so this is not splash as shipped.</p>
+<div class="tbl" id="t-m-m5-one-caller" data-table="m-m5-one-caller"></div>
+<p>On these rows splash wrote fastest at every fill (187 to 200 tok/s against 87 to 153) and answered the next turn in 0.05 s against 0.19 to 0.69 s, and read about as fast as MTPLX and oMLX. One sample per cell, and the conditions differ as the table says <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">12 Dec</span></span>.</p>
+<h3 id="a-16-splash-first-start">A.16 splash 1.8.0: the first start <span class="folded-tag">added 12 Dec</span></h3>
+<div class="tbl" id="t-m-splash-first-start" data-table="m-splash-first-start"></div>
+<p>The dbench quality series are in section 6A, not here: they have their own data file.</p>
+</section>
+<section id="changelog">
+<h2 id="changelog-h">Changelog</h2>
+<div class="tbl" id="t-changelog" data-table="changelog"></div>
+</section>
+
+<footer class="foot"><p>Hardware is named by class only. Nothing on this page loads from the network. Figures can be exported as SVG and MP4: see <a href="README.md">README.md</a>.</p></footer>
+</main>
+</div>
+<div id="tip" class="tip" role="status" aria-live="polite" hidden></div>
+<script src="js/core.js"></script>
+<script src="data/meta.js"></script>
+<script src="data/engines.js"></script>
+<script src="data/comparisons.js"></script>
+<script src="data/near-duplicates.js"></script>
+<script src="data/lineage.js"></script>
+<script src="data/innovations.js"></script>
+<script src="data/usecases.js"></script>
+<script src="data/quality.js"></script>
+<script src="data/graft.js"></script>
+<script src="data/gaps.js"></script>
+<script src="data/measurements.js"></script>
+<script src="data/changelog.js"></script>
+<script src="data/coverage.js"></script>
+<script src="js/tables.js"></script>
+<script src="js/figure.js"></script>
+<script src="js/lineage.js"></script>
+<script src="js/explainers.js"></script>
+<script src="js/cards.js"></script>
+<script src="js/graft.js"></script>
+<script src="js/coverage.js"></script>
+<script src="js/quality.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,137 @@
+/* data/changelog.js
+   Part of the report's single source of truth. Tables and figures render from here.
+   Edit by hand; then run: node export/check-data.mjs   (see README.md) */
+(function (IEC) {
+  IEC.data = IEC.data || {}; IEC.data.tables = IEC.data.tables || {};
+  IEC.data.tables["changelog"] = {
+ "id": "changelog",
+ "title": "Changelog",
+ "columns": [
+  "Date",
+  "What was added",
+  "From"
+ ],
+ "meta": true,
+ "rows": [
+  {
+   "cells": [
+    "11 Dec 2026",
+    "Version 1. Field table of 20 engines; comparisons of architecture, language, algorithms, goals and concurrency; near-duplicates; innovations; use cases by hardware class; the graft design with 17 decisions and 12 experiments; gaps; Appendix A",
+    "Our measurement grid of 8 to 11 Dec (about 4,000 cells across 5 hardware classes); the prefix-cache trials of 10 and 11 Dec; two agent-work runs of 10 and 11 Dec; first runs of Aldrise and Magnitude and a first start of Perence on 11 Dec; a reading of qwen4_fast's decode path on 11 Dec; source reading of 18 repositories on 11 Dec at the commits in section 1; the text of Strata pull request 9141"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**Thinking control is an engine feature, and it decides agent quality.** In agent work (pi, one caller, 131K window, thinking \"low\", reply limit 32,768 tokens) the same model thought 2 to 4 times more per story under qwen4_fast 0.3.1 (UD-IQ4_XS weights, int8 KV) than under MTPLX 3.0.0 (its Optimized Quality pack): story 2 total 526,600 characters of thinking against 143,200 and 189,900; longest single think 132,700 against 38,100 and 34,800 **[M 10-11 Dec, RTX 4090 and M5 Max, one run and two runs]**. Under qwen4_fast the planning reply of one story took about 20,000 tokens when it finished (2 runs) and was cut off at the 32,768 limit when it did not (3 replies in 2 runs); a cut-off reply's thinking is not carried into the next request (next prompt 30,684 tokens against 29,021), so the model starts the same plan again **[M]**. In qwen4_fast the effort level is a chat-template argument only, there is no thinking-token budget, and the default sampler when the client sends none is temperature 1.0 in thinking, 0.7 otherwise, top_p 0.95, top_k 20 **[S `tools/serve.py` 796-812, 829-866, 2443-2445; fork commit 9f4f8e7, same in the 0.3.1 image]**. MTPLX accepts a client thinking budget under four spellings but applies none when the client sends none **[S `mtplx/server/openai.py` `_client_thinking_budget`, 3.0.0]**. Cause of the difference not isolated: weights, KV precision, sampler and history rendering all differ **[I]**. Graft consequence: a server-side thinking budget that closes the thinking block and continues to the answer belongs in the design; experiments planned: story reruns with the sampler pinned, with finer weights and KV, and with a thinking-capped model",
+    "dbench records of two engines; source reading"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**Apple silicon has a dedicated matrix-multiply unit from the M5 on, and only one route to it from hand-written kernels.** M5, M5 Pro and M5 Max GPUs carry a \"Neural Accelerator\" in each GPU core **[D Apple newsroom, 15 Oct 2025 and Mar 2026]**. A custom Metal shader reaches it only through Metal 4 TensorOps (`matmul2d` in Metal Performance Primitives, with cooperative tensors); `simdgroup_matrix` (8x8; half, float, bfloat; no integer types) and ordinary arithmetic do not use it: Apple's demo shows the simdgroup version at 0 % accelerator use and TensorOps \"over four times faster\", and tells authors of simdgroup kernels to move **[D Apple tech talk 111432; MSL specification 4.1 section 2.4 and table 7.3]**. `matmul2d` takes char, half and float (Metal 4), bfloat (26.1), uchar (26.4), and 4-bit, FP8 and 2-bit with scale planes (macOS 27) **[D MSL 4.1 table 7.3; WWDC 2026 session 330]**. MLX uses it: its Metal matmul dispatches to `steel_gemm_*_nax` kernels calling `matmul2d` when the GPU is M5-generation and macOS is 26.2 or newer, and to a simdgroup path otherwise **[S MLX `backend/metal/matmul.cpp`, `kernels/steel/gemm/nax.h`, `mma.h`; added Nov 2025]**. The Neural Engine is reached through Core ML only, and CPU SME through direct instructions or Accelerate; neither from shader code **[D Core ML `MLComputeUnits`; I for exclusivity]**. qwen4_fast's Metal engine uses simdgroup multiply-accumulate only **[S `csrc/metal/kernels_iq.metal`, a44fa90]**. That the accelerator explains part of the 800 against 3,000 tokens/s reading gap on an M5 Max is inferred, not measured **[I]**; which of the faster Mac engines use TensorOps has not been read. Graft consequence for D17: on Apple silicon, decode once per chunk into a dense half-precision matrix and multiply with `matmul2d`, with a simdgroup fallback before M5; results then follow the accelerator's accumulation order (deterministic, not bit-identical to the simdgroup path)",
+    "Apple documentation and MLX source, read 11 Dec 2026"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**MTPLX reads prompts on the M5's matrix-multiply unit, with its own kernels.** The \"not found\" for MTPLX's prefill weights is replaced: 14 of its kernel files call Apple's `matmul2d` (hyper-connection, attention, MoE, 8-bit matmul, a chunked GDN form), with fallbacks for M1 to M4; quantised weights are dequantised in registers inside the accelerator kernel and never written out as a dense matrix **[S MTPLX 3.0.0 `mtplx/kernels/hc_prefill_nax.py:14-27` and file names; one file read]**. Separately, decoding weights once per chunk in qwen4_fast's Metal build, keeping its simdgroup multiply, is bit-identical in a synthetic self-check and makes its dense kernels only 1.12 to 1.26 times faster at 128-token chunks on an M2 (decode is about 30 % of the kernel, the multiply about 70 %) **[M 11 Dec, M2 16 GB, synthetic matrices, no model]**. Consequence for D17: on Apple silicon the multiply unit matters more than the decode count; decode-once is a prerequisite or, as MTPLX shows, can be skipped by dequantising in registers",
+    "MTPLX installed package; an unpublished change to qwen4_fast's Metal engine"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**The report became this page.** The Markdown file is kept as the snapshot of 11 Dec. Facts moved into data files; lineage, coverage, graft and quality figures and 25 idea cards with our novelty assessments were added; every unknown was reclassified as not present, not found or pending analysis; the three changelog entries above were folded into the tables (thinking control, Apple silicon, Appendix A.7 and A.8, decision D17, gaps)",
+    "The snapshot; no new reading or measurement"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**Quality section added, then corrected the same day.** Section 6A gives the first dbench series (patched qwen4_fast on an RTX 4090; MTPLX on an M5 Max) and the first gap now reads \"quality measured for two engines so far\". The first version of the section used new-work figures (which sum to 71) against the cumulative total of 75. It now shows both measures from each run's own summary, with cumulative as the headline, and repairs and regressions: 69 and 64 of 75 for the two finished qwen4_fast runs; 47 and 48 against 49 of 51 after story 8 [M 10-11 Dec]",
+    "dbench run summaries"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**Perence measured on the grid.** DGX Spark, 64 slots sharing one KV pool, 8K to 127K fills, 1 to 32 callers, answers checked: one caller 60 to 83 tok/s; per-caller writing falls steeply with callers and fill; the answer check failed in 5 cells, all at 16 or 32 callers, and the wrong replies have not been read [M 11 Dec]. The morning's 613 tok/s at 32 callers holds for short prompts only. Added as Appendix A.9 and folded into the field table, sections 3.3 to 3.5, the use cases, the paged-pool and GPU-split cards, decision D8 and experiment X7",
+    "Our grid on one DGX Spark; the engine's log"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**Strata pull request 9141 run on an RTX 3090**, drafter off, 1 to 8 callers, against the release and main with the 64-row option: 3 to 10 % more writing and about 6 % more reading with its exact switches; equal to main with no switches; 8 callers still total less than 4 at 33K fills [M 11 Dec]. Its 2,309 tok/s at 32 callers stays its makers' claim [D]. Why Strata would not start on the RTX 5090 laptop is found for the request's engine: an NVIDIA driver older than 580.65 [M]. Added as Appendix A.10; decisions D8, D9 and D16 and four idea cards say what is now measured and what is still claimed",
+    "Four series on one RTX 3090; one start attempt on the RTX 5090 laptop"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**The thinking budget is built and measured.** A fourth patch of ours to qwen4_fast (section 1): with budgets of 4,000 to 16,000, 28 of 28 forced closes continued to a tool call; on dbench stories 1 and 2 the cumulative score was 19, 18 and 20 of 20 with a budget of 12,000 against 6, 6 and 0 without [M 11 Dec, RTX 4090]. A full five-run series has started. With both patches the engine reads and writes as the release does and its next turn on a full window is 0.26 s against 11.1 s [M 11 Dec, RTX 4090, Appendix A.12]. Further checks of the KV follow-up: byte-identical with int4 and bf16 KV and a 282.9K conversation; one unexplained divergence in 64 in non-speculative mode [M 11 Dec, RTX 3090, Appendix A.6]",
+    "Replay of failing requests; three two-story dbench runs; one sweep; the follow-up's trials"
+   ]
+  },
+  {
+   "cells": [
+    "11 Dec 2026",
+    "**Magnitude's first start described; qwen4_fast's Metal reading work noted.** On the DGX Spark Magnitude kept everything resident, so its tiers were not exercised; it tunes kernels against a time box at start, and thinking defaults to high [M 11 Dec, observed]. A sweep on a 24 GB card is being prepared. Reading work on qwen4_fast's Metal build now targets Apple's `matmul2d` on the M5 family: in progress, nothing measured",
+    "One request each on a DGX Spark; work in progress"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**qwen4_fast on Apple Silicon: a prefix cache measured.** Our change to its Metal engine (a branch on upstream main, not merged): the next turn of a 47K-token conversation starts in 0.37 to 0.46 s instead of 57 to 58 s, replies byte-identical with the cache off, on, and with an 8 GiB budget for alternating conversations (7 requests); a first read costs nothing measurable (654 to 674 tokens/s off, 657 to 664 on, five alternating reads of 46,990 tokens; the cache's own calls 4.8 ms). A checkpoint must not depend on the length of the prompt that left it: the drafter's sliding window is filled from one window below the checkpoint, and then the drafter's state after a resume equalled a cold read's in 24 of 24 requests, a shorter prompt included. The same rule was needed in the CUDA engine. Not tested: other Macs, int8 and int4 KV on a real model.",
+    "Measured by us on an M5 Max, 128 GB, BF16 KV, 65,536 window, temperature 0, 12 Dec 2026"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**This model amplifies last-bit differences, so \"bit-identical\" and \"as good\" are separate questions.** qwen4_fast's Metal reading path through Apple's matmul2d (ours, opt-in, 1,945 against 723 to 729 tokens/s at 47K) against the released exact path: on the makers' own KLD corpus, with the exact path as reference, mean KLD 0.014, top-1 95.8 %, perplexity 5.681 against 5.699 (the makers publish 0.143 and 86.6 % for these weights against BF16); on 52 harder prompts of 251 to 46,999 tokens, top-1 88 %, the same first reply token in 36 of 52 and the same 64 tokens in 3 of 52. Two builds of the fast path that differ only in rounding differ from each other by as much (mean KLD 0.43 against 0.44) and their perplexities fall either side of the exact path's (75.4 and 72.9 against 73.8). A substitute for the makers' gates, which could not be run: no BF16 reference and no HumanEval or GSM8K data on the machine. Not folded into the tables yet.",
+    "Measured by us on an M5 Max, 128 GB, 12 Dec 2026; the makers' figures are theirs (benchmarks/quality/kld_vs_bf16.json)"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**An agent's loop of repeated tool calls under Aldrise is not kept alive by its cut-off thinking.** Aldrise's guard ends repetitive thinking by writing the end-of-thinking token wherever the model is, and signals nothing to its server [S `src/q4_engine.cu:8030-8084, 8799-8829`, `server/server_ipc.py:1120-1131, 1387-1415` at 42ec68e], so the thinking a client stores can stop mid-sentence. In two stories of one agent run no reply's thinking ended unfinished before the guard's first cut (0 of 184 replies with thinking); after it the model ended its own thinking that way in 749 of the 896 replies the guard did not cut, and both stories ended in a loop [M 12 Dec, DGX Spark, 3.25 bpw, pi, effort low]. That ordering suggested a cause; the test did not bear it out as what sustains the loop: one request from inside the loop (98 earlier turns, 95 with unfinished thinking, 86,891 prompt tokens), replayed 20 times, gave one reply 20 times; so did the same request with every earlier turn's thinking cut back to its last complete sentence plus a fixed closing note (the model then wrote the note itself, 20 of 20), with no note (the same tool call 20 of 20, 3 distinct replies), and with all earlier thinking removed (the same tool call 20 of 20) [M 12 Dec]. The same request had already given one reply 30 of 30 on a second engine with a 4-bit file [M 12 Dec, RTX 5090 laptop]. So the visible history of text and tool calls is enough to hold the loop on this model. **Not tested:** whether trimming from a run's first reply keeps it out of the loop. A switch for that trim exists in our launcher for this engine, off by default. Aside: the turn after a reply read again 504 tokens of about 87,400 (512 with the trim): Aldrise reused its copy of the request, not of its own reply [M 12 Dec, one request, 3 repeats].",
+    "Records of one dbench run; replay of one captured request on a DGX Spark, 12 Dec 2026; source reading at the commit in section 1"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**MTPLX's SSD session cache costs disk in agent work and was turned off for the benchmark.** MTPLX 3 saves every conversation's state to disk by default so it can be resumed after a restart. A benchmark starts each story on a fresh server and never resumes, so the cache was only written: its folder held 97.8 GiB in 551,754 files after two full runs and a partial one, not attributed run by run [M 12 Dec, M5 Max, 3.0.0]. Runs 1 and 2 of the MTPLX series had it on; runs from 3 on have it off. With it off the server reports the cache disabled, a 5,664-token two-turn conversation wrote nothing to the folder, and the second turn still reused all but 22 of its 5,737 prompt tokens from memory, so the in-memory session bank is a separate thing [M 12 Dec]. Whether the cache changes output was not tested; the makers say a restored turn decodes as a fresh one [D]. **How MTPLX resolves a reasoning effort** is no longer pending in the thinking-control table: the server flag sets it for requests that name none, a request's own level overrides it, and `xhigh` resolves to `xhigh` for this model and for a Swift pack built with MTPLX's converter [M 12 Dec]. No graft decision changes: a persistent session cache is a product feature (resuming a chat), not a speed or quality idea, and should be off by default for agent work",
+    "One watched start each of MTPLX 3.0.0 and 3.0.1 through their benchmark combinations on 12 Dec; MTPLX's `serve --help`, `/health` and request log; the series' run records"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**Under Aldrise, a loop of repeated tool calls starts without cut-off thinking too.** The test left open on this date: one agent run of the same two stories with our launcher's trim on from the first reply and no closing note (a partial rerun on the earlier run's code as it was before them, so diagnostic). The client never held an unfinished ending (93 replies trimmed; the guard cut 102), and the model stopped ending its own thinking that way: 2 of the 97 replies after a story's first cut that the guard did not cut, against 749 of 896 before, so those endings were imitation of the history. The first story, which had ended in a loop in two earlier runs, was completed (new work 5/7, cumulative 25/27; 0/7 and 0/27 before). The second looped all the same: after a cluster of guard cuts the model reproduced the previous reply's thinking as trimmed, to the letter, with the same text and tool call, 13 times, until the harness stopped the story at 8 identical calls (new work 4/4, cumulative 28/31, scored on uncommitted work). So the model copies its previous thinking whole however it ends; removing the stumps changes what is copied, not that it is copied. **One run:** it does not say whether the trim makes a loop less likely, and whether the guard's cuts themselves bring the loop on is not tested. The trim stays off by default.",
+    "Measured by us: one dbench partial rerun on a DGX Spark, 3.25 bpw, pi, effort low, 12 Dec 2026; compared with the records of the run of the same day"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**Two engines added, two candidates read, and the day's results folded into the tables.** **tqLLM 3.1.0**: a full entry, measured on an RTX 3090 and a DGX Spark (field table, sections 3.1 to 3.5, Appendix A.1 and A.4): it reads the standard GGUF as it is; 175 to 210 tok/s in conversation on the RTX 3090 and 76 to 82 on the DGX Spark; its makers' short-prompt figures were not reached on either; with its drafter on, two callers total less than one (unexplained). **Splash 1.8.0**: an entry from its documents only, nothing run; whether its Neural Engine prefill applies to this model is pending analysis. **vLLM** is now two rows, both read and not run: stock with the model makers' 56 GiB FP8 file, and a patched recipe with a re-encoded 4-bit file for one 24 GB card. **Magnitude 0.3.22** swept on an RTX 3090 and a DGX Spark; its 142 tok/s on the DGX Spark, one short code prompt, is struck wherever it stood beside in-conversation figures (it writes 61 to 72 there). **Aldrise**: two dbench runs (63 of 75; the second stopped by us) and the loop study as one table with what each test ruled out (Appendix A.13); cause of its higher loop rate not established; its maker says a fix is in progress [D]. **qwen4_fast and our patches**: the drafter-ring defect and its fix, 992 of 992 resumed requests identical over 192 fresh servers, the Metal prefix cache and the `matmul2d` reading path (Appendix A.6, A.14, section 1); three full dbench runs with the thinking budget (new work 66, 66 and 63 of 71; cumulative 70, 72 and 71 of 75, run by run; series in progress, 3 of 5 complete). **MTPLX**: two complete dbench runs, 71 of 75 each; 3.0.1; a first grid with one caller. **The graft**: decision D1 sharpened to \"the primary input is a standard file; a private pack is a cache the engine builds itself\", with three grades of engine and a new section 7.4 on running a fine-tune the day it appears; two rules added beside the thinking budget (close a cut-short thought deliberately; detect loops across replies outside the engine). **Lineage figure**: edge kind is drawn by line style and how much was taken by line weight, with a legend; tqLLM and Splash placed from their notices. A single-caller table for the DGX Spark states each engine's file and window. The three changelog rows of 12 Dec above that said \"not folded\" are now folded",
+    "Our sweeps of 11 to 12 Dec on an RTX 3090, a DGX Spark and an M5 Max (some still in progress, marked where so); dbench run summaries; replay of one captured request; tqLLM at v3.1.0 and Splash at 1.8.0 (documents and notices); the vLLM recipe and one patched recipe; the model host's listing for the fine-tune"
+   ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**Splash measured, and the quality figures show every series.** **Splash 1.8.0**: a first start on an M5 Max, 128 GB, High Power mode, mlx-community 4-bit, with the previous release's draft (RadixArk DFlash2) because 1.8.0's own was not available; thinking off, one caller, 32K window, one sample each. Reading, writing and next turn at 8K 5,432 / 200 / 0.05 s, 16K 5,047 / 192 / 0.05 s, 29K 4,470 / 187 / 0.05 s; ready in 21 s; Metal 23.0 GB, peak 24.1; greedy short prompts 369 to 375 tok/s on code, 204 to 218 on prose; draft acceptance 0.336; the tool call correct. Neural Engine prefill not used for this model (its FFNs are not all dense), and greedy output not repeatable under the default `--verify-rows auto` (stated, and two identical requests differed from the first token). Set beside MTPLX 3.0.1 (same Mac, same day), oMLX and sushi with their differences (Appendix A.15, A.16); its pending marks on the Neural Engine, prefix reuse, expert placement, the PLE table, its largest window and what its goal gave up are settled in sections 3, 8 and A.5 [M 12 Dec]. **The thinking-budget series on qwen4_fast** is quoted run by run from each run's own summary: new work 66, 66 and 63 of 71, cumulative 70, 72 and 71 of 75; in progress, 3 of 5 complete (run 4 started). **Section 6A**: the story-by-story figure now has a panel for each of the four full-pack series, and the speed figure names the two series with no agent-work speed instead of leaving them out.",
+    "Our first start of Splash 12 Dec on an M5 Max; the grids of MTPLX (12 Dec), oMLX (9 Dec) and sushi (10 Dec) on the same Mac; Splash 1.8.0 `docs/server.md` and `docs/internals.md`; the dbench run summaries of 11 to 12 Dec"
+   ]
+  }
+ ]
+};
+})(typeof globalThis !== 'undefined' ? (globalThis.IEC = globalThis.IEC || {}) : (this.IEC = this.IEC || {}));

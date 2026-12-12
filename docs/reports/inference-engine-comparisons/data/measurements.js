@@ -1,0 +1,2099 @@
+/* data/measurements.js
+   Part of the report's single source of truth. Tables and figures render from here.
+   Edit by hand; then run: node export/check-data.mjs   (see README.md) */
+(function (IEC) {
+  IEC.data = IEC.data || {}; IEC.data.tables = IEC.data.tables || {};
+  IEC.data.tables["m-3090"] = {
+ "id": "m-3090",
+ "title": "A.1 RTX 3090, 24 GB",
+ "columns": [
+  "Engine, version, file",
+  "Settings",
+  "Read tok/s at 8K / 32K / 128K",
+  "Write tok/s at 8K / 32K / 128K",
+  "Next turn at 8K / 128K",
+  "Totals at 1 / 2 / 4 / 8 callers",
+  "Largest window that worked",
+  "Date"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "grid conditions in Appendix A unless the row says otherwise"
+ },
+ "rows": [
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV 16-bit, no drafter",
+    "3,780 / 3,480 / 3,390",
+    "116 / 112 / 98",
+    "0.28 s / 0.39 s",
+    "115 / 184 / 262 / 350",
+    "128K (256K does not load)",
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV 16-bit, MTP drafter depth 2",
+    "3,470 / 3,220 / 3,080",
+    "144 / 143 / 115",
+    "0.26 s / 0.35 s",
+    "148 / 206 / 285 / 340",
+    "128K",
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "8 of 41 expert layers in host RAM, drafter",
+    "1,225 / 1,236 / -",
+    "79 / 78 / -",
+    "0.71 s / -",
+    "82 / 109 / 140 / 169",
+    {
+     "t": "not summarised",
+     "st": "pending"
+    },
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "20 of 41 expert layers in host RAM, drafter",
+    "596 / 619 / -",
+    "51 / 50 / -",
+    "1.28 s / -",
+    "54 / 65 / 79 / 102",
+    {
+     "t": "not summarised",
+     "st": "pending"
+    },
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "41 of 41 expert layers in host RAM, drafter",
+    "275 / 285 / -",
+    "31 / 31 / -",
+    "2.13 s / -",
+    "32 / 42 / 46 / -",
+    {
+     "t": "not summarised",
+     "st": "pending"
+    },
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "Strata 0.2.29, UD-IQ4_XS",
+    "KV int8, no drafter",
+    "4,270 / 4,850 / 4,250",
+    "184 / 176 / 156",
+    "0.32 s / 0.58 s",
+    "186 / 260 / 370 / 349; 16 callers 319; 32 callers 298",
+    "1M with 1 and 2 callers. 250K: 3,660 read, 140 write. 1M: 1,960 read, 88 write, next turn 2.0 s",
+    "9 to 11 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
+    "Strata 0.2.29, UD-IQ4_XS",
+    "KV q4_0, no drafter",
+    "3,990 / 4,440 / 4,020",
+    "181 / 179 / 157",
+    "0.31 s / 0.52 s",
+    "188 / 261 / 363 / 368",
+    "1M: 2,100 read, 90 write, next turn 1.6 s",
+    "9 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
+    "Strata 0.2.29, UD-IQ4_XS",
+    "KV fp16, no drafter",
+    "3,370 / 3,500 / 2,970",
+    "184 / 178 / 154",
+    "0.33 s / 0.79 s",
+    "184 / 261 / 343 / 331",
+    "1M: 1,400 read, 89 write, next turn 3.3 s",
+    "9 to 10 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV int8, drafter on",
+    "5,330 / 5,420 / 4,590",
+    "276 / 286 / 271",
+    "**1.6 s / 30 s** (re-reads every turn)",
+    {
+     "t": "one conversation at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "1M: 1,015 read, 142 write, next turn 1,039 s",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV int8, no drafter",
+    "5,520 / 5,430 / 4,590",
+    "176 / 173 / 160",
+    "1.6 s / 30 s",
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "1M",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV int4 or fp8, drafter on",
+    "5,400 to 5,480 / 5,440 to 5,470 / 4,600 to 4,760",
+    "277 to 283 / 276 to 285 / 277 to 281",
+    "1.6 s / 29 to 30 s",
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "1M: 2,440 read, 199 to 218 write, next turn 417 s",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV bf16, drafter on",
+    "5,320 / 5,540 / 4,550",
+    "281 / 277 / 240",
+    "1.6 s / 30 s",
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "512K",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast v0.4.0 with our prefix-cache change",
+    "KV int8, drafter on",
+    "5,320 / 5,460 / 4,560",
+    "296 / 285 / 297",
+    "**0.21 s / 0.53 s**",
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "1M: 1,017 read, 150 write, next turn 3.3 s",
+    "10 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast v0.4.0 with our prefix-cache change",
+    "KV int4, drafter on",
+    "5,210 / 5,370 / 4,800",
+    "290 / 299 / 288",
+    "0.21 s / 0.58 s",
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "1M: 2,420 read, 189 write, next turn 2.5 s",
+    "10 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "LiteRT-LM 0.21.0.dev20261203, Google's pack",
+    "TensorRT-RTX backend, no drafter",
+    "2,300 / 1,880 / 1,240",
+    "111 / 113 / 104",
+    "0.27 s / 0.41 s",
+    "69 / 69 / 69 / - (queues)",
+    "262K (fill to 138K in the grid; to 250K in the earlier sweep of 8 Dec)",
+    "9 Dec"
+   ],
+   "engines": [
+    "litert"
+   ]
+  },
+  {
+   "cells": [
+    "tqLLM 3.1.0, UD-IQ4_XS as it is",
+    "its makers' image; exact mode (the default); MTP drafter at its own depth; bf16 KV; thinking off; temperature 1, prose; 131,072 window",
+    "4,457 / 4,192 at 34K / 4,692 at 138K (262,144 window)",
+    "184 / 190 at 34K / 169 at 138K. At a 32,768 window: 175 to 210 at 8K to 29K",
+    "0.21 s / 1.31 s at 138K",
+    "182 / 142 / 123 / 197 at 8K conversations. Two and four callers total less than one; not explained",
+    "262,144, the largest its makers name for a 24 GB card. The probe's last step, a fill of about 97 % of the window, returned no text in every window run",
+    "11 Dec"
+   ],
+   "engines": [
+    "tqllm"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "tqLLM 3.1.0, UD-IQ4_XS as it is",
+    "the same with the drafter off (a manifest with `drafts=0`; there is no documented switch)",
+    "5,045 / 4,284 at 34K / 4,769 at 138K",
+    "161 / 157 at 34K / 62 at 138K. At a 32,768 window: 157 to 159",
+    "0.22 s / 0.18 s at 138K",
+    "159 / 213 / 279 / 209 at 8K conversations",
+    "262,144",
+    "11 Dec"
+   ],
+   "engines": [
+    "tqllm"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "tqLLM 3.1.0, UD-IQ4_XS as it is",
+    "short prompts never sent before, greedy, 600-token replies, three each; 32,768 window",
+    {
+     "t": "not this test",
+     "st": "not-measured"
+    },
+    "code 294 to 314, prose 230 to 273 with the drafter; 190 to 196 and 189 to 190 without. Its makers publish 420.5 and 299.9 on this card class, their prompts and reply lengths not stated [D `docs/BENCHMARKS.md`]. A prompt sent a second time ran at 553 (code) and 645 (prose): it copies from the last four requests, so a repeated prompt measures copying",
+    "0.24 s behind 29,395 tokens; two conversations taking turns on one slot each resumed in 0.30 to 0.35 s",
+    {
+     "t": "not this test",
+     "st": "not-measured"
+    },
+    {
+     "t": "not this test",
+     "st": "not-measured"
+    },
+    "11 Dec, by hand"
+   ],
+   "engines": [
+    "tqllm"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Magnitude 0.3.22, its NVFP4 pack",
+    "its published image; DFlash2 drafter; thinking off; temperature 1, prose; 32,768 window. Ready after 385 s on a fresh state (156 s measuring the machine, 200 s loading and compiling kernels) and 69 s with the state kept",
+    "4,102 / 2,940 at 29K",
+    "152 / 150 at 29K. A request for code on the same server: 283 to 381; its makers publish 277 on this card class [D; conditions not stated]",
+    "0.07 s / 0.09 s at 29K",
+    "149 / 159 / failed / failed at a 131,072 window and 8K conversations: the 4-caller cell returned no timings and all 8 callers received HTTP 500",
+    "see the next row",
+    "11 Dec"
+   ],
+   "engines": [
+    "magnitude"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Magnitude 0.3.22, its NVFP4 pack",
+    "the same, larger windows, one caller",
+    "131,072 window: 4,046 / 3,070 at 34K / 1,573 at 127K. It reads more slowly as the prompt grows inside one window",
+    "131,072 window: 151 / 152 at 34K / 98 at 127K. 262,144 window: 107 at 8K, 57 at 260K. 1,048,576 window: 65 at 8K, 23 at 278K",
+    "131,072 window: 0.10 s / 79.8 s at 127K. 1,048,576 window: 251 s at 278K",
+    {
+     "t": "see the row above",
+     "st": "not-measured"
+    },
+    "1,048,576 loaded and answered to a 278K fill; at a 565K fill reading fell to 689 tok/s (3,011 earlier in the run) and the series stopped. At 524,288 a 262K fill timed out. Its own table has system memory coming in from a 262,144 window on this card [D; stated by the engine]",
+    "11 Dec"
+   ],
+   "engines": [
+    "magnitude"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  }
+ ]
+};
+
+  IEC.data.tables["m-4090"] = {
+ "id": "m-4090",
+ "title": "A.2 RTX 4090, 24 GB",
+ "columns": [
+  "Engine, version, file",
+  "Settings",
+  "Read tok/s at 8K / 32K / 128K",
+  "Write tok/s at 8K / 32K / 128K",
+  "Next turn at 8K / 128K",
+  "Totals at 1 / 2 / 4 / 8 callers",
+  "Largest window that worked",
+  "Date"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "grid conditions in Appendix A unless the row says otherwise"
+ },
+ "rows": [
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV 16-bit, no drafter",
+    "6,460 / 6,420 / 6,460",
+    "137 / 125 / 109",
+    "0.27 s / 0.34 s",
+    "135 / 205 / 291 / 389",
+    "128K",
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV 16-bit, MTP drafter depth 2",
+    "6,760 / 6,300 / 5,290",
+    "178 / 177 / 119",
+    "0.19 s / 0.36 s",
+    "**188 / 276 / 398 / 529** (the 8-caller cell at a 64K server window, 8K each)",
+    "128K",
+    "9 to 10 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV q8_0, no drafter",
+    "6,530 / 6,510 / 6,030",
+    "136 / 115 / 87",
+    "0.16 s / 0.26 s",
+    "133 / 202 / 250 / 364",
+    "256K: 4,980 read, 64 write",
+    "9 to 10 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV q4_0, MTP drafter",
+    "5,830 / 5,870 / 4,970",
+    "158 / 136 / 100",
+    "0.17 s / 0.31 s",
+    "159 / 199 / 295 / 351",
+    "256K: 3,980 read, 72 write, next turn 0.37 s",
+    "9 to 10 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "20 of 41 expert layers in host RAM, drafter",
+    "169 / 178 / -",
+    "68 / 66 / -",
+    "3.9 s / -",
+    "76 / 88 / 98 / -",
+    {
+     "t": "not summarised",
+     "st": "pending"
+    },
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV int8, drafter on",
+    "10,700 / 11,800 / 10,900",
+    "348 / 350 / 352",
+    "**0.76 s / 12.5 s** (re-reads)",
+    "246 / 245 / 240 / 242 (queues)",
+    "262K: 9,350 read, 310 write",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV int8, no drafter",
+    "11,600 / 11,800 / 10,900",
+    "204 / 201 / 194",
+    "0.76 s / 12.3 s",
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "262K",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV int4, drafter on",
+    "10,800 / 11,700 / 10,300",
+    "343 / 327 / 394",
+    "0.82 s / 13.4 s",
+    "244 / 244 / 246 / 242 (queues)",
+    "512K: 7,570 read, 282 write, next turn 67 s",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "Strata 0.2.29, UD-IQ4_XS",
+    "KV int8, no drafter",
+    "2,380 / - / -",
+    "225 / - / -",
+    "0.64 s / -",
+    "222 / 303 / - / -",
+    "7 cells only: the series was cut short",
+    "9 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
+    "`strata-q4-lite` 0.1.77 (shipped with Strata 0.2.29), Balanced pack",
+    "KV int8, MTP drafter",
+    "4,290 / 4,320 / 1,880",
+    "154 / 126 / 49",
+    "0.08 s / 0.21 s",
+    "114 / 79 / 43 / 16 (**falls with callers**: 49 tok/s each at two)",
+    "512K loaded; fill measured to 278K",
+    "10 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
+    "LiteRT-LM 0.21.0.dev20261203, Google's pack",
+    "TensorRT-RTX backend",
+    "3,730 / 3,340 / 2,030",
+    "153 / 151 / 135",
+    "0.22 s / 0.58 s",
+    "102 / 102 / 103 / - (queues; another caller wipes the cache)",
+    "262K",
+    "9 Dec"
+   ],
+   "engines": [
+    "litert"
+   ]
+  },
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "folded": "results of 11 Dec 2026, added after the first version of this page",
+   "cells": [
+    "qwen4_fast 0.3.1 with the prefix-cache patch and the thinking-budget patch",
+    "KV int8, drafter on",
+    "11,170 / 11,795 at 33K / 11,567 at 127K",
+    "329 / 321 at 33K / 328 at 127K",
+    "**0.13 s / 0.26 s** at 127K",
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "131K was the only window run (A.12)",
+    "11 Dec"
+   ]
+  }
+ ]
+};
+
+  IEC.data.tables["m-5090"] = {
+ "id": "m-5090",
+ "title": "A.3 RTX 5090 laptop, 24 GB",
+ "columns": [
+  "Engine, version, file",
+  "Settings",
+  "Read tok/s at 8K / 32K / 128K",
+  "Write tok/s at 8K / 32K / 128K",
+  "Next turn at 8K / 128K",
+  "Totals at 1 / 2 / 4 / 8 callers",
+  "Largest window that worked",
+  "Date"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "grid conditions; part of this sweep ran power-capped"
+ },
+ "rows": [
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV 16-bit, no drafter",
+    "4,020 / 4,000 / 3,920",
+    "122 / 118 / 106",
+    "0.30 s / 0.45 s",
+    "123 / 192 / 270 / 360",
+    "128K (256K loads and spills into system memory: 5 tok/s)",
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV 16-bit, MTP drafter",
+    "3,730 / 3,560 / 3,420",
+    "142 / 139 / 118",
+    "0.35 s / 0.54 s",
+    "143 / 208 / 259 / -",
+    "128K",
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV int8, drafter on",
+    "6,120 / 6,370 / 5,360",
+    "258 / 261 / 218",
+    "1.4 s / 26 s (re-reads)",
+    "171 / 174 / 177 / 172 (queues)",
+    "1M: 1,850 read, 185 write, next turn 571 s",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS repacked",
+    "KV int4 or fp8, drafter on",
+    "6,600 to 6,660 / 6,510 to 6,590 / 5,340 to 5,710",
+    "257 to 269 / 261 to 263 / 258 to 271",
+    "1.3 s / 24 to 26 s",
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    "1M: 2,790 to 2,870 read, 171 to 172 write",
+    "9 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "Strata 0.2.29",
+    "three KV settings",
+    {
+     "t": "did not start, 3 of 3",
+     "st": "na",
+     "note": "The engine did not start in 3 of 3 attempts, so there is nothing to report in this column. The cause is in the last cell of the row."
+    },
+    {
+     "t": "",
+     "st": "na",
+     "note": "The engine did not start (see the Settings cell)."
+    },
+    {
+     "t": "",
+     "st": "na",
+     "note": "The engine did not start (see the Settings cell)."
+    },
+    {
+     "t": "",
+     "st": "na",
+     "note": "The engine did not start (see the Settings cell)."
+    },
+    {
+     "t": "~~cause not diagnosed; probably our job's memory limit or WSL, not the engine~~ Diagnosed later on 11 Dec for the pull request's engine: it refuses to start because it needs NVIDIA driver 580.65 or newer and this machine had 573.13 [M 11 Dec]. That the release's CUDA 13 engine failed for the same reason is inferred [I].",
+     "folded": "results of 11 Dec 2026, added after the first version of this page"
+    },
+    "9 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  }
+ ]
+};
+
+  IEC.data.tables["m-spark"] = {
+ "id": "m-spark",
+ "title": "A.4 DGX Spark GB10, 128 GB",
+ "columns": [
+  "Engine, version, file",
+  "Settings",
+  "Read tok/s at 8K / 32K / 128K / 1M",
+  "Write tok/s at 8K / 32K / 128K / 1M",
+  "Next turn at 8K / 128K / 1M",
+  "Totals at 1 / 2 / 4 / 8 callers",
+  "Largest window that worked",
+  "Date"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "grid conditions unless the row says otherwise"
+ },
+ "rows": [
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV 16-bit, no drafter",
+    "2,260 / 2,150 / 1,930 / 895",
+    "62 / 59 / 52 / 24",
+    "0.35 s / 0.54 s / 1.4 s",
+    "62 / 102 / 149 / 201",
+    "1M",
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV 16-bit, MTP drafter",
+    "2,080 / 1,990 / 1,770 / 815",
+    "80 / 77 / 64 / 29",
+    "0.37 s / 0.63 s / 1.8 s",
+    "84 / 128 / 168 / 217",
+    "1M",
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "llama.cpp b12973, UD-IQ4_XS",
+    "KV q4_0, MTP drafter",
+    "2,080 / 1,970 / 1,720 / 743",
+    "72 / 66 / 44 / 11",
+    "0.35 s / 0.67 s / 2.3 s",
+    "75 / 117 / 154 / 202",
+    "1M",
+    "9 Dec"
+   ],
+   "engines": [
+    "llamacpp"
+   ]
+  },
+  {
+   "cells": [
+    "Aldrise 5.9.2, its 3.25 bpw pack",
+    "\"compact\", makers' defaults, snapshots on",
+    "7,070 / 8,160 / 8,080 / 6,600",
+    "143 / 152 / 139 / 122",
+    "0.07 s / 0.21 s / 1.4 s",
+    "141 / 143 / 190 / 241 (batch of 8, 128K window)",
+    "1M with one caller. At a 128K window, 4 callers failed at a 127K fill and 8 callers at 64K (\"the stream carried no text\")",
+    "11 Dec"
+   ],
+   "engines": [
+    "aldrise"
+   ]
+  },
+  {
+   "cells": [
+    "Magnitude 0.3.22, its NVFP4 pack (first requests by hand, 11 Dec)",
+    {
+     "t": "makers' defaults Observed at first start: everything was resident and nothing was streamed in 128 GB, so its low-resource design was not exercised; it tuned kernels against a time box and persisted them; it ran background measurement jobs; it compacts context at 90 % of the window; it checks for updates online; thinking defaults to high [M 11 Dec, observed].",
+     "folded": "results of 11 Dec 2026, added after the first version of this page"
+    },
+    "2,893 at 8.6K",
+    {
+     "t": "~~142 (a code task, not the grid's prose) Aldrise wrote 268 tok/s on the same task on the same machine class [M 11 Dec, one request; thinking settings not confirmed equal].~~ (struck 12 Dec: one short code prompt each, which stood beside other engines' in-conversation prose figures. Neither figure is comparable with the rows around it.) In conversation Magnitude writes 61 to 72 tok/s at 8K to 29K fills: the rows below [M 12 Dec].",
+     "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+    },
+    "0.16 s",
+    {
+     "t": "not measured",
+     "st": "not-measured"
+    },
+    {
+     "t": "not measured",
+     "st": "not-measured"
+    },
+    "11 Dec, one request each"
+   ],
+   "engines": [
+    "magnitude"
+   ]
+  },
+  {
+   "cells": [
+    "Magnitude 0.3.22, its NVFP4 pack (the sweep)",
+    "its published image; DFlash2 drafter; thinking off; temperature 1, prose; the job given 100,000 MB of the machine's memory. Ready after 218 s on a fresh state (61 s measuring the machine, 143 s loading) and 45 s with the state kept",
+    "3,402 / 2,697 at 34K / 1,608 at 127K / not reached (131,072 window). 32,768 window: 3,465 / 2,831 at 29K",
+    "67 / 65 at 34K / 51 at 127K / not reached. 32,768 window: 72 / 61 at 17K / 62 at 29K. Short fresh prompts, 600 tokens: code 97 to 111, prose 52 to 58",
+    "0.12 s / 0.26 s at 127K / not reached",
+    "66 / 76 / 103 / 71 at a 131,072 window and 8K conversations. At 8 callers each wrote 13 to 17 tok/s at every fill; with 69K-token conversations 4 of 8 callers returned the item asked for from mid-conversation (6 of 8 at 127K), and the next turn took 33 s",
+    "262,144 passed to a 260K fill (reading 1,000, writing 51, next turn 0.45 s; the item asked for from mid-conversation was not returned). At 524,288 fills to 278K passed, then reading fell to 522 tok/s at a 504K fill (3,075 earlier in the run), which our grid counts as unusable; 1,048,576 was therefore not run. Its makers' table puts every window to 1M in memory on this machine [D; stated by the engine]. Our observation with a 100,000 MB limit; cause not established. Several callers at 262,144 and above: sweep in progress, 12 Dec",
+    "12 Dec"
+   ],
+   "engines": [
+    "magnitude"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "tqLLM 3.1.0, UD-IQ4_XS as it is",
+    "its makers' image (arm64); exact mode; MTP drafter at its own depth; bf16 KV; thinking off; temperature 1, prose; 131,072 window; the job given 100,000 MB",
+    "3,424 / 4,452 at 34K / 4,067 at 138K (262,144 window) / not run. 32,768 window: 3,474 / 4,507 at 29K",
+    "78 / 76 at 34K / 28 at 138K / not run. 32,768 window: 76 / 82 at 17K / 80 at 29K",
+    "0.35 s / 0.33 s at 138K / not run",
+    "77 / 85 / 101 / 103 at 8K conversations",
+    "262,144: its documents name no larger window for this model on this machine class [D `docs/SUPPORTED.md`, `guides/gb10-big-moe.md`]. The probe's last step, a fill of about 97 % of the window, returned no text in every window run",
+    "12 Dec"
+   ],
+   "engines": [
+    "tqllm"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "tqLLM 3.1.0, UD-IQ4_XS as it is",
+    "the same with the drafter off",
+    "3,495 / 4,575 at 34K / 4,359 at 138K / not run",
+    "65 / 64 at 34K / 60 at 138K / not run",
+    "0.34 s / 0.39 s at 138K / not run",
+    "65 / 93 / 106 / 151 at 8K conversations",
+    "262,144",
+    "12 Dec"
+   ],
+   "engines": [
+    "tqllm"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "tqLLM 3.1.0, UD-IQ4_XS as it is",
+    "short prompts never sent before, greedy, 600-token replies, three each (other prompts than the RTX 3090's, which were not kept)",
+    {
+     "t": "not this test",
+     "st": "not-measured"
+    },
+    "code 96 to 104, prose 82 to 86 at the drafter's own depth (5); code 104 to 117, prose 88 to 91 at `--draft-max 7`; 74 without the drafter. Its makers publish 165.6 at depth 7 and 4,816 reading at 124K on this machine class, prompts not stated [D `docs/BENCHMARKS.md`]: the writing figure was not reached",
+    {
+     "t": "not this test",
+     "st": "not-measured"
+    },
+    {
+     "t": "not this test",
+     "st": "not-measured"
+    },
+    "By hand at temperature 1: of 19 long replies 2 were faulty (one empty, one beginning with broken words, both behind 28K to 29K fills) and 2 run codes came back without their prefix; none in the RTX 3090's watched cells. Too few to call a difference",
+    "11 Dec, by hand"
+   ],
+   "engines": [
+    "tqllm"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Perence `0a29cc6`, built from source; NVFP4 weights (46.9 GB) and DFlash2 drafter",
+    "profile `gb10`, 64 slots, FP8 KV, 131K window; **the test client's own prompts, temperature 0, thinking off: not the grid**",
+    "6,760 to 6,930 at about 8K",
+    "66 to 73, one stream",
+    "0.08 s",
+    "1 caller 66 to 73; 32 callers with short prompts 613; 32 callers with 4K prompts and 256-token replies 166 (2,905 counting reading). 0 wrong of 32 in both",
+    "131K was the only window run",
+    "11 Dec, first start"
+   ],
+   "engines": [
+    "perence"
+   ]
+  },
+  {
+   "engines": [
+    "perence"
+   ],
+   "folded": "results of 11 Dec 2026, added after the first version of this page",
+   "cells": [
+    "Perence `0a29cc6`, built from source; NVFP4 weights and DFlash2 drafter: **the grid**",
+    "64 slots sharing one KV pool (`kv_pages=49152`, 7,800 MiB [M 11 Dec, engine log]; slots do not each hold a full window [I]), FP8 KV, 131,072 window, thinking off (0 thought tokens, verified), grid sampling, answers checked: each caller must return a code unique to its own conversation",
+    "5,700 to 6,500, one caller",
+    "80.9 / 82.6 at 33K / 60.0 at 127K / -",
+    "0.10 s / 0.82 s at 127K / -",
+    "**per caller, not totals**, at 8K fills: 80.9 / 55.3 / 35.2 / 24.4. The whole grid is in A.9",
+    "131K was the only window run. The answer check failed in 5 cells, all at 16 or 32 callers (A.9)",
+    "11 Dec"
+   ]
+  }
+ ]
+};
+
+  IEC.data.tables["m-m5"] = {
+ "id": "m-m5",
+ "title": "A.5 M5 Max, 128 GB",
+ "columns": [
+  "Engine, version, file",
+  "Settings",
+  "State",
+  "Read tok/s at 8K / 32K / 128K",
+  "Write tok/s at 8K / 32K / 128K",
+  "Next turn at 8K / 128K",
+  "Totals at 1 / 2 / 4 / 8 callers",
+  "Largest window that worked",
+  "Date"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "grid conditions; thermal state per row"
+ },
+ "rows": [
+  {
+   "cells": [
+    "oMLX 0.8.5, mlx-community 4-bit",
+    "defaults, no drafter",
+    "cool",
+    "4,920 / 4,830 / 4,000",
+    "164 / 152 / 128",
+    "0.28 s / 0.88 s",
+    "153 / - / - / -",
+    {
+     "t": "",
+     "st": "not-measured",
+     "note": "Empty in the snapshot of 11 Dec."
+    },
+    "9 Dec"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.5, mlx-community 4-bit",
+    "defaults, no drafter",
+    "hot",
+    "5,380 / 3,220 / 2,940",
+    "162 / 112 / 96",
+    "0.34 s / 0.99 s",
+    "155 / 180 / 190 / 226",
+    "1M: 1,845 read, 50 write, **next turn 552 s** (a re-read)",
+    "9 Dec"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "sushi 1.9.3, its STQ 4 bpw pack",
+    "`--mtp --kv-quant 8`, disk prefix cache 20 GB",
+    "cool",
+    "5,030 / 4,600 / -",
+    "149 / 123 / -",
+    "0.33 s / -",
+    "148 / 188 / - / 274",
+    {
+     "t": "",
+     "st": "not-measured",
+     "note": "Empty in the snapshot of 11 Dec."
+    },
+    "10 Dec"
+   ],
+   "engines": [
+    "sushi"
+   ]
+  },
+  {
+   "cells": [
+    "sushi 1.9.3, its STQ 4 bpw pack",
+    "same",
+    "hot",
+    "5,040 / 3,350 / 2,870",
+    "120 / 108 / 110",
+    "0.42 s / 0.68 s",
+    "130 / 169 / 225 / 280",
+    "1M: 2,285 read, 92 write, next turn 3.3 s (227 s with two callers)",
+    "10 Dec"
+   ],
+   "engines": [
+    "sushi"
+   ]
+  },
+  {
+   "cells": [
+    "TensorFold 1.4.2, mlx-community 4-bit",
+    "copied drafts off",
+    "hot",
+    "2,790 / 2,870 / 2,640",
+    "110 / 111 / 105",
+    "0.12 s / 0.18 s",
+    "112 / 147 / 194 / 236",
+    "1M loaded; fill measured to 565K",
+    "10 Dec"
+   ],
+   "engines": [
+    "tensorfold"
+   ]
+  },
+  {
+   "cells": [
+    "TensorFold 1.4.2, mlx-community 8-bit",
+    "copied drafts on",
+    "cool",
+    "4,030 / - / -",
+    "106 / - / -",
+    "0.27 s / -",
+    "104 / 137 / 182 / -",
+    {
+     "t": "",
+     "st": "not-measured",
+     "note": "Empty in the snapshot of 11 Dec."
+    },
+    "10 Dec"
+   ],
+   "engines": [
+    "tensorfold"
+   ]
+  },
+  {
+   "cells": [
+    "TensorFold 1.4.2, mlx-community 8-bit",
+    "copied drafts on",
+    "hot",
+    "2,460 / 2,810 / 2,510",
+    "85 / 84 / 74",
+    "0.13 s / 0.20 s",
+    "94 / 110 / 174 / 191",
+    "512K; fill measured to 278K",
+    "10 Dec"
+   ],
+   "engines": [
+    "tensorfold"
+   ]
+  },
+  {
+   "cells": [
+    "MTPLX 3.0.0, \"Optimized Quality\" pack (8-bit)",
+    "makers' defaults",
+    "cool, empty context",
+    {
+     "t": "not measured by the grid",
+     "st": "not-measured"
+    },
+    "208 (a 55-token prompt, one 1,200-token reply)",
+    {
+     "t": "not measured",
+     "st": "not-measured"
+    },
+    {
+     "t": "not measured",
+     "st": "not-measured"
+    },
+    {
+     "t": "not measured",
+     "st": "not-measured"
+    },
+    "10 Dec"
+   ],
+   "engines": [
+    "mtplx"
+   ]
+  },
+  {
+   "cells": [
+    "MTPLX 3.0.1, \"Optimized Quality\" pack (8-bit)",
+    "turbo profile, `--speculation auto`, session cache off, thinking off, temperature 1, prose; 131,072 window",
+    "macOS High Power mode, read at each start. The other Mac rows did not record a power mode, so this row does not compare with them cell for cell",
+    "5,173 / 4,648 at 34K / 4,305 at 127K",
+    "114 / 120 at 34K / 116 at 127K (110 to 136 across windows of 8K to 131K)",
+    "0.15 s / 0.38 s at 127K",
+    {
+     "t": "one caller only",
+     "st": "not-measured",
+     "note": "Its default scheduler is serial; its concurrent modes were not tried."
+    },
+    "1,048,576 passed to a 565K fill (reading 2,343, writing 95, next turn 0.82 s); the probe's last step, a fill of the whole window, returned no text. At 524,288 a 504K fill read at 2,526",
+    "12 Dec"
+   ],
+   "engines": [
+    "mtplx"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "qwen4_fast v0.4.0, Metal build",
+    "one conversation, drafter on",
+    {
+     "t": "not recorded",
+     "st": "not-measured"
+    },
+    {
+     "t": "650 to 960 Through our opt-in `matmul2d` path: 1,945 at 47K against 723 to 729; replies change (A.14) [M 12 Dec].",
+     "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+    },
+    "70 to 105 at a 5K to 6K fill (the engine's own counter, 200-token replies)",
+    {
+     "t": "7 to 9 s at 6K and 58 to 72 s at 47K stock; 0.3 to 0.5 s with the unpublished Metal prefix-cache patch (section 1, \"Our patches\"), replies identical Measured again on 12 Dec: 57.3 to 57.9 s against 0.37 to 0.46 s at 47K, 7 of 7 replies byte-identical; a first read costs nothing measurable (A.6).",
+     "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+    },
+    {
+     "t": "one at a time",
+     "st": "na",
+     "note": "The engine serves one conversation, so a total across callers does not apply [S, section 2]."
+    },
+    {
+     "t": "not measured",
+     "st": "not-measured"
+    },
+    "10 to 11 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, with the previous release's default draft (RadixArk DFlash2): 1.8.0's own draft was not available",
+    "`--max-context 32K`, `--reasoning-effort none` (thinking off), every other setting at its default (`--verify-rows auto`, KV int8); temperature 1, prose; 32,768 window",
+    "macOS High Power mode; thermal state nominal in every row. As for MTPLX 3.0.1, the other Mac rows recorded no power mode",
+    "5,432 / 4,470 at 29K / not run",
+    "200 / 187 at 29K / not run",
+    "0.05 s / not run",
+    {
+     "t": "one caller only",
+     "st": "not-measured",
+     "note": "Only one caller was run; the engine batches 4 at once by default."
+    },
+    "32K, the window asked; not probed above it (its own plan said the model's 1,048,576 would fit)",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  }
+ ]
+};
+
+  IEC.data.tables["m-prefix"] = {
+ "id": "m-prefix",
+ "title": "A.6 The prefix-cache trials on qwen4_fast",
+ "columns": [
+  "What",
+  "Hardware",
+  "Result",
+  "Date"
+ ],
+ "evidence": {
+  "tag": "M",
+  "note": "prefix-cache trials on qwen4_fast"
+ },
+ "rows": [
+  {
+   "cells": [
+    "Stock 0.3.1: next turn against cold read",
+    "RTX 3090",
+    "equal at every fill: 1.6 s at 8K, 30 s at 128K, 143 s at 500K, 417 s at 1M (int4 KV)",
+    "9 Dec"
+   ]
+  },
+  {
+   "cells": [
+    "Our change, first form: the next turn of the same conversation resumes from a chunk-aligned checkpoint of the recurrent state; KV stays on the card. Offered upstream as pull request 8",
+    "RTX 3090",
+    "next turn 0.2 s at 8K, 0.5 s at 128K, 2.5 to 3.3 s at 1M. At temperature 0, replies identical to the unpatched build on 6 of 6 turns. An earlier, unaligned form differed on 5 of 6",
+    "10 Dec"
+   ]
+  },
+  {
+   "cells": [
+    "Follow-up: each conversation's KV kept in pinned host RAM (8 slots of 73 MiB of recurrent state, an 8 GiB KV budget)",
+    "RTX 3090",
+    "two conversations alternating: the 47K one 8.4 s -> 0.5 s, the 6K one 1.05 s -> 0.4 to 0.5 s; 7 of 7 requests byte-identical across three builds",
+    "11 Dec"
+   ]
+  },
+  {
+   "cells": [
+    "The same follow-up on the Metal build (uncommitted)",
+    "M5 Max",
+    {
+     "t": "~~the 47K conversation 58 to 72 s -> 0.4 to 0.5 s; 7 of 7 requests byte-identical across three builds~~ (measured again 12 Dec, BF16 KV, 65,536 window, temperature 0) next turn of a 47K conversation 57.3 to 57.9 s -> 0.37 to 0.46 s; 7 of 7 requests byte-identical with the cache off, on, and under an 8 GiB budget with two conversations alternating; first read of 46,990 tokens 654 to 674 tok/s with the cache off and 657 to 664 on (five alternating reads); the cache's own calls 4.8 ms. The drafter's state after a resume equalled a cold read's in 24 of 24 requests, a shorter prompt included",
+     "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+    },
+    "11 to 12 Dec"
+   ]
+  },
+  {
+   "folded": "results of 11 Dec 2026, added after the first version of this page",
+   "cells": [
+    "Follow-up with KV int4",
+    "RTX 3090",
+    "next turn of a 46.7K conversation 8.4 s -> 0.5 s; replies byte-identical",
+    "11 Dec"
+   ]
+  },
+  {
+   "folded": "results of 11 Dec 2026, added after the first version of this page",
+   "cells": [
+    "Follow-up with KV bf16, a 141.5K-token conversation",
+    "RTX 3090",
+    "32.4 s -> 0.7 s; replies byte-identical",
+    "11 Dec"
+   ]
+  },
+  {
+   "folded": "results of 11 Dec 2026, added after the first version of this page",
+   "cells": [
+    "Follow-up with a 282.9K-token conversation in a 524,288 window",
+    "RTX 3090",
+    "78.9 s -> 1.3 s; 3.48 GB kept; replies byte-identical",
+    "11 Dec"
+   ]
+  },
+  {
+   "folded": "results of 11 Dec 2026, added after the first version of this page",
+   "cells": [
+    "Follow-up under budgets too small for both conversations",
+    "RTX 3090",
+    "hits only where a conversation still fits; replies identical",
+    "11 Dec"
+   ]
+  },
+  {
+   "folded": "results of 11 Dec 2026, added after the first version of this page",
+   "cells": [
+    "Follow-up in non-speculative mode",
+    "RTX 3090",
+    {
+     "t": "**1 of 64 resumed replies differed from the reference**; 0 of 105 differed without the KV restore. Fisher exact p is about 0.38, so the difference cannot be attributed to the restore. Unexplained. A checking mode that compares a resumed state with a fresh read byte for byte is being built Retried on 12 Dec with the checking mode: see the last rows of this table.",
+     "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+    },
+    "11 Dec"
+   ]
+  },
+  {
+   "cells": [
+    "The drafter-ring defect, before the fix: a resumed turn left the drafter's sliding window as the checkpoint's prompt had filled it",
+    "RTX 5090 laptop",
+    "the checking mode on the unfixed build: 12 of 12 resumed prompts differed from a cold read in drafter state, on 4 fresh servers; every reply identical all the same. Cost: 2.77 drafted tokens accepted a step against 2.96 on a 4,427-token prompt sharing a prefix with an earlier, longer one, and 2.88 against 3.27 on a 45,396-token one",
+    "11 Dec"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "With the fix, every resumed state compared with a cold read byte for byte (int8 KV, 131,072 window, temperature 0, drafter off and on; one conversation, two alternating, and a conversation whose window starts inside a chunk)",
+    "RTX 5090 laptop and RTX 3090",
+    "**992 of 992 resumed requests identical over 192 fresh servers** (368 over 64 on the laptop, 624 over 128 on the RTX 3090). Acceptance restored (2.96 and 3.27). On the RTX 3090 the engine read in 2,048-token chunks, so the part of the fix for chunks longer than the drafter's window (cards of 10 to 15 GiB) did not run and is not tested",
+    "11 to 12 Dec"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "The unpatched engine, three fresh starts, one 6,215-token request",
+    "RTX 5090 laptop",
+    "the drafter's ring differed on 1 of the 3 starts; replies and acceptance identical. An overlapping memory copy in the unpatched engine is the suspected cause [I: from reading the copy; not isolated by a test]",
+    "11 Dec"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "The 1-in-64 divergent reply of 11 Dec, retried with the fixed build: two alternating conversations, non-speculative mode, 8 GiB budget",
+    "RTX 3090",
+    "64 fresh servers in the checking mode: 256 of 256 states identical and replies as the uncached recording on 64 of 64. 64 more with replies decoded from the restored state: identical on 64 of 64. The unfixed build was not run again, so the divergence is neither reproduced nor explained",
+    "12 Dec"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  }
+ ]
+};
+
+  IEC.data.tables["m-thinking"] = {
+ "id": "m-thinking",
+ "title": "A.7 Thinking in agent work",
+ "engineCol": 0,
+ "folded": "11 Dec 2026 changelog",
+ "evidence": {
+  "tag": "M",
+  "note": "10-11 Dec; pi, one caller, 131K window, thinking \"low\", reply limit 32,768 tokens"
+ },
+ "columns": [
+  "Engine, version, file",
+  "Hardware",
+  "Runs",
+  "Story 2: characters of thinking",
+  "Longest single think",
+  "Date"
+ ],
+ "rows": [
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "cells": [
+    "qwen4_fast 0.3.1, UD-IQ4_XS, int8 KV",
+    "RTX 4090",
+    "one run",
+    "526,600",
+    "132,700",
+    "10-11 Dec"
+   ]
+  },
+  {
+   "engines": [
+    "mtplx"
+   ],
+   "cells": [
+    "MTPLX 3.0.0, Optimized Quality pack",
+    "M5 Max",
+    "two runs",
+    "143,200 and 189,900",
+    "38,100 and 34,800",
+    "10-11 Dec"
+   ]
+  }
+ ],
+ "note": "Different hardware, weights, KV precision, sampler and history rendering: the cause of the difference is not isolated [I]."
+};
+
+  IEC.data.tables["m-decode-once"] = {
+ "id": "m-decode-once",
+ "title": "A.8 Decode-once in qwen4_fast's Metal build, synthetic",
+ "engineCol": 0,
+ "folded": "11 Dec 2026 changelog",
+ "evidence": {
+  "tag": "M",
+  "note": "11 Dec, M2 16 GB, synthetic matrices, no model"
+ },
+ "columns": [
+  "Engine, change",
+  "Hardware",
+  "Result",
+  "Date"
+ ],
+ "rows": [
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "cells": [
+    "qwen4_fast Metal build, an unpublished change of ours: weights decoded once per chunk, simdgroup multiply kept",
+    "M2, 16 GB",
+    "bit-identical in a synthetic self-check; dense kernels 1.12 to 1.26 times faster at 128-token chunks; decode is about 30 % of the kernel, the multiply about 70 %",
+    "11 Dec"
+   ]
+  }
+ ],
+ "note": "Not a model run and not an M5: it bounds what decode-once alone buys with the simdgroup multiply."
+};
+
+  IEC.data.tables["m-perence-grid"] = {
+ "id": "m-perence-grid",
+ "title": "A.9 Perence on the grid, DGX Spark: writing tok/s per caller, by callers and fill",
+ "folded": "results of 11 Dec 2026, added after the first version of this page",
+ "evidence": {
+  "tag": "M",
+  "note": "11 Dec; commit `0a29cc6` built from source, NVFP4 weights and DFlash2 drafter; 64 slots sharing one KV pool (`kv_pages=49152`, 7,800 MiB (engine log); slots do not each hold a full window, inferred), FP8 KV, 131,072 window, thinking off (0 thought tokens, verified), grid sampling, answers checked: each caller must return a code unique to its own conversation"
+ },
+ "columns": [
+  "Callers at once",
+  "8K fill",
+  "16K fill",
+  "33K fill",
+  "68K fill",
+  "127K fill"
+ ],
+ "rows": [
+  {
+   "engines": [
+    "perence"
+   ],
+   "cells": [
+    "1",
+    "80.9 (next turn 0.10 s)",
+    "79.2 (0.16 s)",
+    "82.6 (0.48 s)",
+    "60.6 (0.30 s)",
+    "60.0 (0.82 s)"
+   ]
+  },
+  {
+   "engines": [
+    "perence"
+   ],
+   "cells": [
+    "2",
+    "55.3 (0.76 s)",
+    "50.9 (2.59 s)",
+    "40.7 (2.84 s)",
+    "30.5 (6.34 s)",
+    "22.4 (13.2 s)"
+   ]
+  },
+  {
+   "engines": [
+    "perence"
+   ],
+   "cells": [
+    "4",
+    "35.2 (1.42 s)",
+    "30.4 (2.65 s)",
+    "20.3 (5.92 s)",
+    "12.9 (12.29 s)",
+    "7.1 (25.19 s)"
+   ]
+  },
+  {
+   "engines": [
+    "perence"
+   ],
+   "cells": [
+    "8 (next turn 1.34 to 25.11 s across the row)",
+    "24.4",
+    "15.9",
+    "11.5",
+    "7.8",
+    "7.0"
+   ]
+  },
+  {
+   "engines": [
+    "perence"
+   ],
+   "cells": [
+    "16",
+    {
+     "t": "16.3; **answer check failed**",
+     "marks": [
+      {
+       "st": "pending",
+       "what": "what the wrong replies contain",
+       "basis": "One or two callers in this cell did not return their own code. The replies have not been read yet: garbled, empty, or another caller's."
+      }
+     ]
+    },
+    "9.6",
+    "7.7",
+    "7.4",
+    {
+     "t": "7.0; **answer check failed**",
+     "marks": [
+      {
+       "st": "pending",
+       "what": "what the wrong replies contain",
+       "basis": "One or two callers in this cell did not return their own code. The replies have not been read yet: garbled, empty, or another caller's."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "engines": [
+    "perence"
+   ],
+   "cells": [
+    "32",
+    "9.6",
+    "7.4",
+    {
+     "t": "7.4; **answer check failed**",
+     "marks": [
+      {
+       "st": "pending",
+       "what": "what the wrong replies contain",
+       "basis": "One or two callers in this cell did not return their own code. The replies have not been read yet: garbled, empty, or another caller's."
+      }
+     ]
+    },
+    {
+     "t": "7.4; **answer check failed**",
+     "marks": [
+      {
+       "st": "pending",
+       "what": "what the wrong replies contain",
+       "basis": "One or two callers in this cell did not return their own code. The replies have not been read yet: garbled, empty, or another caller's."
+      }
+     ]
+    },
+    {
+     "t": "7.1; **answer check failed**",
+     "marks": [
+      {
+       "st": "pending",
+       "what": "what the wrong replies contain",
+       "basis": "One or two callers in this cell did not return their own code. The replies have not been read yet: garbled, empty, or another caller's."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "note": "Figures are writing speed for each caller, not totals; the time in brackets is the next turn. Reading: 5,700 to 6,500 tok/s for one caller. A conversation's checkpoint is saved after the reply, so an immediate follow-up re-reads the prompt [M 11 Dec, engine log `session_cache_reused_tokens=0`]. The first-start figure in A.4 (613 tok/s in total at 32 callers, 0 wrong of 32) was taken with short prompts and holds for short prompts only."
+};
+
+  IEC.data.tables["m-strata-pr"] = {
+ "id": "m-strata-pr",
+ "title": "A.10 Strata: the release, main with the 64-row option, and pull request 9141, RTX 3090",
+ "folded": "results of 11 Dec 2026, added after the first version of this page",
+ "evidence": {
+  "tag": "M",
+  "note": "11 Dec; drafter off, KV int8, 131,072 window, 1 to 8 callers; every cell passed its answer check"
+ },
+ "columns": [
+  "Build",
+  "Total writing tok/s at 33K fills, 1 / 2 / 4 / 8 callers",
+  "The same at 8K fills",
+  "Reading, one caller, 33K, tok/s"
+ ],
+ "rows": [
+  {
+   "engines": [
+    "strata"
+   ],
+   "cells": [
+    "Release 0.2.29",
+    "175 / 213 / 253 / 239",
+    "182 / 247 / 345 / 347",
+    "4,882"
+   ]
+  },
+  {
+   "engines": [
+    "strata"
+   ],
+   "cells": [
+    "The project's main at `7db5058`, built with the 64-row window option",
+    "175 / 214 / 260 / 239",
+    "182 / 246 / 336 / 346",
+    "4,918"
+   ]
+  },
+  {
+   "engines": [
+    "strata"
+   ],
+   "cells": [
+    "Pull request 9141 (`3a91848c`), no switches",
+    "176 / 220 / 254 / not run",
+    "181 / 247 / 343 / not run",
+    "5,144"
+   ]
+  },
+  {
+   "engines": [
+    "strata"
+   ],
+   "cells": [
+    "Pull request 9141 with its exact (\"tier 1\") switches for this GPU generation and its slot-KV, arena and stack switches",
+    "183 / 221 / 278 / 247",
+    "183 / 252 / 354 / 351",
+    "5,161"
+   ]
+  }
+ ],
+ "note": "On this card the request with its exact switches wrote 3 to 10 % more than the release and read about 6 % faster, consistent with the request's own RTX 3090 tester (+6.7 % [D]); with no switches it equals main, as its makers say [D]. Eight callers still total less than four at 33K fills in every build. **Limits of this test:** the drafter was off, and much of the request concerns drafting; freezes during a read were not measured; we stopped at 8 callers, so the request's 2,309 tok/s at 32 callers [D, RTX 5090 desktop, 95-token replies] was not tested."
+};
+
+  IEC.data.tables["m-thinking-budget"] = {
+ "id": "m-thinking-budget",
+ "title": "A.11 The thinking-budget trials on qwen4_fast",
+ "folded": "results of 11 Dec 2026, added after the first version of this page",
+ "evidence": {
+  "tag": "M",
+  "note": "11 Dec; qwen4_fast 0.3.1 with the prefix-cache patch and the thinking-budget patch, neither of which is the released engine"
+ },
+ "columns": [
+  "What",
+  "Hardware",
+  "Result",
+  "Date"
+ ],
+ "rows": [
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "cells": [
+    "Replay of the failing requests, no budget",
+    "RTX 3090 and RTX 4090",
+    "thinking ran to the 32,768-token reply limit with no action in 4 of 4",
+    "11 Dec"
+   ]
+  },
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "cells": [
+    "The same requests with budgets of 4,000 to 16,000 thinking tokens",
+    "RTX 3090 and RTX 4090",
+    "28 of 28 forced closes continued to a tool call; the re-read after a close cost 1 to 3.7 s",
+    "11 Dec"
+   ]
+  },
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "cells": [
+    "dbench, stories 1 and 2 only, three runs, budget 12,000",
+    "RTX 4090",
+    "cumulative 19, 18 and 20 of 20 (new work 15, 14 and 16 of 16); 0 of 578 replies cut off; the budget fired 7 times. Without the budget, the three runs of the halted series: 6, 6 and 0 of 20. The runs are in section 6A",
+    "11 Dec"
+   ]
+  },
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "cells": [
+    "Speed with the budget flag set, one caller, 8K to 127K fills",
+    "RTX 4090",
+    "wrote 338 to 359 tok/s, inside the run-to-run scatter of the build without the flag (A.12)",
+    "11 Dec"
+   ]
+  },
+  {
+   "cells": [
+    "dbench, the full pack, budget 12,000 (series in progress, 3 of 5 complete)",
+    "RTX 4090",
+    "run 1: new work 66 of 71, cumulative 70 of 75. Run 2: 66 of 71 and 72 of 75 (2 repairs). Run 3: 63 of 71 and 71 of 75 (4 repairs). Run 4 has started; run 5 is queued. Without the budget the two finished runs scored 57 of 71 and 69 of 75, and 51 of 71 and 64 of 75, with story 2 lost in both. Each figure from the run's own summary; the runs are in section 6A",
+    "11 to 12 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  }
+ ],
+ "note": "What closing the thinking block early costs on problems that need the thinking is not measured. A full five-run dbench series with a budget of 12,000 started on 11 Dec."
+};
+
+  IEC.data.tables["m-fixed-build"] = {
+ "id": "m-fixed-build",
+ "title": "A.12 qwen4_fast with both of our patches against the release, RTX 4090",
+ "folded": "results of 11 Dec 2026, added after the first version of this page",
+ "evidence": {
+  "tag": "M",
+  "note": "KV int8, drafter on, 131,072 window, one caller; each cell is reading tok/s / writing tok/s / next turn"
+ },
+ "columns": [
+  "Build",
+  "8K fill",
+  "33K fill",
+  "68K fill",
+  "127K fill",
+  "Date"
+ ],
+ "rows": [
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "cells": [
+    "qwen4_fast 0.3.1 with the prefix-cache patch and the thinking-budget patch (\"the fixed build\")",
+    "11,170 / 329 / 0.13 s",
+    "11,795 / 321 / 0.22 s",
+    "11,756 / 358 / 0.25 s",
+    "11,567 / 328 / 0.26 s",
+    "11 Dec"
+   ]
+  },
+  {
+   "engines": [
+    "qwen4fast"
+   ],
+   "cells": [
+    "Released qwen4_fast 0.3.1",
+    "11,248 / 353 / 0.76 s",
+    "11,864 / 344 / 2.99 s",
+    "11,724 / 338 / 5.95 s",
+    "11,525 / 356 / 11.11 s",
+    "9 Dec"
+   ]
+  }
+ ],
+ "note": "Reading is unchanged and writing is within run-to-run scatter (a second pass of the fixed build with the budget flag set wrote 338 to 359). The next turn on a full window goes from 11.1 s to 0.26 s."
+};
+
+  IEC.data.tables["m-aldrise-loop"] = {
+ "id": "m-aldrise-loop",
+ "title": "A.13 A repeated-call loop in agent work under Aldrise: what was tried, and what each test ruled out",
+ "columns": [
+  "Question",
+  "Test",
+  "Result",
+  "What it rules out"
+ ],
+ "evidence": {
+  "tag": "M",
+  "note": "Measured by us on a DGX Spark, 11 to 12 Dec 2026, Aldrise 5.9.2 at `42ec68e`, its 3.25 bits-per-weight pack, one stream, 131,072 window, effort low, client pi; one row on an RTX 5090 laptop."
+ },
+ "rows": [
+  {
+   "cells": [
+    "What happened",
+    "two dbench runs of the same pack",
+    "in both runs of the series (section 6A), story 3 ended with one tool call repeated until the harness's rule of 8 identical calls stopped it (new work 0 of 7 both times), and story 4 fell into a short-cycle loop (second run: 1,181 calls before we stopped it). The first run finished: new work 51 of 71, cumulative 63 of 75. The second after story 3: cumulative 0 of 27 [M 11 to 12 Dec, each run's own summary]",
+    "nothing yet: this is the observation"
+   ],
+   "engines": [
+    "aldrise"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Is the sampler sampling?",
+    "one request captured from inside the loop (86,891 prompt tokens, 98 earlier turns) replayed 20 times; control prompts beside it",
+    "the loop request: 1 distinct reply in 20. Control prompts on the same server: 8 to 20 distinct replies in 20 [M 11 Dec]",
+    "a stuck sampler: it varies when the prompt leaves room"
+   ],
+   "engines": [
+    "aldrise"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Is it a setting of the engine?",
+    "the same 20 replays with the drafter off; with relaxed verification off (`--judge-max-bridges 0`); with the prefix cache off; and started from its makers' own script",
+    "1 distinct reply in 20 in each of the four [M 11 Dec]",
+    "the drafter, the relaxed verification, the cache, and our launcher"
+   ],
+   "engines": [
+    "aldrise"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Can sampling settings break it?",
+    "temperature 1.5; temperature 1 with top_p 1 and top_k 0; a new seed on every request",
+    "temperature 1.5: 1 distinct in 10. Temperature 1, top_p 1, top_k 0: 19 of 20 identical. A new seed each time: 1 distinct in 10 [M 11 Dec]",
+    "resampling as a cure: the engine cannot sample its way out, which is why detection across replies belongs outside it (section 7.1)"
+   ],
+   "engines": [
+    "aldrise"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Is it the 3.25-bit pack?",
+    "the same request sent to a second engine with a 4-bit file (qwen4_fast with our patches, UD-IQ4_XS, int8 KV, drafter on)",
+    "one reply 30 of 30 times, the same tool call as under Aldrise (20 at its default sampling, 10 at temperature 0.6); a control prompt gave 10 distinct replies in 10 [M 12 Dec, RTX 5090 laptop]",
+    "the pack alone, and the engine alone: the visible history of text and tool calls is enough to hold the loop on this model"
+   ],
+   "engines": [
+    "aldrise",
+    "qwen4fast"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Is it the cut-short thinking in the history?",
+    "the engine's guard ends repetitive thinking mid-sentence and the client stores the stump. The same request with every earlier turn's thinking trimmed to its last whole sentence plus a closing note; trimmed with no note; and with all earlier thinking removed",
+    "with the note: 1 distinct reply in 20, and the model wrote the note itself in all 20. No note: the same tool call 20 of 20 (3 distinct replies). All thinking removed: the same tool call 20 of 20 (2 distinct) [M 12 Dec]",
+    "cut-short thinking as what sustains a loop once it has begun"
+   ],
+   "engines": [
+    "aldrise"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Does trimming from the first reply keep a run out of the loop?",
+    "one partial rerun of stories 3 and 4 with the trim on from the start and no note",
+    "the client never held an unfinished thought (93 replies trimmed). Story 3, lost twice before, was completed: new work 5 of 7, cumulative 25 of 27. Story 4 looped all the same: the model reproduced the previous reply's thinking to the letter 13 times, and the harness stopped it at 8 identical calls (new work 4 of 4, cumulative 28 of 31, 1 regression) [M 12 Dec, the run's own summary]",
+    "cut-short thinking as a necessary cause. **One run:** it does not show whether the trim makes a loop less likely"
+   ],
+   "engines": [
+    "aldrise"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Why more often under Aldrise than under the other engines we ran through the same stories?",
+    "source reading for what differs",
+    "not established. What differs and was read: relaxed verification on by default; thinking sampled at 0.93 whatever positive temperature the request sets; sampling from the 32 most likely tokens; guards that look inside one reply only [S `src/q4_engine.cu:762, 775, 6265, 6968-6990`, `scripts/serve_tp1.sh:75`]. The first was tested above and is not it; the others were not isolated. Its maker replied to our report on 12 Dec that a fix was already in progress [D the project's issue 6; content of the fix not known]",
+    "nothing: this is the open question"
+   ],
+   "engines": [
+    "aldrise"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  }
+ ]
+};
+
+  IEC.data.tables["m-metal-matmul2d"] = {
+ "id": "m-metal-matmul2d",
+ "title": "A.14 Reading through Apple's `matmul2d` in qwen4_fast's Metal build",
+ "columns": [
+  "What",
+  "Result",
+  "Date"
+ ],
+ "evidence": {
+  "tag": "M",
+  "note": "Measured by us on an M5 Max, 128 GB, 12 Dec 2026; a branch of ours, opt-in, against the released exact path at `a44fa90`."
+ },
+ "rows": [
+  {
+   "cells": [
+    "Reading speed at a 47K prompt",
+    "1,945 tok/s through `matmul2d` against 723 to 729 on the released path",
+    "12 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "The makers' own corpus (12 sequences, 5,961 scored positions), exact path as the reference",
+    "mean KLD 0.014, the same top token at 95.8 % of positions, perplexity 5.681 against 5.699. For scale, the makers publish 0.143 and 86.6 % for these weights against BF16 [D `benchmarks/quality/kld_vs_bf16.json`; theirs]",
+    "12 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "52 harder prompts of 251 to 46,999 tokens",
+    "the same top token at 88 % of positions; the same first reply token in 36 of 52; the same first 64 tokens in 3 of 52",
+    "12 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Control: two builds of the fast path that differ only in rounding",
+    "they differ from each other by as much as either differs from the exact path (mean KLD 0.43 against 0.44), and their perplexities fall either side of the exact path's (75.4 and 72.9 against 73.8). So on this model a last-bit difference is amplified, and \"bit-identical\" and \"as good\" are separate questions",
+    "12 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "The makers' quality gates",
+    {
+     "t": "not run: no BF16 reference and no benchmark data on the machine. The path stays off by default",
+     "st": "not-measured"
+    },
+    "12 Dec"
+   ],
+   "engines": [
+    "qwen4fast"
+   ],
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  }
+ ]
+};
+
+  IEC.data.tables["m-m5-one-caller"] = {
+ "id": "m-m5-one-caller",
+ "title": "A.15 One caller at fills of 8K, 16K and about 29K, M5 Max 128 GB: splash beside MTPLX, oMLX and sushi",
+ "columns": [
+  "Engine, version, file, draft",
+  "Date and machine state",
+  "Read tok/s at 8K / 16K / 29K",
+  "Write tok/s at 8K / 16K / 29K",
+  "Next turn at 8K / 16K / 29K",
+  "How it differs from the splash row"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "the grid's conditions (head of Appendix A), one caller, one sample per cell, thinking off, prose at temperature 1; fills of 8.3K, 16.7K and 29.4K tokens (oMLX's third is 33.7K). Same Mac in every row"
+ },
+ "rows": [
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, RadixArk's DFlash2 draft (the default until 1.8.0; 1.8.0's own draft, a 790 MB fine-tune of it, was not available)",
+    "12 Dec; High Power mode; thermal state nominal, never slowed",
+    "5,432 / 5,047 / 4,470",
+    "200 / 192 / 187",
+    "0.05 / 0.05 / 0.05 s",
+    "the reference row: 32K window, `--verify-rows auto`, KV int8, `--reasoning-effort none`"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "MTPLX 3.0.1, its makers' \"Optimized Quality\" pack (8-bit body), its own block drafter (`--speculation auto`)",
+    "12 Dec, the same day; High Power mode; never slowed",
+    "5,206 / 4,595 / 4,596",
+    "87 / 119 / 127",
+    "0.21 / 0.21 / 0.19 s",
+    "a different weight file (an 8-bit body against 4-bit) and its own drafter; turbo profile, session cache off, one request at a time; 32K window"
+   ],
+   "engines": [
+    "mtplx"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "oMLX 0.8.5, mlx-community 4-bit (the same file as splash), no drafter",
+    "9 Dec; power mode not recorded; not slowed at one caller",
+    "4,916 / 5,014 / 4,830 at 33.7K",
+    "153 / 151 / 141 at 33.7K",
+    "0.28 / 0.38 / 0.53 s at 33.7K",
+    "the same weight file, but no drafter; no window setting (its 262,144-token grid), so the third fill is 33.7K; three days earlier; power mode not recorded"
+   ],
+   "engines": [
+    "omlx"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "sushi 1.9.3, its own STQ 4 bpw pack, its MTP draft layer (`--mtp --kv-quant 8`)",
+    "10 Dec; power mode not recorded; thermal state heavy in every row",
+    "3,309 / 3,686 / 3,598",
+    "105 / 107 / 113",
+    "0.38 / 0.69 / 0.45 s",
+    "a different weight file and draft; 8-bit KV; measured while the Mac read thermally heavy, so held back for heat; 32K window; two days earlier"
+   ],
+   "engines": [
+    "sushi"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  }
+ ]
+};
+
+  IEC.data.tables["m-splash-first-start"] = {
+ "id": "m-splash-first-start",
+ "title": "A.16 splash 1.8.0: the first start on an M5 Max, 128 GB",
+ "columns": [
+  "What",
+  "Result",
+  "Date"
+ ],
+ "evidence": {
+  "tag": "M",
+  "note": "Measured by us: one watched start, 12 Dec 2026, macOS High Power mode; splash 1.8.0 from its release archive (checksum matched), mlx-community 4-bit, RadixArk's DFlash2 draft (the previous release's default), 32K window, thinking off; one sample each"
+ },
+ "rows": [
+  {
+   "cells": [
+    "Ready",
+    "21 s from the command: 13 s reading each file once for its digest, weights loaded in 1.5 s, a warmup of 7 s",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Memory",
+    "Metal 23.0 GB at ready, 24.1 GB at its peak after every request. Routed experts all resident (17,281 MiB); the PLE table streamed from the SSD (10,986 MiB stay on disk, a 199 MiB row cache); the vision tower loaded (902 MB)",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Short prompts, greedy, thinking off, one at a time",
+    "code 369 and 375 tok/s (4.9 and 5.1 tokens per draft cycle); prose 204 and 218 (2.5 per cycle). Short prompts run well above the grid's prose on every engine measured both ways, so these are not set beside the grid rows",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Draft acceptance",
+    "0.336 over the whole session (2,394 tokens accepted), from the engine's own status",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Prefix reuse",
+    "the repeat of a 29,392-token conversation reused 29,376 tokens and the next turn of 30,010 reused 29,984; first token 25 ms. Nothing was written to the SSD cache",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Tool call",
+    "correct: one OpenAI-style function tool at temperature 0, streamed as tool-call pieces",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Neural Engine prefill",
+    "not used for this model: its status reports it off because \"the target's FFN layers are not all dense\". Its documents split prefill onto the Neural Engine for dense FFNs only [D `docs/internals.md`, \"Neural Engine prefill\"]",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Greedy determinism",
+    "given up by default for speed: `--verify-rows auto` \"is faster but makes greedy and seeded outputs vary from run to run\"; `all` repeats them [D `docs/server.md`]. Measured: two identical temperature-0 requests differed from the first token, for code and for prose. `--verify-rows all` was not tried",
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "Not measured",
+    {
+     "t": "quality (no dbench run); more than one caller; windows above 32K; 1.8.0's own draft; `--verify-rows all`; `--language-only`; the SSD cache under memory pressure",
+     "st": "not-measured"
+    },
+    "12 Dec"
+   ],
+   "engines": [
+    "splash"
+   ],
+   "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+  }
+ ]
+};
+})(typeof globalThis !== 'undefined' ? (globalThis.IEC = globalThis.IEC || {}) : (this.IEC = this.IEC || {}));
