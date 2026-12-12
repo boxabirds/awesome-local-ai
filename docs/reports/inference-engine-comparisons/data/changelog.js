@@ -166,6 +166,13 @@
     "**Section 7.4 and D1: Magnitude moves to grade 1 for GGUF input.** It had been listed among \"other engines with their own packs\", not looked at. It now has its own row in the fine-tune table: it reads the fine-tune's standard GGUF as it is (accepted 12 Dec, the day after the fine-tune appeared; its run there not yet measured), and its drafter for the fine-tune is the base model's DFlash2, so the run will test whether a base-model drafter carries over. D1's grade 1 list names it",
     "As the row above"
    ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**Section 7.4: qwen4_fast's drafter acceptance on the fine-tune, measured.** The \"not measured\" mark on acceptance is replaced. Same engine build (the thinking-budget image with the prefix cache, without the drafter-ring fix), drafter on (DFlash2 trained on the base model plus prompt-lookup copying), int8 KV, 32K window, one caller, thinking off, greedy, three requests each of a short code prompt, a short prose prompt and the grid's 8K and 29K fills: median acceptance fine-tune against base 4.83 against 5.01 (code), 2.52 against 2.52 (prose), 2.91 against 2.78 (8K), 2.63 against 2.85 (29K); the fills' ranges overlap. The drafter's benefit carries over to this fine-tune; code is about 4 % lower. Greedy held: the short prompts gave identical acceptance on every repeat **[M 12 Dec, RTX 3090 class]**. One fine-tune, three requests a cell: no difference smaller than the spread is claimed",
+    "Our run on an RTX 3090, 12 Dec 2026, the engine's per-request log lines"
+   ]
   }
  ]
 };

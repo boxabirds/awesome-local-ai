@@ -781,14 +781,7 @@
     "the same GGUF. Its tensors are listed in another order than the base file's; the packer took it",
     "yes, RTX 3090: every KV precision loaded; with 4-bit KV it passed to a 1,048,576 window at a 1,024K fill (reading 2,425 tok/s, writing 201, next turn 2.4 s) [M 12 Dec]",
     {
-     "t": "yes on speed: 272 to 322 tok/s with its block drafter, which was trained on the base model, against 166 to 176 without it (8K to 127K fills, 16-bit KV); the base model wrote 285 to 297 on this card with the same patch [M 10 and 12 Dec]",
-     "marks": [
-      {
-       "st": "not-measured",
-       "what": "drafter acceptance on the fine-tune against the base",
-       "basis": "The grid rows do not record acceptance."
-      }
-     ]
+     "t": "yes on speed: 272 to 322 tok/s with its block drafter, which was trained on the base model, against 166 to 176 without it (8K to 127K fills, 16-bit KV); the base model wrote 285 to 297 on this card with the same patch [M 10 and 12 Dec]. **Yes on acceptance too**: the engine's own per-request figure (tokens per verification step, DFlash2 plus prompt-lookup copying) on the fine-tune against the base was code 4.83 against 5.01, prose 2.52 against 2.52, an 8K fill 2.91 against 2.78 and a 29K fill 2.63 against 2.85, with the fills' three-request ranges overlapping (base 2.62 to 2.98, fine-tune 2.53 to 2.96); writing 535 against 553 tok/s on code and 286 to 316 against 286 to 312 on the rest [M 12 Dec, RTX 3090 class, int8 KV, 32K window, one caller, thinking off, greedy, medians of 3 requests, same engine build and prompts for both]"
     }
    ],
    "engines": [
