@@ -1,0 +1,27 @@
+# name|ctx|kv|mode|need_mib|basis|summary
+#
+# ctx   the context window (--max-seq)
+# kv    the precision of the context store (--kv): int8, int4, fp8 or bf16
+# mode  hybrid = drafter on, nospec = no drafter (--mode)
+#
+# need_mib is the memory in use on the whole card with the server up, read
+# from nvidia-smi during the run the row comes from. The launcher warns (and
+# suggests a smaller profile) when less than that is free at launch.
+#
+# NOTHING HERE WAS MEASURED ON THIS MODEL. Every need_mib is the BASE model's
+# (Qwen4-35B-A3B, Unsloth's UD-IQ4_XS GGUF repacked by the engine's own tool),
+# read on an RTX 4090 on 2026-12-09 with this engine release (v0.3.1, the
+# 'release' build), one request at a time, thinking off, with prompts filling
+# the window: the rows of qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-pi.
+# The basis says so: MEASURED-BASE-<date>. ThinkingCap has the same
+# architecture and is repacked by the same tool, so the same figures are
+# expected, but its own GGUF is a different quantisation recipe (IQ4_XS, not
+# UD-IQ4_XS) and has never been loaded by this engine. The installer's smoke
+# test prints the card's memory with the server up: that is the first real
+# figure for this model.
+coding|131072|int8|hybrid|22443|MEASURED-BASE-2026-12-09|default; 128k window, 8-bit context store, drafter on
+nospec|131072|int8|nospec|22443|MEASURED-BASE-2026-12-09|the same without the drafter, for comparing the two
+small|32768|int8|hybrid|21387|MEASURED-BASE-2026-12-09|a card that is also doing something else
+long|262144|int4|hybrid|22561|MEASURED-BASE-2026-12-09|256k window on a 4-bit context store
+fp8|131072|fp8|hybrid|22443|MEASURED-BASE-2026-12-09|128k window, fp8 context store
+bf16|131072|bf16|hybrid|23643|MEASURED-BASE-2026-12-09|128k window, full-precision context store; nearly the whole card

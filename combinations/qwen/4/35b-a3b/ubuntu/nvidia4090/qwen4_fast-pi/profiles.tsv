@@ -1,0 +1,28 @@
+# name|ctx|kv|mode|need_mib|basis|summary
+#
+# ctx   the context window (--max-seq)
+# kv    the precision of the context store (--kv): int8, int4, fp8 or bf16
+# mode  hybrid = drafter on, nospec = no drafter (--mode)
+#
+# need_mib is the memory in use on the whole card with the server up, read
+# from nvidia-smi during the run the row comes from. The launcher warns (and
+# suggests a smaller profile) when less than that is free at launch.
+#
+# WHAT "MEASURED" MEANS HERE. Every row was run on an RTX 4090 on
+# 2026-12-09 with this engine release (v0.3.1, the 'release' build) in a
+# container, one request at a time, thinking off, with prompts filling the
+# window, ON THE FILE THIS COMBINATION USES BY DEFAULT: Unsloth's UD-IQ4_XS
+# GGUF, repacked by the engine's own tool when the container started.
+# What differs from an install made here: the container was not started by
+# this launcher, so treat the figures as the best available until someone has
+# run it this way (the installer's smoke test prints the card's memory).
+# The drafter made no difference to the card's memory in those runs: each
+# hybrid figure was also read with the drafter off.
+# Not measured for memory: the src, cache and cachealign builds, and the
+# project's own pack (Q4F_WEIGHTS=pack).
+coding|131072|int8|hybrid|22443|MEASURED-2026-12-09|default; 128k window, 8-bit context store, drafter on
+nospec|131072|int8|nospec|22443|MEASURED-2026-12-09|the same without the drafter, for comparing the two
+small|32768|int8|hybrid|21387|MEASURED-2026-12-09|a card that is also doing something else
+long|262144|int4|hybrid|22561|MEASURED-2026-12-09|256k window on a 4-bit context store
+fp8|131072|fp8|hybrid|22443|MEASURED-2026-12-09|128k window, fp8 context store
+bf16|131072|bf16|hybrid|23643|MEASURED-2026-12-09|128k window, full-precision context store; nearly the whole card

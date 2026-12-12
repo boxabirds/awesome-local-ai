@@ -1,0 +1,3 @@
+# Upstream patches applied in an image build: their context lines for blank lines are a single space, which is not
+# trailing whitespace to remove.
+lib/runtime/qwen4_fast/*.patch -whitespace

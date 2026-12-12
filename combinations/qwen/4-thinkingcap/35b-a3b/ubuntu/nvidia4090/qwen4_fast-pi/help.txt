@@ -1,0 +1,99 @@
+READ THIS FIRST -- NEVER RUN
+  ThinkingCap (bottlecapai/ThinkingCap-Qwen4-35B-A3B) is a fine-tune of
+  Qwen4-35B-A3B that thinks in fewer tokens. This combination has not been
+  started on a GPU by anyone this repo knows of. Unproven:
+
+  * That the engine's packer takes this file. It is one GGUF holding the
+    weights and the per-layer token table together; the packer
+    (tools/pack_gguf_iq.py) has been run here only on part 1 of a two-part
+    GGUF. If it refuses, the container stops while packing and the log
+    says why.
+  * How often the drafter is right. The image's drafter was trained on the
+    base model; on a fine-tune fewer of its guesses may be accepted, which
+    costs speed and not correctness. PROFILE=nospec runs without it.
+  * The memory figures. Every need_mib in the table above is the base
+    model's (basis MEASURED-BASE-...). The installer's smoke test prints
+    the card's memory with the server up: the first real figure.
+
+  * ONE request at a time. The engine has no parallel slots; a second
+    request waits for the first.
+  * One GPU, and about 10.7 GiB of system memory on top: the engine pins its
+    per-layer token table in RAM, so the container runs with the locked-
+    memory limit lifted.
+  * Installing does NOT compile the engine. The installer uses the image
+    if it is already on this machine, and otherwise stops and says how to
+    get it. No image is published yet, so today that means loading one
+    built elsewhere, or asking for the build outright:
+        Q4F_BUILD_IMAGE=1 ./install-<this combination>.sh
+    which compiles the engine with nvcc inside NVIDIA's CUDA 12.8 image
+    and checks every download against a pinned hash.
+  * The release build keeps nothing between requests: each turn reads the
+    whole conversation again. That is what the cache builds are for.
+
+ENGINE BUILDS                                   Q4F_BUILD=<name>
+  release      the project's own v0.3.1 release binary (default)
+  src          the same source compiled in the image build; the control for
+               the two below
+  cache        src plus a prompt cache for one conversation (the cache part
+               of the project's unmerged pull request 6)
+  cachealign   the same cache, with its checkpoint on a boundary the
+               unpatched reading loop already uses
+  A run's record shows which build served it (engine_settings.engine_build).
+  Only 'release' was measured, and on the base model.
+
+WEIGHTS
+  Bartowski's IQ4_XS GGUF of ThinkingCap, one file of 30.0 GiB, pinned to
+  a commit (bartowski/bottlecapai_ThinkingCap-Qwen4-35B-A3B-GGUF), and the
+  BASE model's per-layer token table, 10.7 GiB, pinned separately: part 2
+  of Unsloth's UD-IQ4_XS GGUF of Qwen4-35B-A3B. The engine needs the table
+  as a file of its own and this GGUF has none apart. The base model's is
+  the right one: the fine-tune left the table unchanged (the same hashes
+  in both models' original repositories).
+
+  The installer uses each file where it already is, if a models folder
+  holds it at the right size:
+      $Q4F_MODELS_DIR/bartowski/bottlecapai_ThinkingCap-Qwen4-35B-A3B-GGUF@672ee7c46d28/
+      $Q4F_MODELS_DIR/unsloth/Qwen4-35B-A3B-GGUF@85a51187d937/UD-IQ4_XS/
+  (Q4F_MODELS_DIR defaults to ~/models), and downloads only what is not
+  there. The engine does not read a GGUF directly: at EVERY start its own
+  tool repacks the model into its format inside the container, writing
+  about 21 GB to Docker's storage, which goes when the container stops.
+  Q4F_STATE_DIR=<folder> keeps the repacked model between starts instead,
+  in a folder of its own per repository and revision (written as root).
+
+HOW IT RUNS
+  <this command> starts the image with docker run --gpus on
+  the host's network, mounts the weights read-only, and passes the
+  profile's window, context-store precision and mode to the engine's own
+  server (tools/serve.py). Ctrl-C / SIGTERM runs `docker stop`.
+
+ENVIRONMENT OVERRIDES
+  PORT=8080          HOST=127.0.0.1     GPU_DEVICE=0 (index or UUID)
+  CTX=<tokens>       KV=int8|int4|fp8|bf16   (either one skips the VRAM pre-flight)
+  MODE=hybrid|nospec Q4F_BUILD=release|src|cache|cachealign
+  THINKING=1|0       REASONING_EFFORT=low|high|xhigh|default
+  Q4F_API_KEY=<key>  Q4F_MODELS_DIR=<dir>    Q4F_MODEL_CACHE=<dir>
+  MODEL=<dir of the GGUF>   MODEL_TABLE=<dir of the token table's repo>
+  Q4F_STATE_DIR=<dir> (keep the repacked model)   THINKINGCAP_Q4F_ROOT=<dir>
+
+THINKING AND REASONING EFFORT
+  Set SERVER-side with the server's --reasoning-effort. This install
+  defaults to 'low'. THINKING=0 passes 'off'. REASONING_EFFORT=default
+  passes no flag and leaves the server's own default. A client that sends
+  chat_template_kwargs.enable_thinking with a request decides for that
+  request. Sampling (temperature, top_p, top_k, seed) is per request too;
+  the launcher sets none.
+
+SECURITY
+  HOST defaults to 127.0.0.1, where the server needs no key. The engine
+  wants a bearer key anywhere else, so the launcher refuses another HOST
+  unless Q4F_API_KEY is set; the key is passed to the server and every
+  client must then send it.
+
+EXAMPLES
+  thinkingcap-qwen4-35b-a3b-q4f-server  # 128k, int8, drafter on
+  # API: http://127.0.0.1:8080/v1
+  PROFILE=nospec thinkingcap-qwen4-35b-a3b-q4f-server  # the same without the drafter
+  PROFILE=long thinkingcap-qwen4-35b-a3b-q4f-server  # 256k on a 4-bit context store
+  Q4F_BUILD=cachealign thinkingcap-qwen4-35b-a3b-q4f-server  # with the aligned prompt cache
+  THINKING=0 thinkingcap-qwen4-35b-a3b-q4f-server  # thinking off
