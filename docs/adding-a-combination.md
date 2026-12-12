@@ -24,13 +24,15 @@ lib/                                  ALL the logic, shared by every combination
   smoke.sh   summary.sh
   select.sh                           host probe + combination selection (install.sh)
   llamacpp.sh  mtplx.sh  sglang.sh    backend adapters     (BACKEND=...)
-  mlxserve.sh
+  mlxserve.sh  qwen4_fast.sh  aldrise.sh
   accel/cuda.sh  accel/metal.sh       accelerator adapters (ACCEL=...)
   accel/strix-halo.sh
   clients/opencode.sh                 client adapter       (CLIENT=opencode)
   clients/pi.sh                       client adapter       (CLIENT=pi)
   runtime/server-<backend>.sh         launcher, installed as local-ai-<backend>-server
   runtime/session.sh                  generic lifecycle mgr, installed as local-ai-session
+  runtime/qwen4_fast/                 the qwen4_fast image's Dockerfile, entrypoint and patches
+  runtime/aldrise/                    the file that gives ALDRISE Engine's server a default reasoning effort
 combinations/<family>/<version>/<size>/<os>/<machine>/<stack>/
   config.sh                           DATA ONLY
   profiles.tsv                        the measured profile table
@@ -282,7 +284,7 @@ every file and recorded in the manifest as `PROFILE_SCHEMA`:
 
 ```
 llamacpp   name|ctx|kv_type|vision|np|ub|need_mib|summary
-mtplx      name|ctx|mtp_depth|effort|max_tokens|need_mib|summary
+mtplx      name|ctx|mtp_depth|effort|max_tokens|need_mib|summary[|serve_args]
 ```
 
 `need_mib` means the same thing in both — the server-only footprint the
@@ -305,6 +307,42 @@ but the sidecar — which is exactly what an interrupted download looks like. So
 `lib/mtplx.sh` walks the index's weight map itself. If you add a backend with
 its own cache, assume its validator is necessary and not sufficient until you
 have tested it against a half-finished download.
+
+## Adding an MTPLX 3 combination
+
+`lib/mtplx.sh` and `lib/runtime/server-mtplx.sh` were written for MTPLX 2.x and now serve MTPLX 3 as well.
+Five combinations use the new parts. Three, one per official Qwen4 pack:
+`qwen/4/35b-a3b/macos/128GB/mtplx-pi` (Optimized-Quality: the unsuffixed name goes to the highest-fidelity
+pack), `mtplx-optspeed-pi` and `mtplx-barespeed-pi`. **None has been run by this repo**; what they assume of
+MTPLX 3.0.0 is from its documentation and command-line source. A 2.x combination sets none of the variables
+below and installs as before.
+Two more are settings variants, each with its own install id so that its runs are told apart:
+`mtplx-xhigh-pi` (the Optimized-Quality pack at reasoning effort `xhigh`) and `mtplx-swift-pi` (the Swift
+fine-tune from a pack built on the machine with MTPLX 3.0.1's Forge, also at `xhigh`).
+
+| Variable | What it does |
+|---|---|
+| `MTPLX_VERSION`, `MTPLX_PYTHON` | installs exactly that version with `uv tool install`, into the install root (`UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`), and the launcher runs that copy. The machine's own `mtplx` is left alone, so a 2.x combination beside it keeps its version |
+| `MODEL_REVISION`, `MODEL_FILES` | a prepared pack, pinned: a Hub commit and one `path\|bytes\|sha256` record per large file. It is used in place from the machine's models folder (`MTPLX_MODELS_DIR`, default `~/models`, under `<org>/<repo>@<first 12 of the commit>/`) when the sizes match, and otherwise downloaded, hash-verified, into the backend's own pack cache. Nothing is built: Forge (`FORGE_SOURCE_REPO`) remains the 2.x path for a model with no published pack |
+| `MTPLX_DRAFTER` | `install` or `none`. MTPLX 3 downloads an optional block drafter by itself on a model's first start; the launcher serves pinned packs `--offline`, and only the installer's smoke test may fetch it |
+| `PROFILE_SCHEMA` | set it to the eight-column layout to give a profile its own `mtplx serve` flags in a last column `serve_args` |
+| `MTPLX_SESSION_CACHE` | `off`, `on` or `write-only`: passed as `--ssd-session-cache` (MTPLX 3's saved conversations under `~/.mtplx/session-bank`; MTPLX's own default is on). The Qwen4 combinations set `off`: a benchmark never resumes a conversation. `SESSION_CACHE=<mode>` overrides it for one start. Unset, no flag is passed |
+| `MTPLX_FIXED_EFFORT` | the one reasoning effort the combination is served at. The launcher passes it whatever `REASONING_EFFORT` the caller set, and prints a line when it ignored one. For a settings variant that exists to be run at one effort (`mtplx-xhigh-pi`, `mtplx-swift-pi`): the benchmark harness passes its own default, `low`, to every launcher, so the run's record shows `low` requested and the fixed effort on the engine's command line |
+| `MTPLX_LOCAL_PACK_REL`, `MTPLX_LOCAL_PACK_HOWTO` | a pack **built on the machine** and published nowhere (`mtplx-swift-pi`): its folder beneath the models folder. With `MODEL_FILES` it is hashed at install and used in place; it is never downloaded and never built by the installer, which stops with the combination's build instructions when it is absent. No `MODEL_REVISION`; `MODEL_SOURCE_REPO` and `MODEL_SOURCE_REVISION` name the source. `MTPLX_LOCAL_PACK_HASH=0` accepts a pack on its sizes alone, and the install says so |
+
+Three things in the 2.x shape needed a way out for MTPLX 3, each inert for 2.x:
+
+- **`mtp_depth` `auto`** passes no `--depth`: MTPLX 3 chooses between its block drafter and the pack's draft
+  head by itself.
+- **No `--cache-dir` for a pinned pack.** A 2.x pack lives in MTPLX's cache and the launcher names that cache.
+  A pinned pack lives in the machine's models folder, and naming its parent as MTPLX's cache would send
+  MTPLX's own downloads there.
+- **`need_mib` 0** for a profile nobody has measured: the pre-flight compares free memory with it, so it
+  never warns, and the row's summary says UNMEASURED.
+
+The flags MTPLX 3 removed (`--draft-model`, `--block-size`, `--tree-budget`, `--dflash-source`,
+`--ddtree-source`, `--draft-sliding-window-size`) were never passed by this launcher; `tests/mtplx-test.sh`
+keeps it that way, and holds the command line a 2.x install gets, word for word.
 
 ## Adding a container-backed combination (SGLang)
 
@@ -343,6 +381,148 @@ The pinned-revision weight helpers it introduced (marker, shard check, sha256
 verification) now live in `lib/hf.sh` as `hf_pinned_state`,
 `hf_shards_present`, `hf_verify_sha256` and `hf_write_marker`, shared with the
 mlx-serve backend below; `lib/sglang.sh` keeps its old names as aliases.
+
+## Adding a qwen4_fast combination (an image that is not built at install)
+
+`lib/qwen4_fast.sh` is the backend for [qwen4_fast](https://github.com/chenwainuo/qwen4_fast), a
+single-model CUDA engine for Qwen4-35B-A3B that serves one request at a time. Four combinations use it:
+`qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-pi`, its `nvidia3090` twin,
+`qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-think-pi` (the same with a thinking budget and the `cachealign`
+build as its defaults, under its own install id so its runs are told apart), and
+`qwen/4-thinkingcap/35b-a3b/ubuntu/nvidia4090/qwen4_fast-pi` (a fine-tune). **None has been run through
+this installer.** It follows the SGLang contract, with these differences:
+
+- **Installing does not compile.** The project publishes no image and this repo publishes none yet.
+  `ensure_backend` uses an image already on the machine (under `Q4F_IMAGE` if set, else under the
+  deterministic tag); else pulls the one a combination names by digest in `Q4F_IMAGE_REF` (empty today);
+  else stops and lists the ways to get one. Only `Q4F_BUILD_IMAGE=1` makes it run `docker build` on
+  `lib/runtime/qwen4_fast/`. The deterministic tag is
+  `awesome-local-ai/qwen4_fast:<release>-<commit>-<hash>`, where the hash covers the `Dockerfile`, the
+  entrypoint and the three patches: the same files give the same tag wherever the image was built. Every pin
+  (the engine's commit, its release binary, the drafter, the tokenizer, the patches) is an `ARG` in that
+  `Dockerfile` and is written nowhere else. A file added to the build folder must be added to
+  `Q4F_CONTEXT_FILES`, or it is not part of the tag (`tests/qwen4_fast-test.sh` checks). An image whose
+  entrypoint is not this backend's is refused, since the launcher's settings would not reach its engine.
+- **The Docker checks are its own copies** of the ones in `lib/sglang.sh` (`_q4f_require_docker`,
+  `_q4f_require_nvidia_runtime`, `_q4f_require_host_cuda`, `_q4f_probe_gpu_in_container`), so the SGLang
+  adapter was not touched to add this one.
+- **One image, four engine builds.** `Q4F_BUILD` (`release`, `src`, `cache`, `cachealign`; default
+  `release`) picks one per run. The launcher passes it into the container as `BUILD` and repeats it as
+  `--build` on the entrypoint's command line, because that command line is what a run's record reads.
+- **One server, with a thinking budget.** The image's `tools/serve.py` carries `thinking-budget.patch`
+  (Python only; its tests run in the image build). `THINKING_BUDGET=<tokens>` at run time, else the
+  combination's `REASONING_BUDGET_DEFAULT`, is passed as `--thinking-budget`; neither set passes no flag and
+  the server then behaves as the unpatched one. It is refused before launch unless it is a whole number of
+  tokens. The record reads it from the same command line (`engine_settings.thinking_budget`). To use an
+  image built somewhere else from these files (a registry of your own, say), have it on the machine before
+  installing and name it: `Q4F_IMAGE=<your-registry>/qwen4_fast@sha256:<digest> ./install-<combination>.sh`
+  after `docker pull` of that reference, or `docker tag` it to the deterministic tag the installer prints.
+
+- **The weights are looked for before they are downloaded.** `backend_fetch_model` first checks a models
+  folder the machine already keeps (`Q4F_MODELS_DIR`, default `~/models`) for
+  `<org>/<repo>@<first 12 characters of the revision>/<the listed files>`, and uses them where they are
+  when every size matches: no download, no copy, no hashing, and the summary says only that the sizes
+  match. Otherwise it downloads them, hash-verified, into its own cache under the same name. The launcher
+  repeats the search at run time, so the manifest holds only relative names.
+- **Two kinds of weights**, chosen by `Q4F_WEIGHTS`. `gguf` (the default) is a two-part GGUF: the engine
+  cannot read one, so the image's entrypoint has the engine's own tool repack part 1 each time the
+  container starts (about 21 GB inside the container, gone when it stops) and uses part 2 as the per-layer
+  token table. `pack` is the project's own published pack, which needs no repacking and has not been run
+  by this repo.
+
+A combination on this backend supplies, as data in `config.sh`:
+
+| Variable | What it is |
+|---|---|
+| `Q4F_GGUF_REPO`, `Q4F_GGUF_REVISION` | the GGUF's Hugging Face repo and a **commit** |
+| `Q4F_GGUF_FILES` | one `path\|bytes\|sha256` record per line, part 1 first, then part 2 |
+| `Q4F_PACK_REPO`, `Q4F_PACK_REVISION`, `Q4F_PACK_FILES` | the same for the project's pack; needed only for `Q4F_WEIGHTS=pack` |
+| `Q4F_TRACK` | the engine's `--track`: which packed model it loads |
+| `Q4F_TABLE_REPO`, `Q4F_TABLE_REVISION`, `Q4F_TABLE_FILE` | optional: the per-layer token table as one record pinned apart from the weights, for a model whose GGUF is a single file. Then `Q4F_GGUF_FILES` lists that one file |
+| `Q4F_IMAGE_REF` | the published image, `repo@sha256:<digest>`; empty while none is published |
+| `Q4F_WEIGHTS`, `Q4F_BUILD` | optional; the kind of weights an install uses, and the build a run uses when it names none |
+
+A fine-tune of the base model goes in `combinations/qwen/4-<name>/`, as the Qwen3.8 fine-tunes do. Its
+`profiles.tsv` may carry the base model's memory figures only under the basis `MEASURED-BASE-<date>`.
+
+`profiles.tsv` for this backend is `name|ctx|kv|mode|need_mib|basis|summary`: the window (`--max-seq`),
+the context store's precision (`int8`, `int4`, `fp8`, `bf16`), and `hybrid` (drafter on) or `nospec`.
+
+What did not fit the SGLang shape, so the next engine of this kind is cheaper:
+
+- **Thinking is one server flag**, `--reasoning-effort <level|off>`, not a chat-template default: the
+  launcher passes `REASONING_EFFORT`, or `off` for `THINKING=0`, or nothing for `default`.
+- **The engine wants a bearer key off loopback**, and the generic smoke test and the harness send none.
+  So the container shares the host's network and the server binds `127.0.0.1` itself; another `HOST` is
+  refused without `Q4F_API_KEY`.
+- **No proof of drafting.** Where the server reports its window and its drafted tokens has not been read
+  from its source, so `backend_smoke_context` is not defined and `backend_smoke_assert` only reports the
+  card's memory with the server up.
+
+## Adding an ALDRISE Engine combination (two containers, the makers' own weights)
+
+`lib/aldrise.sh` is the backend for [ALDRISE Engine](https://github.com/Aldrise/aldrise-qwen4-spark), a
+single-model C++/CUDA engine for Qwen4-35B-A3B on a DGX Spark. One combination uses it,
+`qwen/4/35b-a3b/ubuntu/dgx-spark/aldrise-pi`, **run once through this installer** (one DGX Spark,
+2026-12-11). **It is not the unmodified model**: the weights are the makers' own 3.25-bits-per-weight bundle
+and their serve script caps the experts a run of copied text may use; the combination's `config.sh` and
+`help.txt` say exactly what and where in the engine's source. It follows the qwen4_fast contract (an install
+does not compile; an image already on the machine, else one named by digest, else built only with
+`ALDRISE_BUILD_IMAGE=1`; weights looked for in `ALDRISE_MODELS_DIR` before anything is downloaded), with
+these differences:
+
+- **This repo ships no Dockerfile for it.** The image is the makers', built from their repository at the
+  commit a combination pins. It carries no label saying which commit that was, so the installer hashes the
+  server file inside it against `ALDRISE_SERVER_SHA256` and refuses another. A registry of your own is used
+  by pulling and naming it: `ALDRISE_IMAGE=<your-registry>/aldrise@sha256:<digest> ./install-<combination>.sh`.
+- **Two containers from one image**, as the makers' serve script starts them: the engine, named
+  `<install id>-<port>` (the name a run's record looks for, and the command line that holds the settings),
+  and the HTTP server, `<install id>-<port>-http`. The launcher starts the engine, waits for its Unix socket
+  under `/dev/shm`, starts the server, and stops both when either ends.
+- **The engine's command line is data.** `ALDRISE_ENGINE_ARGS` is the makers' serve script transcribed with
+  its line numbers, minus what a profile or a run owns (`--max-ctx`, `--max-batch`, `--prefill-chunk`,
+  `--snap-dir`, `--cache-dir`, `--ipc-sock`). `profiles.tsv` is
+  `name|ctx|max_batch|prefill_chunk|need_mib|basis|summary`; on a GB10 `need_mib` is the fall in
+  `MemAvailable`, since `nvidia-smi` reports no memory for that card.
+- **The server has no default reasoning effort**, and the model's own is high.
+  `lib/runtime/aldrise/serve_with_default_effort.py` runs the makers' server from its own file and gives a
+  chat request that names no thinking setting the combination's level. It sets the level in two places,
+  because the makers' image falls back to the bundle's plain tokenizer (the model's own tokenizer code needs
+  a package the image lacks), and in that state a top-level `reasoning_effort` does not reach the chat
+  template: only `chat_template_kwargs.reasoning_effort` does. The installer copies the file into the
+  install root and the launcher refuses a copy whose hash is not the installed one.
+- **Disk snapshots are off, and state is emptied at every start.** The engine can write prefix snapshots
+  to disk that survive a restart and are read back by any later request with the same beginning. Its makers'
+  script has them on; the combination has them off (`ALDRISE_SNAPSHOTS_DEFAULT=0`), because the engine never
+  deletes one: the first benchmark run wrote 16 GB in an agent's first six minutes and was stopped. The
+  engine's in-memory reuse of a conversation is separate and stays. With `ALDRISE_SNAPSHOTS=1` they go to a
+  folder of the install and port that the launcher empties at every start and removes at stop, as it does the
+  engine's socket and cache under `/dev/shm`: a run cannot read what an earlier run wrote.
+- **Both containers are removed outright at stop** (`docker rm -f`, as the makers' script does). A graceful
+  stop of the HTTP server waits out its timeout, and a job runner that kills a cancelled job's launcher after
+  20 s then leaves the engine running; that happened once.
+- **The server has no key.** The launcher binds `127.0.0.1` (the makers' script binds every address) and
+  refuses another `HOST` without `ALDRISE_ALLOW_REMOTE=1`.
+
+A combination on this backend supplies, as data in `config.sh`:
+
+| Variable | What it is |
+|---|---|
+| `ALDRISE_VERSION`, `ALDRISE_REPO_URL`, `ALDRISE_COMMIT` | the release, and the engine's repository at a **commit** |
+| `ALDRISE_SERVER_SHA256` | sha256 of `server/server_ipc.py` at that commit; the image must hold this file |
+| `ALDRISE_IMAGE_REF` | a published image, `repo@sha256:<digest>`; empty while the makers publish none |
+| `ALDRISE_MIN_HOST_CUDA` | the image base's CUDA version, checked against `nvidia-smi` |
+| `ALDRISE_MODEL_REPO`, `ALDRISE_MODEL_REVISION`, `ALDRISE_MODEL_FILES` | the weight bundle, a **commit**, and one `path\|bytes\|sha256` record per file that matters, tokenizer files included |
+| `ALDRISE_ENGINE_ARGS`, `ALDRISE_HTTP_ARGS` | the makers' arguments for the two programs, verbatim, minus the ones the launcher owns |
+| `ALDRISE_BATCH_STATE_MIN`, `ALDRISE_BATCH_STATE_ARGS` | what their script adds from that many streams up |
+| `ALDRISE_CPU_MATCH`, `ALDRISE_CPUSET` | the processor their script pins on, and the cores |
+| `ALDRISE_SNAPSHOTS_DEFAULT`, `ALDRISE_ENGINE_START_TIMEOUT_S` | disk snapshots on or off; how long the engine may take to open its socket |
+
+`tests/aldrise-test.sh` covers the adapter, the default-effort file and both containers' command lines
+against stubs. Not done: a settings parser for this backend in the benchmark harness, so a run's record
+says `unknown` for its engine settings and points at the command line in `identity`; the harness's and the
+older launchers' lists of model-server processes do not know `q4_engine`; the three copies of the Docker
+checks (SGLang, qwen4_fast, this) want to be one file.
 
 ## Adding an mlx-serve combination
 
