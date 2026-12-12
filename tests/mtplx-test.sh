@@ -259,8 +259,14 @@ assert_eq "the unsuffixed combination is the quality pack: quality before speed"
 XHIGH="$Q4/mtplx-xhigh-pi"; SWIFT="$Q4/mtplx-swift-pi"; BASE="$Q4/mtplx-pi"
 var() { bash -c ". '$REPO_ROOT/combinations/$1/config.sh'; printf '%s' \"\${$2:-}\""; }
 echo
-echo "mtplx-xhigh-pi: mtplx-pi with the effort changed, and nothing else"
-for v in MTPLX_VERSION MIN_MTPLX_VERSION MTPLX_PYTHON MODEL_REPO MODEL_REVISION MODEL_FILES CONTEXT_LIMIT OUTPUT_LIMIT \
+echo "mtplx-xhigh-pi: mtplx-pi with the effort and the MTPLX release changed, and nothing else"
+for v in MTPLX_VERSION MIN_MTPLX_VERSION MTPLX_PYTHON; do
+  assert_eq "$v is mtplx-swift-pi's, so the two arms run one MTPLX" "$(var "$SWIFT" $v)" "$(var "$XHIGH" $v)"
+done
+assert_eq "...which is 3.0.1, not mtplx-pi's 3.0.0" "3.0.1 3.0.0" "$(var "$XHIGH" MTPLX_VERSION) $(var "$BASE" MTPLX_VERSION)"
+assert_ok "its help names the release it pins" grep -q 'MTPLX 3.0.1 exactly' "$REPO_ROOT/combinations/$XHIGH/help.txt"
+assert_fails "...and does not name the old one as pinned" grep -q 'MTPLX 3.0.0 exactly' "$REPO_ROOT/combinations/$XHIGH/help.txt"
+for v in MODEL_REPO MODEL_REVISION MODEL_FILES CONTEXT_LIMIT OUTPUT_LIMIT \
          SAMPLING_THINKING SAMPLING_INSTRUCT MTPLX_SESSION_CACHE MTPLX_DRAFTER DEFAULT_PROFILE DEFAULT_PORT CLIENT \
          PROFILE_SCHEMA MIN_DEVICE_MEM_MIB REASONING_EFFORTS; do
   assert_eq "$v is mtplx-pi's" "$(var "$BASE" $v)" "$(var "$XHIGH" $v)"

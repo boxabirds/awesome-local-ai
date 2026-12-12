@@ -1,19 +1,25 @@
-READ THIS FIRST -- NOT RUN BY THIS REPO
+READ THIS FIRST -- NOT BENCHMARKED BY THIS REPO
 
-  Nothing below is a measurement of ours. What is said about MTPLX 3.0.0
+  Nothing below is a benchmark result of ours. What is said about MTPLX 3
   comes from its makers' documentation, release notes and model cards,
-  read on 2026-12-10. Memory figures are UNMEASURED (need_mib 0 in the
-  table above), so the free-memory pre-flight says nothing for this
-  combination.
+  read on 2026-12-10. This pack has been served with MTPLX 3.0.1 for a
+  handful of prompts on an M5 Max with 128 GB (2026-12-12), outside this
+  combination. Memory figures are UNMEASURED (need_mib 0 in the table
+  above), so the free-memory pre-flight says nothing for this combination.
 
-  REASONING EFFORT IS xhigh, AND FIXED. This is the mtplx-pi combination with
-  that one setting changed (mtplx-pi runs at low). It exists to be compared
-  with mtplx-swift-pi, a fine-tune whose makers say it is made to be used at
-  xhigh. The launcher passes --reasoning-effort xhigh whatever
-  REASONING_EFFORT says, and prints a line when it ignored one: a benchmark
-  harness passes low to every launcher. A run's record therefore shows the
-  harness's "requested" effort as low and the engine's as xhigh; the
-  engine's is the true one. For any other effort use mtplx-pi.
+  REASONING EFFORT IS xhigh, AND FIXED, AND MTPLX IS 3.0.1. This is the
+  mtplx-pi combination with two settings changed: the effort (mtplx-pi runs
+  at low) and the MTPLX release (mtplx-pi pins 3.0.0). It exists to be
+  compared with mtplx-swift-pi, a fine-tune whose makers say it is made to
+  be used at xhigh, and which pins 3.0.1 because that release built its
+  pack. The two then differ in the model and in who made the pack (the
+  makers' published pack here, one forged on the machine there), and in
+  nothing else this repo sets. The launcher passes --reasoning-effort
+  xhigh whatever REASONING_EFFORT says, and prints a line when it ignored
+  one: a benchmark harness passes low to every launcher. A run's record
+  therefore shows the harness's "requested" effort as low and the
+  engine's as xhigh; the engine's is the true one. For any other effort
+  use mtplx-pi (on 3.0.0).
 
   Not measured here: whether a reply's 32768-token limit is enough at
   xhigh. Thinking counts against it, and an empty reply is the sign.
@@ -39,9 +45,11 @@ PROFILES
 
 HOW IT INSTALLS
 
-  MTPLX 3.0.0 exactly, as a wheel, into this combination's own install
-  root. The machine's own mtplx (the Qwen3.8 combinations run on 2.x) is
-  neither used nor upgraded. Nothing is compiled and nothing is built.
+  MTPLX 3.0.1 exactly, as a wheel, into this combination's own install
+  root. The machine's own mtplx (the Qwen3.8 combinations run on 2.x), and
+  the 3.0.0 mtplx-pi pins in its own root, are neither used nor changed.
+  Nothing is compiled and nothing is built. The pack was published for
+  3.0.0; 3.0.1 serves its files as they are.
 
   The pack is used where it already is, with no download, when the
   machine's models folder holds every listed file at its size:

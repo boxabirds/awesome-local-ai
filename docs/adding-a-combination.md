@@ -317,8 +317,9 @@ pack), `mtplx-optspeed-pi` and `mtplx-barespeed-pi`. **None has been run by this
 MTPLX 3.0.0 is from its documentation and command-line source. A 2.x combination sets none of the variables
 below and installs as before.
 Two more are settings variants, each with its own install id so that its runs are told apart:
-`mtplx-xhigh-pi` (the Optimized-Quality pack at reasoning effort `xhigh`) and `mtplx-swift-pi` (the Swift
-fine-tune from a pack built on the machine with MTPLX 3.0.1's Forge, also at `xhigh`).
+`mtplx-xhigh-pi` (the Optimized-Quality pack at reasoning effort `xhigh`, on MTPLX 3.0.1) and `mtplx-swift-pi`
+(the Swift fine-tune from a pack built on the machine with MTPLX 3.0.1's Forge, also at `xhigh`). The two pin the
+same MTPLX so that they differ in the model and the pack's maker only.
 
 | Variable | What it does |
 |---|---|

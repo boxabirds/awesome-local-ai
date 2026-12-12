@@ -85,7 +85,7 @@ EXAMPLES
 SEE ALSO
 
   combinations/qwen/4/35b-a3b/macos/128GB/mtplx-xhigh-pi/
-                                  this pack at effort xhigh (fixed)
+                                  this pack at effort xhigh (fixed), MTPLX 3.0.1
   combinations/qwen/4/35b-a3b/macos/128GB/mtplx-swift-pi/
                                   the Swift fine-tune, a pack built with Forge
   combinations/qwen/4/35b-a3b/macos/128GB/mtplx-optspeed-pi/

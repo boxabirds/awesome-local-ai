@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
 # combinations/qwen/4/35b-a3b/macos/128GB/mtplx-xhigh-pi/config.sh
 #
-# Qwen4-35B-A3B on a 128 GB Apple silicon Mac, served by MTPLX 3.0.0 from the
+# Qwen4-35B-A3B on a 128 GB Apple silicon Mac, served by MTPLX 3.0.1 from the
 # makers' Optimized-Quality pack, driven by pi -- the mtplx-pi combination with
-# ONE setting changed, so that runs made with it are told apart from runs made
-# without: reasoning effort is `xhigh`, and fixed there (MTPLX_FIXED_EFFORT
-# below), where mtplx-pi runs at `low`.
+# TWO settings changed: reasoning effort is `xhigh`, and fixed there
+# (MTPLX_FIXED_EFFORT below), where mtplx-pi runs at `low`; and MTPLX is 3.0.1,
+# where mtplx-pi pins 3.0.0.
 #
 # Why it exists: it is the like-for-like beside mtplx-swift-pi. That fine-tune's
 # makers say it is "trained and made to be used at xhigh", so it is benchmarked
 # at xhigh, and the base model has to be run at the same effort to be compared
-# with it. Everything else -- the pack, the pinned MTPLX, the profiles' other
-# columns -- is mtplx-pi's, and is kept the same by tests/mtplx-test.sh.
+# with it. It pins the MTPLX that mtplx-swift-pi pins (3.0.1, the version that
+# built that pack), so that the two differ in the model and in who made the
+# pack (the makers' published pack here, one forged on the machine there) and
+# in nothing else. Everything else -- the pack, the profiles' other columns --
+# is mtplx-pi's. tests/mtplx-test.sh keeps both of those true.
 #
 # This file is DATA. All the logic lives in lib/ (lib/mtplx.sh,
 # lib/runtime/server-mtplx.sh).
 #
-# NOT RUN BY THIS REPO. No figure here is a measurement of ours: memory is
-# marked UNMEASURED, and what is said about MTPLX 3 comes from its makers'
-# documentation, release notes and model cards (read 2026-12-10), not from a
-# run. See help.txt.
+# NOT BENCHMARKED BY THIS REPO. Memory is marked UNMEASURED, and what is said
+# about MTPLX 3 comes from its makers' documentation, release notes and model
+# cards (read 2026-12-10), not from a run. This pack has been served with
+# MTPLX 3.0.1 for a handful of prompts on an M5 Max with 128 GB (2026-12-12),
+# outside this combination; no benchmark run on 3.0.1 exists. See help.txt.
 
 # ---- identity -------------------------------------------------------------
 INSTALL_ID="mtplx-qwen4-35b-a3b-quality-xhigh"
@@ -49,14 +53,19 @@ MIN_DEVICE_MEM_MIB=92160
 # ---- engine ---------------------------------------------------------------
 # MTPLX at exactly this version, installed into this combination's install
 # root and run from there. The machine's own `mtplx` (which the Qwen3.8
-# combinations use, on 2.x) is neither used nor upgraded.
+# combinations use, on 2.x) is neither used nor upgraded. 3.0.1, not the 3.0.0
+# mtplx-pi pins: it is mtplx-swift-pi's version, so that the comparison with
+# that fine-tune is not also a comparison of two MTPLX releases. The pack was
+# published for 3.0.0 (its own metadata says so); 3.0.1 serves its files as
+# they are, and nothing in the pack's folder changed when it did (2026-12-12).
 # The wheel PyPI publishes for this version and Python is
-# mtplx-3.0.0-cp312-cp312-macosx_15_0_arm64.whl, sha256
-# de34082c696bb3054d55ccb6899d7e4c019bd96dfa745eaf4c249bb8e348897e. The
-# installer checks the version the installed copy reports, not that hash.
-MTPLX_VERSION="3.0.0"
+# mtplx-3.0.1-cp312-cp312-macosx_15_0_arm64.whl, sha256
+# 7fb995c8a41d1f8956a71808e8cd6fce9e406839ce8dc3e72cf22ad395c4c550 (read
+# 2026-12-12). The installer checks the version the installed copy reports,
+# not that hash.
+MTPLX_VERSION="3.0.1"
 MTPLX_PYTHON="3.12"
-MIN_MTPLX_VERSION="3.0.0"
+MIN_MTPLX_VERSION="3.0.1"
 
 # MTPLX 3 downloads an optional block drafter (0.8 to 3.9 GB) by itself the
 # first time a model is served. `install`: it may do so during the installer's

@@ -219,7 +219,8 @@ node's own `mtplx`, the pack in MTPLX's cache, or built by Forge). The Qwen4 com
 (`qwen/4/35b-a3b/macos/128GB/mtplx-pi`, `mtplx-optspeed-pi`, `mtplx-barespeed-pi`; install ids
 `mtplx-qwen4-35b-a3b-quality`, `-optspeed`, `-barespeed`) set the first three and `MTPLX_SESSION_CACHE`. Two
 settings variants beside them have their own install ids, so their runs are told apart: `mtplx-xhigh-pi`
-(`mtplx-qwen4-35b-a3b-quality-xhigh`: the quality pack with the effort fixed at `xhigh`) and `mtplx-swift-pi`
+(`mtplx-qwen4-35b-a3b-quality-xhigh`: the quality pack with the effort fixed at `xhigh`, on MTPLX 3.0.1 to match
+the Swift arm) and `mtplx-swift-pi`
 (`mtplx-swift-qwen4-35b-a3b-quality`: the Swift fine-tune from a pack built on the node, MTPLX 3.0.1, effort
 fixed at `xhigh`). **[unverified in a benchmark run: neither variant has been submitted; committed 12 December
 2026]**

@@ -34,8 +34,8 @@ READ THIS FIRST -- BUILT AND STARTED, NOT BENCHMARKED
   has been tried with this pack.
 
   The base model at the same effort, for comparison:
-  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-xhigh-pi/ (it pins MTPLX
-  3.0.0 and the makers' published pack; this one pins 3.0.1).
+  combinations/qwen/4/35b-a3b/macos/128GB/mtplx-xhigh-pi/ (the makers'
+  published pack, on the same MTPLX 3.0.1 as this one).
 
 PROFILES
 

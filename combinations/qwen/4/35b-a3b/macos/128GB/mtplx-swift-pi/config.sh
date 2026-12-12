@@ -47,9 +47,10 @@ MIN_DEVICE_MEM_MIB=92160
 
 # ---- engine ---------------------------------------------------------------
 # MTPLX at exactly this version, installed into this combination's install
-# root and run from there. 3.0.1, not the 3.0.0 the other Qwen4 combinations
+# root and run from there. 3.0.1, not the 3.0.0 mtplx-pi and the speed packs
 # pin, because the pack was built AND verified with 3.0.1's Forge: serving it
 # with the version that made it is the one pairing that has been run.
+# mtplx-xhigh-pi, the base model beside it, pins 3.0.1 too, to match.
 # The wheel PyPI publishes for this version and Python is
 # mtplx-3.0.1-cp312-cp312-macosx_15_0_arm64.whl, sha256
 # 7fb995c8a41d1f8956a71808e8cd6fce9e406839ce8dc3e72cf22ad395c4c550 (read
