@@ -194,6 +194,13 @@
     "**vLLM with the patched 24 GB recipe: first start on an RTX 3090, clean.** Our build of the recipe at `b76710d` (its 13 patches on the published vLLM image pinned by digest; vLLM 0.1.dev26393) with its makers' re-encoded GPTQ INT4 file (31.19 GiB), its settings as shipped except no server-wide reasoning effort: the model's own encoder refuses \"thinking off\" beside the shipped \"low\", which is how our grid asks every engine not to think [S the checkpoint's encoder]. Ready 3 min 43 s after the container started; a 504,721-token pool; the 491,520 limit accepted; 23.7 to 24.0 GB on the card, 20.7 GB pinned in system memory. **Answers right** before any speed was believed (three facts; every grid cell's answer check). A.17 cell (32K measuring window, 8K fill, one caller): reading 6,260, writing 215.9, next turn 0.17 s, the fastest reading of the seven setups [M 12 Dec]. Short prompts, greedy: code 392 to 413, prose 217 to 259 tok/s, against its makers' 370 to 378 and 225 to 235 on their card [M; D]. 1, 2, 4, 8 callers at an 8K fill: 216 / 396 / 638 / 789 in total. Its DFlash2 drafter had 47.4 % of drafted tokens accepted over the session, by vLLM's own counters [M]. Tool call worked although its new front end logs that the tool-choice option has no effect. Not measured: pictures, 16 callers, quality on dbench, windows past 32K (its grid is running). Folded into A.17, the field table, use cases, gaps and D8",
     "Our first start and grid cells on an RTX 3090, 12 Dec 2026; the engine's log and counters; the recipe's README at `b76710d`"
    ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**Section 7.4: qwen4_fast honours a request's reasoning effort, and what that means for a thinking budget.** With the owner's thinking-budget server, a request naming `reasoning_effort` xhigh is rendered at xhigh whatever the server's default: the prompt count the server logs equals the chat template rendered at xhigh, one token more than at high or low, for every request we could match (177 of 180) on the base model and the fine-tune. With no budget and the whole window as the reply limit, neither model's thinking came near any budget on short coding, maths and first agent turns (largest 3,176 tokens), so such prompts cannot size a budget; the replies a budget cuts are later agent turns.",
+    "Our measurement on an RTX 5090 laptop, 12 Dec 2026: 180 seeded replies, two models, temperature 1.0; the server's log and its chat template"
+   ]
   }
  ]
 };
