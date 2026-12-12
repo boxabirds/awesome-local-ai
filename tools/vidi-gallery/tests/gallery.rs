@@ -109,6 +109,26 @@ fn get(port: u16, path: &str) -> (u16, String) {
     (status, raw.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default())
 }
 
+/// Whether the system's socket table shows a TCP listener on `port` bound to every address (0.0.0.0 or ::), and
+/// none bound to one address only. Read with `lsof` (macOS, most Linux) or else `ss` (Linux): the table, not a
+/// connection, so it needs no permission to reach this machine's network address.
+fn listens_on_every_address(port: u16) -> bool {
+    let lsof = Command::new("lsof").args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN"]).output();
+    let rows: Vec<String> = match lsof {
+        Ok(out) => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .skip(1)
+            .filter_map(|l| l.split_whitespace().rev().nth(1).map(str::to_string))
+            .collect(),
+        Err(_) => {
+            let out = Command::new("ss").args(["-Hltn", &format!("sport = :{port}")]).output().expect("neither lsof nor ss");
+            String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split_whitespace().nth(3).map(str::to_string)).collect()
+        }
+    };
+    let every = [format!("*:{port}"), format!("0.0.0.0:{port}"), format!("[::]:{port}")];
+    !rows.is_empty() && rows.iter().all(|a| every.contains(a))
+}
+
 /// This machine's address on its network. Connecting a UDP socket sends nothing: it only picks the route.
 fn network_address() -> IpAddr {
     let s = UdpSocket::bind("0.0.0.0:0").unwrap();
@@ -205,8 +225,26 @@ fn unless_told_otherwise_the_gallery_answers_only_on_this_machine() {
 }
 
 #[test]
-fn bound_to_every_address_the_gallery_answers_on_the_network() {
+fn bound_to_every_address_the_gallery_listens_on_every_address_and_answers() {
     let (root, repo, home) = world("bind-all");
+    let (g, first, _) = start(&repo, &home, &["--bind", "0.0.0.0"]);
+    assert!(first.starts_with("vidi-gallery: http://0.0.0.0:"), "{first}");
+    let every = listens_on_every_address(g.port);
+    let (status, _) = get(g.port, "/review");
+    let (ok, rest) = stop(g);
+    assert!(every, "the gallery's port is not bound to every address");
+    assert_eq!(status, 200);
+    assert!(ok, "{rest}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The same reached over this machine's network address. Ignored by default: on macOS (seen on 27.2.1, 12 Dec 2026)
+/// Local Network privacy keeps a freshly built, unsigned binary from accepting a connection to that address until
+/// someone allows it, so the test hangs. Run it with `--ignored` on Linux, or on a Mac after allowing the binary.
+#[test]
+#[ignore = "needs Local Network permission on macOS; run with --ignored on Linux"]
+fn bound_to_every_address_the_gallery_answers_on_the_network() {
+    let (root, repo, home) = world("bind-all-net");
     let (g, first, _) = start(&repo, &home, &["--bind", "0.0.0.0"]);
     assert!(first.starts_with("vidi-gallery: http://0.0.0.0:"), "{first}");
     let mut s = TcpStream::connect((network_address(), g.port)).expect("the page's port on the network address");

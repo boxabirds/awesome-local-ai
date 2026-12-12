@@ -164,6 +164,26 @@ fn request(port: u16, method: &str, path: &str) -> (u16, serde_json::Value) {
     (status, serde_json::from_str(&body).unwrap_or(serde_json::Value::Null))
 }
 
+/// Whether the system's socket table shows a TCP listener on `port` bound to every address (0.0.0.0 or ::), and
+/// none bound to one address only. Read with `lsof` (macOS, most Linux) or else `ss` (Linux): the table, not a
+/// connection, so it needs no permission to reach this machine's network address.
+fn listens_on_every_address(port: u16) -> bool {
+    let lsof = Command::new("lsof").args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN"]).output();
+    let rows: Vec<String> = match lsof {
+        Ok(out) => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .skip(1)
+            .filter_map(|l| l.split_whitespace().rev().nth(1).map(str::to_string))
+            .collect(),
+        Err(_) => {
+            let out = Command::new("ss").args(["-Hltn", &format!("sport = :{port}")]).output().expect("neither lsof nor ss");
+            String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split_whitespace().nth(3).map(str::to_string)).collect()
+        }
+    };
+    let every = [format!("*:{port}"), format!("0.0.0.0:{port}"), format!("[::]:{port}")];
+    !rows.is_empty() && rows.iter().all(|a| every.contains(a))
+}
+
 /// This machine's address on its network. Connecting a UDP socket sends nothing: it only picks the route.
 fn network_address() -> IpAddr {
     let s = UdpSocket::bind("0.0.0.0:0").unwrap();
@@ -378,6 +398,39 @@ fn opened(port: u16, slug: &str) -> serde_json::Value {
 }
 
 #[test]
+fn bound_to_every_address_an_opened_build_listens_on_every_address_with_its_banner() {
+    let _ports = own_the_build_ports();
+    let w = World::new("bind-build");
+    w.add_run("built", &[1], true);
+    fake_node(&w);
+    let g = start_with(&w, &["--bind", "0.0.0.0"]);
+    let slug = format!("{SLUG_PREFIX}built");
+    let state = opened(g.port, &slug);
+    let found = state["port"].as_u64().map(|p| {
+        let every = listens_on_every_address(p as u16);
+        let page = (|| {
+            let mut s = TcpStream::connect(("127.0.0.1", p as u16))?;
+            write!(s, "GET / HTTP/1.0\r\n\r\n")?;
+            let mut raw = String::new();
+            s.read_to_string(&mut raw)?;
+            std::io::Result::Ok(raw)
+        })();
+        (every, page)
+    });
+    // stopped before anything is asserted, so a failure leaves no server holding its port
+    let _ = request(g.port, "POST", &format!("/api/stop/{slug}"));
+    assert_eq!(state["state"], "running", "{state}");
+    let (every, page) = found.unwrap_or_else(|| panic!("a running build says which port it is on: {state}"));
+    assert!(every, "the build's port is not bound to every address");
+    let page = page.expect("the build's port on 127.0.0.1");
+    assert!(page.contains("vidi-gallery-banner"), "{page:.300}");
+}
+
+/// The same reached over this machine's network address. Ignored by default: on macOS (seen on 27.2.1, 12 Dec 2026)
+/// Local Network privacy keeps a freshly built, unsigned binary from accepting a connection to that address until
+/// someone allows it, so the test hangs. Run it with `--ignored` on Linux, or on a Mac after allowing the binary.
+#[test]
+#[ignore = "needs Local Network permission on macOS; run with --ignored on Linux"]
 fn bound_to_every_address_an_opened_build_answers_on_the_network_with_its_banner() {
     let _ports = own_the_build_ports();
     let w = World::new("bind-build");
