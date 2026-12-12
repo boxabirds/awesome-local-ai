@@ -1,0 +1,31 @@
+# name|ctx|kv|drafter|need_mib|basis|summary
+#
+# ctx      the server's whole window (CONTEXT). One request at a time, so it is
+#          also one conversation's window.
+# kv       the format of the conversation memory: auto = the engine chooses
+# drafter  mtp = the model's own MTP block drafts (the engine's default for
+#          this file); off = no drafts
+#
+# need_mib is the memory the profile needs free when it starts. A DGX Spark's
+# memory is shared by processor and GPU and nvidia-smi reports none for the
+# card. ONE row has a figure: the memory the server's own process held after
+# prompts of up to 29K tokens at a 32,768 window (21,530 MiB at rest). For the
+# other rows it was NOT READ: they say 0 and UNMEASURED, and the launcher
+# makes no memory check for them.
+#
+# basis: MEASURED-<date> = read that way on a DGX Spark. UNMEASURED = no
+# memory figure. Nothing in this file was started by this launcher: the server
+# ran from the same image with the same options (--exact on --qsa-from 4096,
+# one request at a time, a 100,000 MB memory limit), THINKING OFF, sampled
+# prose at temperature 1.
+#
+# HOW FAR EACH WINDOW WAS FILLED (2026-12-12). 32,768: to 29K, passed.
+# 131,072: to 68.6K, passed; a prompt of about 127K came back with no text.
+# 262,144: to 138K, passed (and with the drafter on it then wrote at 26
+# tokens/s against 70 to 80 below that); about 258K came back with no text.
+# The cause was not found. The engine's makers give no window above 262,144
+# for this model on a GB10, so none is offered.
+coding|131072|auto|mtp|0|UNMEASURED|default; 128k window, the engine's own memory format, MTP drafter
+nodraft|131072|auto|off|0|UNMEASURED|the same without the drafter, for comparing the two
+small|32768|auto|mtp|27122|MEASURED-2026-12-11|32k window
+long|262144|auto|mtp|0|UNMEASURED|256k window, the largest its makers publish for this file

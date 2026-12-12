@@ -1,0 +1,106 @@
+READ THIS FIRST -- NOT YET RUN THROUGH THIS INSTALLER, NEVER RUN ON AN RTX 4090
+  Nothing here was measured on an RTX 4090, and this launcher has not
+  started the engine anywhere. What is behind it: tqLLM 3.1.0, this image
+  and this model file were started on an RTX 3090 on 2026-12-11 with the
+  same server options, by another tool, with THINKING OFF (see
+  profiles.tsv). If you are the first to install it this way, the
+  installer's smoke test prints the window the server says it serves, the
+  engine it says it is, and the card's memory: compare them with the table.
+
+  * NOT VERIFIED: THINKING AT EFFORT LOW. This install starts the server
+    with thinking on at effort low (REASONING=on, --reasoning-effort low).
+    Both are in the engine's documentation at v3.1.0 and neither has been
+    started by this repo. Check before trusting a run: a request that
+    names no thinking setting must come back with thinking in it.
+  * KNOWN FAULT, NOT DIAGNOSED: a prompt close to the window returned no
+    text. At a 131,072 window prompts to 68.6K tokens passed and one of
+    about 127K came back empty; at 262,144, 138K passed and 258K came back
+    empty (RTX 3090 and DGX Spark, 2026-12-11 and 12). An agent whose
+    conversation grows past about half the window is in the untested part.
+  * The engine does not fail when a window does not fit: it serves a
+    smaller one, or a smaller memory format, and says so in its log and in
+    /health ("context" and "fit"). The installer's smoke test reads both.
+  * ONE request at a time as installed (PARALLEL=1). PARALLEL=<n> serves n
+    at once and DIVIDES the window between them.
+  * One GPU, and about 29 GB of pinned system memory on top (the packed
+    experts, 17.4 GB, and the per-layer token table, 11.5 GB), so the
+    container runs with the locked-memory limit lifted.
+  * Installing does NOT compile anything. The image is the engine makers'
+    own, named by digest in config.sh: it is used if it is already on this
+    machine and pulled by that digest otherwise. A copy kept in a registry
+    of your own is used by pulling it and naming it at install:
+        docker pull <your-registry>/tqllm@sha256:<the pinned digest>
+        TQLLM_IMAGE=<your-registry>/tqllm@sha256:<the pinned digest> \
+          ./install-<this combination>.sh
+    An image with any other digest is refused.
+  * The NVIDIA driver must be 580 or newer (the image is CUDA 13).
+
+WEIGHTS
+  Unsloth's two-part UD-IQ4_XS GGUF (unsloth/Qwen4-35B-A3B-GGUF, pinned to
+  a commit), 29.8 GiB, read by the engine as it is: nothing is repacked,
+  converted or written to disk. The installer uses the files where they
+  already are if a models folder holds them at the right sizes:
+      $TQLLM_MODELS_DIR/unsloth/Qwen4-35B-A3B-GGUF@85a51187d937/UD-IQ4_XS/
+  (TQLLM_MODELS_DIR defaults to ~/models), and downloads only when they
+  are not there. It is the same file the qwen4_fast combinations use.
+
+HOW IT RUNS
+  <this command> starts the makers' image with docker run --gpus, mounts
+  the weights read-only, and publishes the server's port on
+  HOST:PORT of this machine (127.0.0.1 by default). The window, the reply
+  limit, thinking on or off and the memory format go in through the
+  image's own environment variables (CONTEXT, MAX_TOKENS, REASONING,
+  KV_FORMAT); the rest follows the image name as server options:
+      --exact on --qsa-from 4096 --name <model id> [--reasoning-effort low]
+  Ctrl-C / SIGTERM removes the container at once (docker rm -f): the
+  engine keeps nothing on disk that a slower stop would save.
+
+  Not the engine's defaults, and why:
+    --qsa-from 4096   its makers' published line for this file; the
+                      engine's default on CUDA is 2048
+    MAX_TOKENS 32768  the image's default is 1024, which cuts replies
+    REASONING on      the engine's and the image's default is off
+
+DRAFTER
+  For this model the drafter is the model's own MTP block, carried in the
+  GGUF, and it is on when the server is given the GGUF (adaptive, up to
+  five drafts a step with one request). The engine has no switch that
+  turns it off: the 'nodraft' profile (or DRAFTER=off) gives the server a
+  small manifest naming the same two files and drafts=0 instead.
+  DRAFT_MAX=<1-15> fixes the drafts a step.
+
+ENVIRONMENT OVERRIDES
+  PORT=8080          HOST=127.0.0.1     GPU_DEVICE=<index or UUID> (default: all)
+  CTX=<tokens>       KV=auto|bf16|q8|q8/q4   PARALLEL=<n>
+                     (any of the three skips the memory pre-flight)
+  DRAFTER=mtp|off    DRAFT_MAX=<1-15>   MAX_TOKENS=<tokens>
+  THINKING=1|0       REASONING_EFFORT=low|xhigh|default
+  THINKING_BUDGET=<tokens> (none by default; --reasoning-budget, unverified)
+  TQLLM_MEMORY_MB=<megabytes> (docker --memory; none by default)
+  TQLLM_API_KEY_FILE=<file>   TQLLM_API_KEY=<key>
+  TQLLM_MODELS_DIR=<dir>      TQLLM_MODEL_CACHE=<dir>   QWEN4_TQLLM_ROOT=<dir>
+
+THINKING AND REASONING EFFORT
+  Set SERVER-side. This install defaults to thinking on at 'low'.
+  THINKING=0 starts the server with thinking off, which is the only
+  thinking setting this repo has seen it run with. REASONING_EFFORT=default
+  passes no level and leaves the engine's own. A request that sends
+  chat_template_kwargs.enable_thinking decides for itself (seen working).
+  Sampling is per request; with no temperature the engine is greedy.
+
+SECURITY
+  HOST defaults to 127.0.0.1 and no key is set there. The same port also
+  serves a chat page (/), a monitor (/monitor) and an admin route
+  (POST /admin/slots), so the launcher refuses any other HOST without a
+  key. The key is handed to the server as a file (--api-key-file): it is
+  never on a command line, in the container's environment or in `docker
+  inspect`. Prefer TQLLM_API_KEY_FILE; TQLLM_API_KEY is written to a file
+  only you can read under the install's state folder and removed at stop.
+  With a key set every route wants it, /health included.
+
+EXAMPLES
+  qwen4-35b-a3b-tqllm-server                    # 128k, MTP drafter, thinking low
+  # API: http://127.0.0.1:8080/v1
+  PROFILE=nodraft qwen4-35b-a3b-tqllm-server    # the same without the drafter
+  PROFILE=long qwen4-35b-a3b-tqllm-server       # 256k window
+  THINKING=0 qwen4-35b-a3b-tqllm-server         # thinking off

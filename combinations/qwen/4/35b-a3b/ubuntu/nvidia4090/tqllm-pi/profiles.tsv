@@ -1,0 +1,30 @@
+# name|ctx|kv|drafter|need_mib|basis|summary
+#
+# ctx      the server's whole window (CONTEXT). One request at a time, so it is
+#          also one conversation's window.
+# kv       the format of the conversation memory: auto = the engine chooses
+#          (bf16 up to 49,152 tokens, then what fits the card), q8 = 8 bits
+# drafter  mtp = the model's own MTP block drafts (the engine's default for
+#          this file); off = no drafts
+#
+# need_mib is the highest memory in use on the whole card that was read from
+# nvidia-smi while a server with that row's settings answered prompts of
+# 8K tokens up to the largest that passed (below). The launcher warns when
+# less than that is free at launch: this engine does not fail then, it serves
+# a smaller window.
+#
+# basis: MEASURED-3090-<date> = read that way on an RTX 3090 (24 GB, sm_86),
+# NOT on an RTX 4090. Nothing in this file was measured on an RTX 4090, and
+# nothing was started by this launcher: the server ran from the same image
+# with the same options (--exact on --qsa-from 4096, one request at a time,
+# a 56,000 MB memory limit), THINKING OFF, sampled prose at temperature 1.
+#
+# HOW FAR EACH WINDOW WAS FILLED. 32,768: to 29K, passed. 131,072: to 68.6K,
+# passed; a prompt of about 127K came back with no text. 262,144: to 138K,
+# passed; about 258K came back with no text. The cause was not found, and the
+# same happened on a DGX Spark. So the upper part of each window is unproven.
+coding|131072|auto|mtp|23322|MEASURED-3090-2026-12-11|default; 128k window, the engine's own memory format, MTP drafter
+nodraft|131072|auto|off|22452|MEASURED-3090-2026-12-11|the same without the drafter, for comparing the two
+small|32768|auto|mtp|22792|MEASURED-3090-2026-12-11|32k window; a card that is also doing something else
+q8|131072|q8|mtp|22992|MEASURED-3090-2026-12-11|128k window with 8-bit conversation memory
+long|262144|auto|mtp|23366|MEASURED-3090-2026-12-11|256k window (the makers' own line for this file); the engine picks the format
