@@ -87,6 +87,25 @@ MTPLX_CLI = ["mtplx", "serve", "--model", "~/.mtplx/models/Youssofal--Qwen3.8-Fl
 MTPLX_VERSION = "mtplx 2.12.0"
 
 
+# qwen4_fast inside its container: server-qwen4_fast.sh's ARGS for the qwen4_fast-pi config (profile coding:
+# 131072|int8|hybrid, effort low), as `docker inspect` gives them (Path the image's entrypoint, Args the rest).
+# Built as the launcher builds them; not yet copied from a real run.json.
+Q4F = ["/opt/q4f/qwen4_fast-serve", "--build", "release", "--host", "127.0.0.1", "--port", "18010",
+       "--track", "ud_iq4_xs", "--max-seq", "131072", "--kv", "int8", "--mode", "hybrid", "--reasoning-effort", "low"]
+Q4F_VERSION = "qwen4_fast v0.3.1 (719172b8bff436db943da9c11b0ec4f8fdcfb8af) build release"
+
+
+def q4f_with(flag, value):
+    argv = list(Q4F)
+    argv[argv.index(flag) + 1] = value
+    return argv
+
+
+def q4f_without(flag):
+    i = Q4F.index(flag)
+    return Q4F[:i] + Q4F[i + 2:]
+
+
 def settings(backend, argv, version=None, **kw):
     kw.setdefault("requested_effort", "low")
     kw.setdefault("client", "pi")
@@ -296,6 +315,69 @@ class TestMtplx:
         assert eng["value"] == E.NOT_SET and "auto" in eng["evidence"]
 
 
+class TestQwen4Fast:
+    def test_the_container_command_line_the_launcher_builds(self):
+        s = settings("qwen4_fast", Q4F, Q4F_VERSION)
+        assert s["engine"] == "qwen4_fast" and s["engine_version"] == Q4F_VERSION
+        assert val(s, "context_size") == 131072 and s["context_size"]["source"] == E.SRC_COMMAND
+        assert val(s, "kv_cache_type") == "int8"
+        assert val(s, "speculative") == {"method": "hybrid"}
+        assert val(s, "thinking_mode") == "on"
+        assert val(s, "quantisation") == "ud_iq4_xs" and s["quantisation"]["evidence"] == "--track ud_iq4_xs"
+        assert s["reasoning_effort"]["engine"]["value"] == "low" and s["reasoning_effort"]["matches_request"] is True
+        assert s["gaps"] == []
+
+    @pytest.mark.parametrize("build", ["release", "src", "cache", "cachealign"])
+    def test_the_record_shows_which_engine_build_served_the_run(self, build):
+        b = settings("qwen4_fast", q4f_with("--build", build))["engine_build"]
+        assert b == {"value": build, "source": E.SRC_COMMAND, "evidence": f"--build {build}"}
+
+    def test_a_command_line_without_a_build_does_not_guess_one(self):
+        b = settings("qwen4_fast", q4f_without("--build"))["engine_build"]
+        assert b["value"] == E.UNKNOWN and "BUILD" in b["evidence"]
+
+    def test_engine_build_is_recorded_for_this_engine_only(self):
+        assert "engine_build" in E.ENGINE_ONLY_KEYS
+        assert "engine_build" not in settings("llamacpp", LLAMA_SWIFT)
+        assert "engine_build" not in settings("gufo", GUFO)
+
+    def test_no_drafter_is_speculative_off(self):
+        sp = settings("qwen4_fast", q4f_with("--mode", "nospec"))["speculative"]
+        assert sp["value"] == "off" and sp["evidence"] == "--mode nospec"
+
+    def test_effort_off_is_thinking_off(self):
+        s = settings("qwen4_fast", q4f_with("--reasoning-effort", "off"), requested_effort="low")
+        assert val(s, "thinking_mode") == "off" and s["thinking_mode"]["evidence"] == "--reasoning-effort off"
+        assert s["reasoning_effort"]["effective"]["value"] == E.THINKING_OFF
+
+    def test_a_thinking_budget_on_the_command_line_is_recorded(self):
+        argv = Q4F + ["--thinking-budget", "12000"]
+        b = settings("qwen4_fast", argv)["thinking_budget"]
+        assert b == {"value": 12000, "source": E.SRC_COMMAND, "evidence": "--thinking-budget 12000"}
+
+    def test_no_thinking_budget_flag_is_not_set_not_a_guess(self):
+        b = settings("qwen4_fast", Q4F)["thinking_budget"]
+        assert b["source"] == E.SRC_NOT_SET and b["value"] == E.NOT_SET and "--thinking-budget" in b["evidence"]
+
+    def test_no_effort_flag_leaves_thinking_unknown_not_assumed(self):
+        s = settings("qwen4_fast", q4f_without("--reasoning-effort"))
+        assert val(s, "thinking_mode") == E.UNKNOWN
+        assert s["reasoning_effort"]["engine"]["source"] == E.SRC_NOT_SET
+
+    def test_sampling_is_per_request_so_nothing_is_set(self):
+        s = settings("qwen4_fast", Q4F)
+        for k in ("temperature", "top_p", "top_k", "min_p"):
+            assert s[k]["source"] == E.SRC_NOT_SET and "each request" in s[k]["evidence"], k
+
+    def test_a_smaller_window_than_asked_is_a_gap(self):
+        g = settings("qwen4_fast", q4f_with("--max-seq", "65536"))["gaps"]
+        assert g == ["context: 131072 requested, 65536 served"]
+
+    def test_a_python_listener_inside_the_container_is_not_read_as_the_entrypoint(self):
+        s = settings("qwen4_fast", ["python3", "tools/serve.py", "--max-seq", "131072"])
+        assert val(s, "context_size") == E.UNKNOWN and "is not" in s["context_size"]["evidence"]
+
+
 # --- 4. reasoning effort -------------------------------------------------------------------------
 
 class TestEffort:
@@ -374,7 +456,7 @@ def _all_settings(s):
 
 CASES = [("llamacpp", LLAMA_SWIFT), ("llamacpp", LLAMA_FLASH), ("llamacpp", LLAMA_NO_THINK), ("gufo", GUFO),
          ("mlxserve", MLX), ("mtplx", MTPLX_PY), ("mtplx", MTPLX_CLI), ("llamacpp", None), ("sglang", ["x"]),
-         ("anthropic", None)]
+         ("anthropic", None), ("qwen4_fast", Q4F), ("qwen4_fast", ["/opt/q4f/qwen4_fast-serve"])]
 
 
 @pytest.mark.parametrize("backend, argv", CASES)
@@ -408,7 +490,7 @@ def test_a_command_line_that_is_not_the_engine_is_not_read_as_one(backend, argv)
 
 
 @pytest.mark.parametrize("backend, argv", [("llamacpp", LLAMA_SWIFT), ("gufo", GUFO), ("mlxserve", MLX),
-                                           ("mtplx", MTPLX_PY), ("mtplx", MTPLX_CLI)])
+                                           ("mtplx", MTPLX_PY), ("mtplx", MTPLX_CLI), ("qwen4_fast", Q4F)])
 def test_each_engine_recognises_its_own_command_line(backend, argv):
     assert E.is_engine_argv(backend, argv)
 

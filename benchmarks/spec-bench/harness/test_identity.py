@@ -134,6 +134,8 @@ def test_a_container_network_helper_is_not_the_engine(argv, helper):
 def test_the_container_runtime_follows_the_backend_first_then_the_helper():
     assert I.container_runtime(PASTA, "gufo") == "podman"
     assert I.container_runtime(["/usr/libexec/docker/rootlessport"], "sglang") == "docker"
+    # qwen4_fast shares the host's network, so no helper listens for it: the backend alone says Docker
+    assert I.container_runtime(None, "qwen4_fast") == "docker"
     assert I.container_runtime(["/usr/bin/docker-proxy"], None) == "docker"
     assert I.container_runtime(PASTA, None) == "podman"
     assert I.container_runtime(["llama-server"], "llamacpp") is None
@@ -157,6 +159,21 @@ def test_docker_inspect_names_start_with_a_slash_and_the_image_is_under_config()
                                           "image": "lmsysorg/sglang:v0.5"}
 
 
+def test_the_qwen4_fast_entrypoint_and_its_settings_are_read_from_docker_inspect():
+    args = ["--build", "cachealign", "--host", "127.0.0.1", "--port", "18010", "--track", "ud_iq4_xs",
+            "--max-seq", "131072", "--kv", "int8", "--mode", "hybrid"]
+    out = json.dumps([{"Name": "/qwen4-35b-a3b-q4f-18010", "Path": "/opt/q4f/qwen4_fast-serve", "Args": args,
+                       "Config": {"Image": "awesome-local-ai/qwen4_fast:v0.3.1-719172b8bff4-000000000000"}}])
+    e = I.engine_from_inspect(out)
+    assert e["argv"] == ["/opt/q4f/qwen4_fast-serve", *args] and e["name"] == "qwen4-35b-a3b-q4f-18010"
+    # its version is asked of the entrypoint inside the container, which names the release, commit and build
+    ctr = {"runtime": "docker", "name": e["name"]}
+    assert I.version_command("qwen4_fast", e["argv"], ctr) == \
+        ["docker", "exec", "qwen4-35b-a3b-q4f-18010", "/opt/q4f/qwen4_fast-serve", "--version"]
+    assert I.first_version_line("qwen4_fast v0.3.1 (719172b8bff436db943da9c11b0ec4f8fdcfb8af) build cachealign\n",
+                                ok=True).endswith("build cachealign")
+
+
 def test_an_empty_or_failed_inspect_gives_none():
     assert I.engine_from_inspect("") is None and I.engine_from_inspect("[]") is None
     assert I.engine_from_inspect("Error: no such container") is None
@@ -172,6 +189,18 @@ def test_the_version_is_asked_of_the_engine_not_its_wrapper():
     # Strata's listener is a Python interpreter too: the version is its checkout's tag, which names the release
     assert I.version_command("strata", ["/h/Strata/.venv/bin/python", "/h/Strata/serve/server.py", "--engine", "strata"]) == \
         ["git", "-C", "/h/Strata", "describe", "--tags", "--always"]
+
+
+def test_a_pinned_mtplx_is_asked_its_own_version_not_the_one_on_path(tmp_path):
+    # lib/mtplx.sh installs a combination's pinned MTPLX into its install root; the listener's interpreter and that
+    # mtplx share a bin folder. A machine-wide mtplx 2.x on PATH would otherwise be recorded for an MTPLX 3 run.
+    venv = tmp_path / "mtplx-tool" / "mtplx" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "mtplx").write_text("#!/bin/sh\necho mtplx 3.0.0\n")
+    argv = [str(venv / "python"), "-m", "mtplx.server.openai", "--port", "18010"]
+    assert I.version_command("mtplx", argv) == [str(venv / "mtplx"), "--version"]
+    # with no mtplx beside the interpreter, PATH's is asked, as before
+    assert I.version_command("mtplx", [str(tmp_path / "python"), "-m", "mtplx.server.openai"]) == ["mtplx", "--version"]
 
 
 def test_a_version_line_without_digits_is_kept_when_the_command_succeeded():

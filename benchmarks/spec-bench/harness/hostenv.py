@@ -248,7 +248,8 @@ def is_container_shim(command: str) -> bool:
 # The process shapes each engine we run presents, as the launchers' coexistence guard knows them. Matched on
 # the whole command line, because the distinguishing part is often an argument ("gufo serve", "mtplx serve").
 ENGINE_PATTERNS = ("llama-server", "mtplx.server", "mtplx serve", "mlx-serve", "mlx_lm.server",
-                   "gufo serve", "gufo-runtime", "tensorfold serve", "engine/strata", "--engine strata")
+                   "gufo serve", "gufo-runtime", "tensorfold serve", "engine/strata", "--engine strata",
+                   "qwen4_fast_iq")
 # A shell watching a log, or a grep, can mention an engine. A model server holds tens of gigabytes, so the real
 # one is orders of magnitude larger; this floor keeps a mention from ever being mistaken for it.
 ENGINE_MIN_RSS_KB = 1024 * 1024          # 1 GiB

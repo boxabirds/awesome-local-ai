@@ -47,7 +47,7 @@ STRATA_CACHE_RE = re.compile(r"filling the GPU's expert cache \((\d+) experts, (
 SETTING_KEYS = ("thinking_mode", "thinking_budget", "context_size", "kv_cache_type", "speculative",
                 "temperature", "top_p", "top_k", "min_p", "quantisation")
 # Recorded only for the engines that have them; see engine_settings().
-ENGINE_ONLY_KEYS = ("expert_cache",)
+ENGINE_ONLY_KEYS = ("expert_cache", "engine_build")
 THINKING_OFF = "thinking off"
 REQUESTED_DEFAULT = "default"   # the launchers' word for "leave the template's own effort"
 
@@ -385,9 +385,53 @@ def parse_mtplx(argv: list[str]) -> dict:
     return s
 
 
-# How each engine's own process shows on a command line: the binary's name, or MTPLX's Python module.
+# qwen4_fast's word for "no thinking" on --reasoning-effort, and for "no drafter" on --mode.
+Q4F_EFFORT_OFF = "off"
+Q4F_MODE_NO_DRAFTER = "nospec"
+
+
+def parse_qwen4_fast(argv: list[str]) -> dict:
+    """The command line of the image's entrypoint (lib/runtime/qwen4_fast/entrypoint.sh), as `docker inspect` gives
+    it: `qwen4_fast-serve --build NAME` and then the options of the engine's own server, tools/serve.py, which
+    lib/runtime/server-qwen4_fast.sh builds. One image holds several builds of the engine, so which one served is a
+    setting of the run (engine_build). Sampling is taken from each request, never from this command line."""
+    s = {k: _not_set(f"qwen4_fast's launcher puts no {k} on the command line: the server takes it from each request")
+         for k in ("temperature", "top_p", "top_k", "min_p")}
+    s["context_size"] = _numeric(argv, ("--max-seq",), "no --max-seq: qwen4_fast's own default applies")
+    kv = flag_value(argv, ("--kv",))
+    s["kv_cache_type"] = _flag(kv, "--kv") if kv is not None else _not_set("no --kv: qwen4_fast's default applies")
+    effort = flag_value(argv, ("--reasoning-effort",))
+    if effort is None:
+        s["thinking_mode"] = _unknown("no --reasoning-effort: the server's own default applies, which the command "
+                                      "line doesn't show")
+        s["engine_effort"] = _not_set("no --reasoning-effort: qwen4_fast's own default applies")
+    else:
+        s["thinking_mode"] = _flag("off" if effort == Q4F_EFFORT_OFF else "on", "--reasoning-effort", effort)
+        s["engine_effort"] = _flag(effort, "--reasoning-effort")
+    s["thinking_budget"] = _numeric(argv, ("--thinking-budget",),
+                                    "no --thinking-budget: qwen4_fast's server ends no thinking block itself (its default, 0)")
+    mode = flag_value(argv, ("--mode",))
+    if mode is None:
+        s["speculative"] = _not_set("no --mode: qwen4_fast's own default applies")
+    elif mode == Q4F_MODE_NO_DRAFTER:
+        s["speculative"] = _set("off", SRC_COMMAND, f"--mode {mode}")
+    else:
+        s["speculative"] = _set({"method": mode}, SRC_COMMAND, f"--mode {mode}")
+    track = flag_value(argv, ("--track",))
+    s["quantisation"] = (_flag(track, "--track") if track is not None
+                         else _unknown("no --track on the command line to name the packed model"))
+    build = flag_value(argv, ("--build",))
+    s["engine_build"] = (_flag(build, "--build") if build is not None
+                         else _unknown("no --build on the entrypoint's command line: the container's BUILD setting "
+                                       "chose the engine binary, and the command line doesn't show it"))
+    s["effort_note"] = "the server's own default effort applies"
+    return s
+
+
+# How each engine's own process shows on a command line: the binary's name, or MTPLX's Python module; for
+# qwen4_fast, its image's entrypoint (the container's command line is what identity.py records).
 ENGINE_MARKERS = {"llamacpp": ("llama-server",), "gufo": ("gufo",), "mlxserve": ("mlx-serve",),
-                  "mtplx": ("mtplx", "mtplx.server")}
+                  "mtplx": ("mtplx", "mtplx.server"), "qwen4_fast": ("qwen4_fast-serve",)}
 # Strata's listener is `python serve/server.py --engine strata`; the engine binary is a child it starts.
 STRATA_SERVER_SCRIPT = "server.py"
 
@@ -407,7 +451,7 @@ def is_engine_argv(backend: str, argv: list[str]) -> bool:
 
 ENGINES = {"llamacpp": ("llama.cpp", parse_llamacpp), "gufo": ("gufo", parse_gufo),
            "mlxserve": ("mlx-serve", parse_mlxserve), "mtplx": ("MTPLX", parse_mtplx),
-           "strata": ("Strata", None)}
+           "strata": ("Strata", None), "qwen4_fast": ("qwen4_fast", parse_qwen4_fast)}
 CLOUD_BACKENDS = {"anthropic"}
 
 
@@ -499,7 +543,8 @@ def engine_settings(backend: str | None, argv: list[str] | None, version: str | 
     s = {"engine": backend if backend in CLOUD_BACKENDS else name, "engine_version": version,
          **{k: parsed[k] for k in SETTING_KEYS}}
     # Settings only one engine has. They are left out where they would mean nothing rather than recorded as "not set"
-    # everywhere: expert_cache belongs to an engine that keeps experts outside VRAM.
+    # everywhere: expert_cache belongs to an engine that keeps experts outside VRAM, engine_build to one whose image
+    # holds several builds of the engine.
     for k in ENGINE_ONLY_KEYS:
         if k in parsed:
             s[k] = parsed[k]

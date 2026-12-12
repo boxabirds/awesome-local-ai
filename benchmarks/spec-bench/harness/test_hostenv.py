@@ -229,6 +229,12 @@ def test_the_engine_is_the_largest_process_that_looks_like_one():
     assert hostenv.pick_engine_pid(ENGINE_PROCS) == 103
 
 
+def test_the_qwen4_fast_engine_binary_is_known_as_an_engine():
+    procs = ENGINE_PROCS[:2] + [(107, 14_000_000, "/app/qwen4_fast_iq --serve-stdin --max-seq 131072"),
+                                (108, 300_000, "python3 tools/serve.py --track ud_iq4_xs")]
+    assert hostenv.pick_engine_pid(procs) == 107
+
+
 def test_no_engine_among_them_is_none_not_a_guess():
     assert hostenv.pick_engine_pid([p for p in ENGINE_PROCS if p[0] in (101, 102, 104)]) is None
 

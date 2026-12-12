@@ -119,6 +119,13 @@ A field only one engine has is recorded only for that engine, rather than as `no
 (how much VRAM they took). With `auto` the size is chosen from the VRAM that is free, so it is a fact of
 the run and not a setting: two runs of one combination can differ, and a run with a smaller cache decodes
 more slowly. Without the server log for that start it is `unknown`, never a guess.
+`engine_build` (qwen4_fast only) is which of its image's builds of the engine served the run: `release`
+(the project's own binary), `src` (the same source compiled in the image build), `cache` or `cachealign`
+(that source with a prompt-cache patch; `lib/runtime/qwen4_fast/Dockerfile`). It is read from `--build` on
+the container's command line, so its `source` is `command line`; without that flag it is `unknown`, because
+the container's environment chose the build and the record does not hold it. For this engine `quantisation`
+is the packed model's track (`--track`), and the sampling settings are `not set`: the server takes them
+from each request.
 
 `reasoning_effort` separates what was asked from what was applied: `requested` (what the harness passed
 to the launcher, the old top-level `reasoning_effort`), `engine` (the effort on the engine's command line),

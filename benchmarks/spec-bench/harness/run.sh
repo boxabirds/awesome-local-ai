@@ -278,11 +278,16 @@ ENGINE_SETTINGS_JSON="$(printf '%s' "$IDENTITY_JSON" | python3 "$HARNESS/engine_
   --requested-effort "$EFFORT_RECORDED" --client "$CLIENT_NAME" --client-thinking "${CLIENT_THINKING:-}" \
   --context-limit "$CONTEXT_LIMIT" --startup-log "$RUN_DIR/server.log" 2>/dev/null)" || ENGINE_SETTINGS_JSON=""
 [[ -n "$ENGINE_SETTINGS_JSON" ]] || ENGINE_SETTINGS_JSON=null
+# Which MTPLX answers for backend_version: the copy a combination pinned in its install root (install.env
+# MTPLX_BIN_REL, lib/mtplx.sh), else the machine's. PATH's can be another version than the one serving.
+MTPLX_CMD=mtplx
+MTPLX_BIN_REL="$(cfg MTPLX_BIN_REL "$ENV_FILE" 2>/dev/null || true)"
+[[ -n "$MTPLX_BIN_REL" ]] && MTPLX_CMD="$HOME/.local/share/$INSTALL_ID/$MTPLX_BIN_REL"
 [[ -f "$RUN_DIR/run.json" ]] && { tr -d '\n' < "$RUN_DIR/run.json"; echo; } >> "$RUN_DIR/run-history.jsonl"
 cat > "$RUN_DIR/run.json" <<JSON
 {"install_id": "$INSTALL_ID", "combination": "$COMBINATION", "model_id": "$MODEL_ID",
  "pack": "$SPEC_BENCH_PACK_NAME", "scope": "${SCOPE:-${EPIC:+epic:$EPIC}}", "metered": $METER, "reasoning_effort": "$EFFORT_RECORDED", "client_thinking": "${CLIENT_THINKING:-}", "known_good_from": "$FROM_RUN", "context_limit": $CONTEXT_LIMIT,
- "output_limit": $OUTPUT_LIMIT, "backend_version": "$( [[ "$BACKEND" == mtplx ]] && mtplx --version 2>/dev/null | awk '{print $NF}' )", "mtplx_memory_limit_bytes": "$( [[ "$BACKEND" == mtplx ]] && echo "${MTPLX_MEMORY_LIMIT_BYTES:-default}" )", "compact_at": "${COMPACT_AT:-client default}", "client": "$CLIENT_NAME", "client_version": "$CLIENT_VERSION", "backend": "$BACKEND", "host": "$HOST_DESC",
+ "output_limit": $OUTPUT_LIMIT, "backend_version": "$( [[ "$BACKEND" == mtplx ]] && "$MTPLX_CMD" --version 2>/dev/null | tr -d '()' | awk '{print $NF}' )", "mtplx_memory_limit_bytes": "$( [[ "$BACKEND" == mtplx ]] && echo "${MTPLX_MEMORY_LIMIT_BYTES:-default}" )", "compact_at": "${COMPACT_AT:-client default}", "client": "$CLIENT_NAME", "client_version": "$CLIENT_VERSION", "backend": "$BACKEND", "host": "$HOST_DESC",
  "harness_commit": "$HARNESS_COMMIT", "harness_release": $HARNESS_RELEASE_JSON, "pack_version": "$PACK_VERSION", "started_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
  "sandbox": $SANDBOX_JSON,
  "identity": $IDENTITY_JSON,

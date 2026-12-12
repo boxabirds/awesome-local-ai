@@ -177,7 +177,7 @@ def engine_version(argv: list[str] | None, cmd: list[str] | None = None) -> str 
 CONTAINER_HELPERS = {"pasta", "pasta.avx2", "slirp4netns", "rootlessport", "rootlessport-child", "conmon",
                      "docker-proxy"}
 # Backends whose launcher runs the engine in a container, named "<INSTALL_ID>-<PORT>" (lib/runtime/server-*.sh).
-CONTAINER_BACKENDS = {"gufo": "podman", "sglang": "docker"}
+CONTAINER_BACKENDS = {"gufo": "podman", "sglang": "docker", "qwen4_fast": "docker"}
 _SECRET = re.compile(r"^--?[\w-]*(?:key|token|secret|password)[\w-]*$", re.I)
 
 
@@ -232,13 +232,18 @@ def engine_from_inspect(inspect_json: str) -> dict | None:
 
 def version_command(backend: str | None, argv: list[str] | None, container: dict | None = None) -> list[str] | None:
     """How to ask the engine its version: inside its container; of `mtplx` for MTPLX (its server is a Python
-    process, whose own --version names Python); else the serving binary."""
+    process, whose own --version names Python), the one beside that interpreter when there is one; else the
+    serving binary."""
     if not argv:
         return None
     if container:
         return [container["runtime"], "exec", container["name"], argv[0], "--version"]
     if backend == "mtplx":
-        return ["mtplx", "--version"]
+        # A combination may run its own pinned MTPLX (lib/mtplx.sh, MTPLX_VERSION), in whose environment the
+        # listener's interpreter lives: ask the mtplx beside that interpreter, which is the one serving. The
+        # machine-wide `mtplx` on PATH can be another version altogether.
+        beside = Path(argv[0]).parent / "mtplx"
+        return [str(beside) if beside.is_file() else "mtplx", "--version"]
     if backend == "strata" and len(argv) > 1:
         # The listener is a Python interpreter running serve/server.py; the release is its checkout's tag.
         return ["git", "-C", str(Path(argv[1]).parent.parent), "describe", "--tags", "--always"]
