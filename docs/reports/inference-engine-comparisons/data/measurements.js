@@ -109,7 +109,28 @@
   {
    "cells": [
     "Strata 0.2.29, UD-IQ4_XS",
-    "KV int8, no drafter",
+    "KV int8, MTP drafter: Strata's own 375 MB `Qwen4-35B-A3B-MTP.strata` placed beside the model, served by its `.strata` engine with `--mtp` and `--spec 3`; thinking off",
+    "4,130 at 8K (a 4K fill in an 8K window; the rest of the grid in progress)",
+    "237 at 8K (drafts accepted 310 of 490 in that 600-token reply)",
+    "0.06 s / -",
+    {
+     "t": "sweep in progress",
+     "st": "not-measured"
+    },
+    {
+     "t": "sweep in progress",
+     "st": "not-measured"
+    },
+    "12 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
+    "Strata 0.2.29, UD-IQ4_XS",
+    "KV int8, no MTP drafter (its suffix lookup drafting was on: `--spec 2` in its run config, read 12 Dec [I: same image and settings])",
     "4,270 / 4,850 / 4,250",
     "184 / 176 / 156",
     "0.32 s / 0.58 s",
@@ -124,7 +145,7 @@
   {
    "cells": [
     "Strata 0.2.29, UD-IQ4_XS",
-    "KV q4_0, no drafter",
+    "KV q4_0, no MTP drafter (suffix lookup drafting on, as the int8 row)",
     "3,990 / 4,440 / 4,020",
     "181 / 179 / 157",
     "0.31 s / 0.52 s",
@@ -139,7 +160,7 @@
   {
    "cells": [
     "Strata 0.2.29, UD-IQ4_XS",
-    "KV fp16, no drafter",
+    "KV fp16, no MTP drafter (suffix lookup drafting on, as the int8 row)",
     "3,370 / 3,500 / 2,970",
     "184 / 178 / 154",
     "0.33 s / 0.79 s",
