@@ -43,8 +43,13 @@ workspace's HEAD or working tree changed. dbench returns it in its status view
 }
 ```
 
-- `status` is `pending` | `running` | `DONE` | `PARTIAL`. DONE means the agent
+- `status` is `pending` | `waiting` | `running` | `DONE` | `PARTIAL`. DONE means the agent
   finished the story by itself; PARTIAL means it was ended early (`ended_by: "operator"`).
+- `waiting`: the story has not started because the machine is not fit to measure (on battery, Low Power Mode, or
+  not at nominal thermals). `waiting_for` says which and the wait's limit (`"Low Power Mode is on (at most 1800 s)"`),
+  and `recent_activity` holds the same sentence, which `dbench status <node> <job>` prints under the story. The file
+  is rewritten each time the reason changes. When the machine is fit the story becomes `running` and `waiting_for`
+  goes; at the limit (`drive.CONDITION_WAIT_LIMIT_S`) the run fails and the row is left as it was.
 - The verdict on a PARTIAL story (`green` | `amber` | `red`) is not in this file: the host works it out at ingest,
   against every run that finished the story before it ended, and keeps it in the warehouse's `verdicts` table.
   Records from before 4 Nov 2026 still carry the verdict their machine made. `partial_base` lists the earlier PARTIAL stories this story was built on.

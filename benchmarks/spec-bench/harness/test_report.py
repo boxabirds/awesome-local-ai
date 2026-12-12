@@ -36,6 +36,15 @@ def test_a_story_that_ran_on_battery_is_named_as_not_comparable(tmp_path):
     assert "| 2 | Notes |" in text and "DEGRADED (power) throttled 0%" in text
 
 
+def test_the_power_mode_a_story_started_in_is_named_with_its_conditions_when_the_record_has_one(tmp_path):
+    """12 Dec 2026: runs taken in Automatic and in High Power have to be told apart; older records name no mode."""
+    high = {**story("Notes", conditions={"samples": 4, "bad_samples": [], "server_footprint_peak_gb": 90.2}),
+            "conditions_start": {"ac": True, "low_power": False, "power_mode": "high", "thermal": "nominal"}}
+    text = report.summary(run_with(tmp_path, {"1": story("Pan"), "2": high}))
+    assert "| throttled 0% |\n" in text                                           # story 1: no mode recorded, none claimed
+    assert "| throttled 0%, server peak 90 GB, power mode high |\n" in text
+
+
 def test_decode_speed_by_context_is_the_request_weighted_median_of_the_stories_medians(tmp_path):
     fast = {"requests": SERVER_REQUESTS, "decode_by_context": {"0-8k": {"decode_tok_s_median": DECODE_FAST, "requests": 3},
                                                                 "8-16k": {"decode_tok_s_median": None, "requests": 2}}}

@@ -54,7 +54,7 @@ def test_condition_and_gpu_fields(tmp_path):
     fields = set(re.findall(r'"(\w+)":', src)) | keys(drive.summarise_conditions(1, []))
     fields |= keys(hostenv.summarise_gpu([hostenv.amdgpu_sample(fake_amdgpu(tmp_path))]))
     fields |= keys(hostenv.summarise_gpu([hostenv.parse_nvidia_gpu("98, 2745, 3105, 405.08, 68, 22622, 0x0\n")]))
-    fields |= {"ac", "low_power", "thermal"}   # drive.conditions(): live readings, not callable in a test
+    fields |= {"ac", "low_power", "power_mode", "thermal"}   # drive.conditions(): live readings, not callable in a test
     assert undocumented(fields) == []
 
 

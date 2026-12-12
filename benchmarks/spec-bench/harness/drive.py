@@ -103,6 +103,11 @@ SPEC_DIR = sandbox.SPEC_DIR
 TMP_ENV = ("TMPDIR", "TMP", "TEMP", "CLAUDE_CODE_TMPDIR")
 CONTEXT_BANDS = [(0, 16_000), (16_000, 32_000), (32_000, 64_000), (64_000, 100_000), (100_000, 10**9)]
 CONDITION_POLL_S = 30        # how often run conditions are sampled during a story / while waiting
+# How long a story may wait for a fit machine before the run fails (wait_for_conditions): as long as the cool-down
+# before the model server starts (run.sh THERMAL_TIMEOUT_S). There was no limit before 12 Dec 2026, when a run sat
+# for 4.5 hours on a reading that could not change by itself. The environment variable sets another, in seconds.
+CONDITION_WAIT_LIMIT_S = 30 * 60
+CONDITION_WAIT_LIMIT_ENV = "SPEC_BENCH_CONDITION_WAIT_LIMIT_S"
 WORKSPACE_GIT_LOG = "workspace-git-log.txt"   # the agent's git history as text, beside the run's records
 CONDITIONS_FILE = "conditions.jsonl"   # every reading of a story, one JSON line per tick, beside its agent-events.jsonl (git-ignored; dbench collect pulls it)
 # Per-token stream deltas are ~99% of an agent event log. The readers of the log (_stamped_events) skip them, except the
@@ -1228,10 +1233,34 @@ def loc(ws: Path) -> dict:
     return {"files": len(out), "lines": lines}
 
 
+# macOS power modes. `pmset -g` prints the settings in use for the power source in use (mains or battery), the mode
+# among them: `powermode N`, and on systems from before the three-way setting `lowpowermode 0|1`.
+PMSET_AUTOMATIC, PMSET_LOW_POWER, PMSET_HIGH_POWER = 0, 1, 2
+PMSET_LOW_POWER_OFF, PMSET_LOW_POWER_ON = 0, 1
+# The names a run records (conditions_start, conditions.jsonl). Unknown: no mode printed, or one with no name here.
+POWER_MODE_AUTOMATIC, POWER_MODE_LOW, POWER_MODE_HIGH, POWER_MODE_UNKNOWN = "automatic", "low", "high", "unknown"
+# Read in this order: a system that prints both is believed on the newer setting.
+PMSET_POWER_MODES = (
+    ("powermode", {PMSET_AUTOMATIC: POWER_MODE_AUTOMATIC, PMSET_LOW_POWER: POWER_MODE_LOW, PMSET_HIGH_POWER: POWER_MODE_HIGH}),
+    ("lowpowermode", {PMSET_LOW_POWER_OFF: POWER_MODE_AUTOMATIC, PMSET_LOW_POWER_ON: POWER_MODE_LOW}),
+)
+
+
+def power_mode(pmset_g: str) -> str:
+    """The power mode in use, by name, from `pmset -g`. Anything but a value the setting has is unknown: 12 Dec 2026,
+    every mode other than 0 was taken for Low Power, and a laptop set to High Power (2) was never fit to measure."""
+    for setting, names in PMSET_POWER_MODES:
+        printed = re.search(rf"^\s*{setting}\s+(\S+)", pmset_g, re.M)
+        if printed:
+            return names.get(int(printed[1]), POWER_MODE_UNKNOWN) if printed[1].isdecimal() else POWER_MODE_UNKNOWN
+    return POWER_MODE_UNKNOWN
+
+
 def parse_power(pmset_batt: str, pmset_g: str) -> dict:
-    """AC vs battery from `pmset -g batt`; Low Power Mode from `pmset -g` (lowpowermode or powermode ≠ 0)."""
-    modes = [int(m) for m in re.findall(r"^\s*(?:lowpowermode|powermode)\s+(\d+)", pmset_g, re.M)]
-    return {"ac": "'AC Power'" in pmset_batt, "low_power": any(modes)}
+    """AC vs battery from `pmset -g batt`; the power mode from `pmset -g`. Only Low Power is `low_power`: Automatic
+    and High Power are fit to measure, and an unknown mode is recorded as unknown, not taken for Low Power."""
+    mode = power_mode(pmset_g)
+    return {"ac": "'AC Power'" in pmset_batt, "low_power": mode == POWER_MODE_LOW, "power_mode": mode}
 
 
 def conditions() -> dict:
@@ -1242,23 +1271,44 @@ def conditions() -> dict:
     return {**parse_power(batt, g), "thermal": thermal()}
 
 
+def unfit_reasons(c: dict) -> list[str]:
+    """What keeps the machine from being fit to measure, reading by reading; nothing when it is fit."""
+    return [why for unfit, why in ((not c["ac"], "on battery"), (c["low_power"], "Low Power Mode is on"),
+                                   (c["thermal"] not in THERMAL_OK, f"thermal state {c['thermal']}")) if unfit]
+
+
 def conditions_ok(c: dict) -> bool:
-    return c["ac"] and not c["low_power"] and c["thermal"] in THERMAL_OK
+    return not unfit_reasons(c)
 
 
-def wait_for_conditions(wait: bool = True) -> dict:
+def condition_wait_limit_s() -> float:
+    """The longest a story waits for a fit machine: CONDITION_WAIT_LIMIT_S unless the environment names another."""
+    return float(os.environ.get(CONDITION_WAIT_LIMIT_ENV, CONDITION_WAIT_LIMIT_S))
+
+
+def wait_for_conditions(wait: bool = True, limit_s: float = CONDITION_WAIT_LIMIT_S, on_wait=None) -> dict:
     """Pause (never skip) until the machine is fit to measure: AC power, no Low Power Mode, nominal thermals.
     wait=False (a cloud model: --no-condition-wait) returns the conditions as they are, at once: the model
     doesn't run on this machine, so its run isn't held up for it (the Sonnet 5.5 reference sat for over an hour
     before a story on a laptop in use, 1 Oct 2026). The story's conditions are recorded either way, and one
-    run under poor ones is marked degraded."""
+    run under poor ones is marked degraded.
+    The wait has a limit: after limit_s the run fails and says what was unfit, where it used to wait for good
+    (12 Dec 2026: 4.5 hours, no request sent). The reason is printed each time it changes, and given to on_wait,
+    which shows it where the run's progress is read."""
     if not wait:
         return conditions()
-    announced = False
-    while not conditions_ok(c := conditions()):
-        if not announced:
-            print(f"  waiting for AC power, no Low Power Mode, nominal thermals: now {c}", flush=True)
-            announced = True
+    began = time.monotonic()
+    said = None
+    while (why := "; ".join(unfit_reasons(c := conditions()))):
+        if time.monotonic() - began >= limit_s:
+            raise SystemExit(f"CONDITIONS UNFIT: the run failed after waiting {limit_s:.0f} s for AC power, "
+                             f"no Low Power Mode and nominal thermals: {why}; now {c}")
+        if why != said:
+            said = why
+            print(f"  waiting for AC power, no Low Power Mode, nominal thermals (at most {limit_s:.0f} s): {why}; now {c}",
+                  flush=True)
+            if on_wait:
+                on_wait(f"{why} (at most {limit_s:.0f} s)")
         time.sleep(CONDITION_POLL_S)
     return c
 
@@ -1442,7 +1492,8 @@ class ConditionSampler(threading.Thread):
                 self.footprint_peak = max(self.footprint_peak or 0.0, fp_peak or 0.0)
             free = mem_free_pct()
             if self.record is not None:
-                self._tick({"t": time.time(), "ac": c.get("ac"), "low_power": c.get("low_power"), "thermal": c.get("thermal"),
+                self._tick({"t": time.time(), "ac": c.get("ac"), "low_power": c.get("low_power"),
+                            "power_mode": c.get("power_mode"), "thermal": c.get("thermal"),
                             "swap_gb": round(swap, 2), "free_pct": free, "footprint_gb": fp, "footprint_peak_gb": fp_peak, "gpu": g or None,
                             "host": h or None})
             if free is not None and free < MEM_REAP_PCT and CONTAINMENT:
@@ -1517,7 +1568,15 @@ def thermal() -> str:
         return f"unknown ({e})"
 
 
+def show_waiting(run: Path, scope: dict, stories: list[dict], metrics: dict, live: dict, why: str) -> None:
+    """progress.json says the story is waiting for the machine, and for what (CONTROL.md): `dbench status` reads it
+    there. Before 12 Dec 2026 the story stayed `pending` and only the job log said why nothing was happening."""
+    live.update(status=WAITING, waiting_for=why, recent_activity=[f"waiting for a fit machine: {why}"])
+    derived("progress file", lambda: progress.write_progress(run, scope, stories, metrics, live), run=run)
+
+
 # ---- processed stories and operator control (CONTROL.md) ----------------------------------------
+WAITING = "waiting"    # progress.json only: the story has not started; the machine is not fit to measure yet
 DONE = "DONE"          # the agent finished the story by itself
 PARTIAL = "PARTIAL"    # the story was ended before it was complete (dbench skip-story)
 CONTROL_DIR = "control"
@@ -1801,6 +1860,9 @@ def main() -> None:
                     help="the install's manifest (install.env): where the weights are, for the memory snapshot at each story")
     ap.add_argument("--no-condition-wait", action="store_true",
                     help="don't wait for AC power and nominal thermals before each story (cloud models)")
+    ap.add_argument("--condition-wait-limit-s", type=float, default=condition_wait_limit_s(),
+                    help=f"seconds a story waits for a fit machine before the run fails "
+                         f"(default {CONDITION_WAIT_LIMIT_S}, or ${CONDITION_WAIT_LIMIT_ENV})")
     ap.add_argument("--only", help="comma list of story ids to run (smoke tests)")
     ap.add_argument("--from-run",
                     help="a partial rerun (diagnostic): build on this finished run's code as it was when the story "
@@ -1972,7 +2034,11 @@ def main() -> None:
             skip = early
         else:
             print(f"[story {sid}] {title} — agent starting", flush=True)
-            rec = {"title": title, "conditions_start": wait_for_conditions(wait=not a.no_condition_wait), "started": time.time(),
+            fit = wait_for_conditions(wait=not a.no_condition_wait, limit_s=a.condition_wait_limit_s,
+                                      on_wait=lambda why: show_waiting(run, scope, stories, metrics, live, why))
+            live["status"] = "running"
+            live.pop("waiting_for", None)
+            rec = {"title": title, "conditions_start": fit, "started": time.time(),
                    "engine_settings": engine_settings.for_story(run),   # the settings of the server this story ran on
                    # What it was holding as the story began. A step the story does not depend on: a fault is recorded
                    # with the story and the story carries on.

@@ -210,7 +210,7 @@ PMSET_G_LPM_OFF = " powermode            0\n"
 
 
 def test_on_ac_without_low_power_is_ok():
-    assert parse_power(PMSET_BATT_AC, PMSET_G_LPM_OFF) == {"ac": True, "low_power": False}
+    assert parse_power(PMSET_BATT_AC, PMSET_G_LPM_OFF) == {"ac": True, "low_power": False, "power_mode": "automatic"}
 
 
 def test_battery_is_flagged():
@@ -291,7 +291,7 @@ def test_condition_sampler_records_every_tick_as_a_json_line(monkeypatch, tmp_pa
     res = s.stop()
     lines = [json.loads(l) for l in out.read_text().splitlines()]
     assert len(lines) == res["samples"] >= 1
-    assert lines[0] == {"t": lines[0]["t"], "ac": True, "low_power": False, "thermal": "nominal", "swap_gb": 1.25, "free_pct": 42.0,
+    assert lines[0] == {"t": lines[0]["t"], "ac": True, "low_power": False, "power_mode": None, "thermal": "nominal", "swap_gb": 1.25, "free_pct": 42.0,
                         "footprint_gb": 58.2, "footprint_peak_gb": 60.0, "gpu": {"busy_pct": 97.0, "sclk_mhz": 2500}, "host": FAKE_HOST}
     assert isinstance(lines[0]["t"], float)
     assert res["host"]["samples"] == res["samples"] and res["host"]["cpu_busy_pct"] == {"median": 45.0, "max": 45.0}, "the story's summary of the host readings"

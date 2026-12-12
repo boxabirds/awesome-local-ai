@@ -30,6 +30,52 @@ from clients import PiClient
 G = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
 NOMINAL = {"ac": True, "low_power": False, "thermal": "nominal"}
 ON_BATTERY = {"ac": False, "low_power": False, "thermal": "nominal"}
+# `pmset -g` as an Apple-silicon laptop on mains printed it on 12 Dec 2026, set to High Power: the settings in use for
+# the power source in use, the mode among them. The other recorded forms differ in that one line.
+PMSET_G_HIGH_POWER = """System-wide power settings:
+Currently in use:
+ standby              1
+ Sleep On Power Button 1
+ hibernatefile        /var/vm/sleepimage
+ powernap             1
+ networkoversleep     0
+ disksleep            10
+ sleep                0 (sleep prevented by a process)
+ hibernatemode        3
+ ttyskeepawake        1
+ displaysleep         60
+ tcpkeepalive         1
+ powermode            2
+ womp                 1
+"""
+PMSET_MODE_LINE = " powermode            2\n"
+
+
+def pmset_g(mode_line: str) -> str:
+    """The recorded `pmset -g` with its power mode line replaced (an empty line: a system that prints none)."""
+    assert PMSET_MODE_LINE in PMSET_G_HIGH_POWER
+    return PMSET_G_HIGH_POWER.replace(PMSET_MODE_LINE, mode_line)
+
+
+class Clock:
+    """time.monotonic and time.sleep for a wait: sleeping moves the clock and nothing else."""
+    def __init__(self):
+        self.now, self.slept = 0.0, []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch) -> Clock:
+    c = Clock()
+    monkeypatch.setattr(drive.time, "monotonic", c.monotonic)
+    monkeypatch.setattr(drive.time, "sleep", c.sleep)
+    return c
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -789,14 +835,46 @@ def test_conditions_on_macos_are_pmset_s_power_and_the_thermal_pressure(monkeypa
     answers = {("pmset", "-g", "batt"): done("Now drawing from 'Battery Power'\n"),
                ("pmset", "-g"): done(" lowpowermode         1\n")}
     calls = fake_run(monkeypatch, lambda cmd, **k: answers[tuple(cmd)])
-    assert drive.conditions() == {"ac": False, "low_power": True, "thermal": "heavy"}
+    assert drive.conditions() == {"ac": False, "low_power": True, "power_mode": drive.POWER_MODE_LOW, "thermal": "heavy"}
     assert [c for c, _ in calls] == [["pmset", "-g", "batt"], ["pmset", "-g"]]
 
 
-@pytest.mark.parametrize("pmset_g, low", [("", False), (" powermode 0\n lowpowermode 0\n", False),
-                                           (" powermode            2\n", True), ("lowpowermode 1", True)])
-def test_low_power_is_any_power_mode_other_than_zero(pmset_g, low):
-    assert drive.parse_power("Now drawing from 'AC Power'", pmset_g) == {"ac": True, "low_power": low}
+# 12 Dec 2026: a laptop on mains set to High Power (`powermode 2`) was read as being in Low Power Mode, and its run
+# waited 4.5 hours for that to clear without sending a request. Only mode 1 is Low Power.
+@pytest.mark.parametrize("mode_line, mode, low", [
+    (" powermode            0\n", drive.POWER_MODE_AUTOMATIC, False),
+    (" powermode            1\n", drive.POWER_MODE_LOW, True),
+    (PMSET_MODE_LINE, drive.POWER_MODE_HIGH, False),
+    (" lowpowermode         0\n", drive.POWER_MODE_AUTOMATIC, False),       # the older form: on or off
+    (" lowpowermode         1\n", drive.POWER_MODE_LOW, True),
+    (" lowpowermode         1\n powermode            1\n", drive.POWER_MODE_LOW, True),   # both printed
+    (" lowpowermode         0\n powermode            2\n", drive.POWER_MODE_HIGH, False),  # powermode is the newer and wins
+    ("", drive.POWER_MODE_UNKNOWN, False),                                   # no mode printed
+    (" powermode            7\n", drive.POWER_MODE_UNKNOWN, False),          # a mode this harness has no name for
+    (" lowpowermode         2\n", drive.POWER_MODE_UNKNOWN, False),          # not a value the older form has
+    (" powermode            banana\n", drive.POWER_MODE_UNKNOWN, False),
+    (" powermode\n", drive.POWER_MODE_UNKNOWN, False),
+])
+def test_only_low_power_mode_is_low_power_and_the_mode_is_recorded_by_name(mode_line, mode, low):
+    assert drive.parse_power("Now drawing from 'AC Power'", pmset_g(mode_line)) == {"ac": True, "low_power": low, "power_mode": mode}
+
+
+def test_output_that_is_not_pmset_s_is_an_unknown_mode_and_not_low_power():
+    for garbage in ("", "pmset: command not found\n", "\x00\x01 powermodes 2 are fun\n", "powermode=1\n"):
+        assert drive.parse_power("", garbage) == {"ac": False, "low_power": False, "power_mode": drive.POWER_MODE_UNKNOWN}
+
+
+def test_a_laptop_on_mains_in_high_power_is_fit_to_measure(monkeypatch):
+    """The whole reading, as the wait sees it: the run of 12 Dec 2026 would have started at once."""
+    monkeypatch.setattr(drive, "IS_MAC", True)
+    monkeypatch.setattr(drive, "thermal", lambda: "nominal")
+    answers = {("pmset", "-g", "batt"): done("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged;\n"),
+               ("pmset", "-g"): done(PMSET_G_HIGH_POWER)}
+    fake_run(monkeypatch, lambda cmd, **k: answers[tuple(cmd)])
+    monkeypatch.setattr(drive.time, "sleep", never)
+    c = drive.wait_for_conditions()
+    assert c == {"ac": True, "low_power": False, "power_mode": drive.POWER_MODE_HIGH, "thermal": "nominal"}
+    assert drive.conditions_ok(c)
 
 
 @pytest.mark.parametrize("c, ok", [
@@ -806,15 +884,54 @@ def test_a_machine_is_fit_on_mains_out_of_low_power_and_cool(c, ok):
     assert bool(drive.conditions_ok(c)) is ok
 
 
-def test_waiting_for_conditions_announces_once_and_polls_until_fit(monkeypatch, capsys):
-    seen = iter([ON_BATTERY, {**NOMINAL, "thermal": "heavy"}, NOMINAL])
+def test_waiting_for_conditions_says_why_each_time_the_reason_changes_and_polls_until_fit(clock, monkeypatch, capsys):
+    hot = {**NOMINAL, "thermal": "heavy"}
+    seen = iter([ON_BATTERY, ON_BATTERY, hot, NOMINAL])
     monkeypatch.setattr(drive, "conditions", lambda: next(seen))
-    slept = []
-    monkeypatch.setattr(drive.time, "sleep", slept.append)
-    assert drive.wait_for_conditions() == NOMINAL
-    assert slept == [drive.CONDITION_POLL_S, drive.CONDITION_POLL_S]
-    out = capsys.readouterr().out
-    assert out == f"  waiting for AC power, no Low Power Mode, nominal thermals: now {ON_BATTERY}\n"
+    told = []
+    assert drive.wait_for_conditions(on_wait=told.append) == NOMINAL
+    assert clock.slept == [drive.CONDITION_POLL_S] * 3
+    limit = f"at most {drive.CONDITION_WAIT_LIMIT_S:.0f} s"
+    assert capsys.readouterr().out == (
+        f"  waiting for AC power, no Low Power Mode, nominal thermals ({limit}): on battery; now {ON_BATTERY}\n"
+        f"  waiting for AC power, no Low Power Mode, nominal thermals ({limit}): thermal state heavy; now {hot}\n")
+    assert told == [f"on battery ({limit})", f"thermal state heavy ({limit})"]
+
+
+def test_what_keeps_a_machine_from_being_fit_is_named_reading_by_reading():
+    assert drive.unfit_reasons(NOMINAL) == [] and drive.unfit_reasons({**NOMINAL, "thermal": "unmonitored"}) == []
+    assert drive.unfit_reasons({"ac": False, "low_power": True, "thermal": "unknown (no reader)"}) == [
+        "on battery", "Low Power Mode is on", "thermal state unknown (no reader)"]
+
+
+def test_a_wait_for_conditions_ends_the_run_at_its_limit_and_says_why(clock, monkeypatch, capsys):
+    """12 Dec 2026: with no limit a run sat for 4.5 hours on a reading that could not change by itself."""
+    low = {**NOMINAL, "low_power": True, "power_mode": drive.POWER_MODE_LOW}
+    monkeypatch.setattr(drive, "conditions", lambda: dict(low))
+    with pytest.raises(SystemExit) as stop:
+        drive.wait_for_conditions()
+    assert str(stop.value) == (f"CONDITIONS UNFIT: the run failed after waiting {drive.CONDITION_WAIT_LIMIT_S:.0f} s for AC power, "
+                               f"no Low Power Mode and nominal thermals: Low Power Mode is on; now {low}")
+    assert stop.value.code != 0                      # a message: Python exits 1 and prints it on stderr
+    # Polled until the limit and not past it; said once, because the reason never changed.
+    assert sum(clock.slept) == drive.CONDITION_WAIT_LIMIT_S and set(clock.slept) == {drive.CONDITION_POLL_S}
+    assert capsys.readouterr().out.count("waiting for AC power") == 1
+
+
+def test_the_wait_s_limit_can_be_set_and_a_machine_fit_in_time_is_not_failed(clock, monkeypatch):
+    seen = iter([ON_BATTERY, ON_BATTERY, NOMINAL])
+    monkeypatch.setattr(drive, "conditions", lambda: next(seen))
+    assert drive.wait_for_conditions(limit_s=3 * drive.CONDITION_POLL_S) == NOMINAL
+    monkeypatch.setattr(drive, "conditions", lambda: ON_BATTERY)
+    with pytest.raises(SystemExit, match="after waiting 60 s"):
+        drive.wait_for_conditions(limit_s=2 * drive.CONDITION_POLL_S)
+
+
+def test_the_wait_s_limit_is_the_default_unless_the_environment_names_another(monkeypatch):
+    monkeypatch.delenv(drive.CONDITION_WAIT_LIMIT_ENV, raising=False)
+    assert drive.condition_wait_limit_s() == drive.CONDITION_WAIT_LIMIT_S
+    monkeypatch.setenv(drive.CONDITION_WAIT_LIMIT_ENV, "90")
+    assert drive.condition_wait_limit_s() == 90.0
 
 
 def test_a_run_told_not_to_wait_takes_the_conditions_as_they_are(monkeypatch, capsys):

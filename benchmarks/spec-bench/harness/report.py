@@ -67,15 +67,19 @@ def totals(m: dict) -> dict:
     }
 
 
-def conditions_cell(c: dict) -> str:
+def conditions_cell(c: dict, start: dict | None = None) -> str:
+    """start: the story's conditions_start. Its power mode is named when the record has one (records from 12 Dec 2026,
+    macOS), so stories measured in Automatic and in High Power can be told apart."""
     # Re-derived from raw samples so runs recorded under the older "any non-nominal = degraded" rule read the same.
     bad = c.get("bad_samples", [])
     power = any(not b["ac"] or b["low_power"] for b in bad)
     n = c.get("samples") or 0
     share = sum(b["thermal"] not in ("nominal", "unmonitored") for b in bad) / n if n else 0.0
     fp = c.get("server_footprint_peak_gb")
+    mode = (start or {}).get("power_mode")
     return (("DEGRADED (power) " if power else "") + f"throttled {share:.0%}"
-            + (f", server peak {fp:.0f} GB" if fp else "") + (" SWAP-ABORT" if c.get("aborted_swap") else "") + (" MEMORY-ABORT" if c.get("aborted_memory") else ""))
+            + (f", server peak {fp:.0f} GB" if fp else "") + (f", power mode {mode}" if mode else "")
+            + (" SWAP-ABORT" if c.get("aborted_swap") else "") + (" MEMORY-ABORT" if c.get("aborted_memory") else ""))
 
 
 def status_cell(s: dict) -> str:
@@ -144,7 +148,7 @@ def summary(run: Path) -> str:
             f"{a.get('passed')}/{a.get('total')} | {'yes' if s['agent']['stalled'] else ''} | "
             f"{s['agent'].get('resumes', 0)} / {s['agent'].get('nudges', 0)}{' (ended in error)' if s['agent'].get('ended_in_error') else ''} | "
             f"{s['agent'].get('compactions', 0)} | {r.get('max_context', '—')} | "
-            f"{conditions_cell(s.get('conditions', {}))} |")
+            f"{conditions_cell(s.get('conditions', {}), s.get('conditions_start'))} |")
     lines += ["", f"**Totals:** {t['stories']} stories, {t['agent_minutes']:.0f} agent-minutes, "
               f"{t['requests']} requests, {t['prompt_tokens']:,} prompt / {t['completion_tokens']:,} completion tokens, "
               f"gate green {t['gate_green']}/{t['stories']}, final acceptance {t['accept_final']}, "

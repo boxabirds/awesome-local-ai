@@ -512,9 +512,37 @@ def test_pi_is_given_the_thinking_level_asked_for(loop, monkeypatch):
 @pytest.mark.parametrize("flag, waited", [((), True), (("--no-condition-wait",), False)])
 def test_a_story_waits_for_a_fit_machine_unless_told_not_to(loop, monkeypatch, flag, waited):
     asked = []
-    monkeypatch.setattr(drive, "wait_for_conditions", lambda wait=True: asked.append(wait) or dict(NOMINAL))
+    monkeypatch.setattr(drive, "wait_for_conditions", lambda wait=True, **k: asked.append(wait) or dict(NOMINAL))
     loop.main("--only", "1", *flag)
     assert asked == [waited]
+
+
+def test_a_story_waiting_for_the_machine_says_so_in_the_progress_file_and_runs_once_it_is_fit(loop, monkeypatch):
+    """12 Dec 2026: a run waited 4.5 hours with its story shown as pending; only the job log said why."""
+    limit = 600.0
+    seen = []
+
+    def wait(wait=True, limit_s=None, on_wait=None):
+        on_wait("Low Power Mode is on (at most 600 s)")
+        row = json.loads((loop.run / "progress.json").read_text())["stories"][0]
+        seen.append((limit_s, row["status"], row["waiting_for"], row["recent_activity"]))
+        return dict(NOMINAL)
+    monkeypatch.setattr(drive, "wait_for_conditions", wait)
+    loop.main("--only", "1", "--condition-wait-limit-s", str(limit))
+    assert seen == [(limit, drive.WAITING, "Low Power Mode is on (at most 600 s)",
+                     ["waiting for a fit machine: Low Power Mode is on (at most 600 s)"])]
+    assert [p["status"] for p in loop.metrics()["processed"]] == [drive.DONE]
+    assert "harness_faults" not in loop.metrics()["stories"]["1"]
+    done = json.loads((loop.run / "progress.json").read_text())["stories"][0]
+    assert done["status"] == drive.DONE and "waiting_for" not in done
+
+
+def test_the_wait_s_limit_is_the_harness_s_own_unless_one_is_given(loop, monkeypatch):
+    limits = []
+    monkeypatch.setattr(drive, "wait_for_conditions", lambda wait=True, limit_s=None, on_wait=None: limits.append(limit_s) or dict(NOMINAL))
+    monkeypatch.delenv(drive.CONDITION_WAIT_LIMIT_ENV, raising=False)
+    loop.main("--only", "1")
+    assert limits == [drive.CONDITION_WAIT_LIMIT_S]
 
 
 def test_only_narrows_the_stories_run_and_the_rest_stay_pending(loop):
