@@ -180,6 +180,13 @@
     "**tqLLM 3.1.0 on an RTX 4090: first configuration of its grid (Appendix A.2).** The same 44-configuration grid as the RTX 3090, still running. One caller, 32,768 window, drafter on, thinking off: reading 6,798 tok/s at 8K, writing 230, next turn 0.16 s, against 4,454, 175 and 0.21 s on the RTX 3090; qwen4_fast with both patches on the same card, its own file, read 11,287 and wrote 345 at 8K. At a fill of about 29K reading fell to 1,935 (15.2 s), a third of the RTX 3090's at that fill; its own log says why: on this card it has 2,456 MB free against 2,947 MB for a full context, so a long prompt borrows expert banks (18 banks, 7.5 GB, at 34K) and refills them after (4.3 s). The grid's reading-collapse rule then ended the 131,072 window at 34K. The grid now records what the server sends when a reply carries no text, for the empty replies near a full 131,072 window seen on every earlier tqLLM card",
     "Our grid on an RTX 4090, 12 Dec 2026 (first configuration); qwen4_fast's grid of 11 Dec on the same card"
    ]
+  },
+  {
+   "cells": [
+    "12 Dec 2026",
+    "**vLLM with the patched 24 GB recipe: first start on an RTX 3090, clean.** Our build of the recipe at `b76710d` (its 13 patches on the published vLLM image pinned by digest; vLLM 0.1.dev26393) with its makers' re-encoded GPTQ INT4 file (31.19 GiB), its settings as shipped except no server-wide reasoning effort: the model's own encoder refuses \"thinking off\" beside the shipped \"low\", which is how our grid asks every engine not to think [S the checkpoint's encoder]. Ready 3 min 43 s after the container started; a 504,721-token pool; the 491,520 limit accepted; 23.7 to 24.0 GB on the card, 20.7 GB pinned in system memory. **Answers right** before any speed was believed (three facts; every grid cell's answer check). A.17 cell (32K measuring window, 8K fill, one caller): reading 6,260, writing 215.9, next turn 0.17 s, the fastest reading of the seven setups [M 12 Dec]. Short prompts, greedy: code 392 to 413, prose 217 to 259 tok/s, against its makers' 370 to 378 and 225 to 235 on their card [M; D]. 1, 2, 4, 8 callers at an 8K fill: 216 / 396 / 638 / 789 in total. Its DFlash2 drafter had 47.4 % of drafted tokens accepted over the session, by vLLM's own counters [M]. Tool call worked although its new front end logs that the tool-choice option has no effect. Not measured: pictures, 16 callers, quality on dbench, windows past 32K (its grid is running). Folded into A.17, the field table, use cases, gaps and D8",
+    "Our first start and grid cells on an RTX 3090, 12 Dec 2026; the engine's log and counters; the recipe's README at `b76710d`"
+   ]
   }
  ]
 };

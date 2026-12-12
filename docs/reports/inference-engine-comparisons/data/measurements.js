@@ -2172,7 +2172,7 @@
 
   IEC.data.tables["m-3090-drafters"] = {
  "id": "m-3090-drafters",
- "title": "A.17 One caller with a drafter on an RTX 3090: one cell, six setups",
+ "title": "A.17 One caller with a drafter on an RTX 3090: one cell, seven setups",
  "columns": [
   "Engine, version, file",
   "Drafter",
@@ -2200,6 +2200,20 @@
    ],
    "engines": [
     "qwen4fast"
+   ]
+  },
+  {
+   "cells": [
+    "vLLM with the patched 24 GB recipe at `b76710d` (vLLM 0.1.dev26393, our build of its 13 patches), its makers' re-encoded GPTQ INT4 file, not the Unsloth file",
+    "DFlash2 (INT8), as shipped; KV 4-bit (`rtx_kv4`), one 505K-token pool for 16 sequences; request limit 491,520",
+    "6,260",
+    "215.9",
+    "0.17 s",
+    "23,924 MiB",
+    "12 Dec"
+   ],
+   "engines": [
+    "vllm"
    ]
   },
   {

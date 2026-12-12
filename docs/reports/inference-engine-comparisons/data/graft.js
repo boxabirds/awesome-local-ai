@@ -193,7 +193,7 @@
    "short": "Paged KV pool; one row window for all callers",
    "decision": "Concurrency: a paged KV pool with pages shared by content hash; continuous batched decode; one window of rows shared between callers and drafts; a fast path when one caller is active",
    "takenFrom": "llama.cpp (scaling), qwengine and Perence (paged pools), Strata (row window), Perence (one-caller fast path)",
-   "evidence": "llama.cpp 2.8 times at 8 callers [M]; qwengine and Perence unmeasured **Added 11 Dec:** Perence is now measured (DGX Spark, the grid, Appendix A.9): one caller writes 60 to 83 tok/s; per-caller writing falls to 7 to 35 at four callers and 7 to 10 at 32, and the answer check failed in 5 cells, all at 16 or 32 callers [M]. Its 613 tok/s at 32 callers holds for short prompts only [M]. qwengine is still unmeasured. Strata's main with the 64-row option and its pull request 9141, at 1 to 8 callers on an RTX 3090 with the drafter off: 8 callers still total less than 4 at 33K fills [M, Appendix A.10]; the request's 2,309 tok/s at 32 callers remains its makers' claim [D]",
+   "evidence": "llama.cpp 2.8 times at 8 callers [M]; qwengine and Perence unmeasured **Added 11 Dec:** Perence is now measured (DGX Spark, the grid, Appendix A.9): one caller writes 60 to 83 tok/s; per-caller writing falls to 7 to 35 at four callers and 7 to 10 at 32, and the answer check failed in 5 cells, all at 16 or 32 callers [M]. Its 613 tok/s at 32 callers holds for short prompts only [M]. qwengine is still unmeasured. Strata's main with the 64-row option and its pull request 9141, at 1 to 8 callers on an RTX 3090 with the drafter off: 8 callers still total less than 4 at 33K fills [M, Appendix A.10]; the request's 2,309 tok/s at 32 callers remains its makers' claim [D] **Added 12 Dec:** the patched 24 GB vLLM recipe is the first paged, shared pool measured on an RTX 3090 (a 505K-token pool in 4-bit, rotated KV, 16 sequences, its DFlash2 drafter shortening its drafts above 3 running requests [D]): at an 8K fill 1, 2, 4 and 8 callers wrote 216, 396, 638 and 789 tok/s in total, every answer check passed, no request was pre-empted; at a 29K fill 8 callers fell to 264, the last caller's first piece after 15.3 s, its reading queued behind the others' [M 12 Dec, A.17]. On the same card Strata with its drafter off gave 8 callers less than 4 (above). This supports the pool half of the decision on a 24 GB card; it says nothing yet about one window of rows shared with drafts",
    "conflictsWith": "D5: drafts and callers compete for rows",
    "openQuestion": "can one verify window be divided per caller, deep for a caller who is copying and shallow otherwise? Strata stops drafting at 2 callers [D]; its pull request 9141 (64-row window, batch-aware drafting) appears to attempt the division [D; I] (X7, X12)",
    "innovations": [
@@ -204,7 +204,8 @@
     "llamacpp",
     "qwengine",
     "perence",
-    "strata"
+    "strata",
+    "vllm"
    ],
    "experiments": [
     "X7",

@@ -612,7 +612,7 @@
     "DFlash2 drafter on [D]",
     "4-bit store with a 491,520-token request limit, or FP8 with 262,144 [D]",
     "Apache-2.0",
-    "repository read at `b76710d`, 11 Dec; not run. Its GPTQ INT4 file is 31.19 GiB, of which an 11.5 GB n-gram table stays in pinned host memory [M 11 Dec, model host API; D]. The weights are stored for rotated inputs, so only this recipe's patched build reads them correctly [D; S patch 0008]. Its makers call it \"not lossless\": the same top token as the original at 92.9 % of positions [D; theirs]"
+    "repository read at `b76710d`, 11 Dec; ~~not run~~ run 12 Dec on an RTX 3090: our build of the recipe loaded the file in 3 min 43 s, accepted the 491,520 limit with a 504,721-token pool in 23.7 GB of card memory, answered right, and read 6,260 / wrote 216 tok/s at an 8K fill with one caller [M 12 Dec, A.17]. Its GPTQ INT4 file is 31.19 GiB, of which an 11.5 GB n-gram table stays in pinned host memory [M 11 Dec, model host API; D]. The weights are stored for rotated inputs, so only this recipe's patched build reads them correctly [D; S patch 0008]. Its makers call it \"not lossless\": the same top token as the original at 92.9 % of positions [D; theirs]"
    ],
    "engines": [
     "vllm"

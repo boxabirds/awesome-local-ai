@@ -22,7 +22,7 @@
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     {
-     "t": "Strata's Balanced pack with DFlash2: 224 on a 4090 [D]; qwengine: 199 to 541 on a 48 GB Ampere card depending on the text [D] vLLM with a patched recipe for one 24 GB card: prose 225 to 235, code 370 to 378 tok/s on an RTX 3090 with a re-encoded 4-bit file its makers call not lossless [D; not run].",
+     "t": "Strata's Balanced pack with DFlash2: 224 on a 4090 [D]; qwengine: 199 to 541 on a 48 GB Ampere card depending on the text [D] vLLM with a patched recipe for one 24 GB card: prose 225 to 235, code 370 to 378 tok/s on an RTX 3090 with a re-encoded 4-bit file its makers call not lossless [D]; ours on an RTX 3090, short prompts, greedy: prose 217 to 259, code 392 to 413, and 789 tok/s in total for 8 callers at an 8K fill [M 12 Dec, A.17].",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     }
    ]

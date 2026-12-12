@@ -257,7 +257,7 @@
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     {
-     "t": "~~everything; the FP8 file fits only the Spark~~ (corrected 12 Dec: the FP8 file is 56.07 GiB, and 4-bit files for vLLM exist, one served by a patched recipe for a 24 GB card) everything. Stock vLLM waits on a build that serves the model and a DGX Spark; the patched recipe waits on a first start that checks its answers.",
+     "t": "~~everything; the FP8 file fits only the Spark~~ (corrected 12 Dec: the FP8 file is 56.07 GiB, and 4-bit files for vLLM exist, one served by a patched recipe for a 24 GB card) everything. Stock vLLM waits on a build that serves the model and a DGX Spark; ~~the patched recipe waits on a first start that checks its answers~~ (12 Dec: first start on an RTX 3090 clean, answers right, A.17; its grid of windows to 491,520 and 1 to 8 callers in progress). Its pictures, its 16-caller setting and its quality on dbench are not measured.",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     }
    ],
