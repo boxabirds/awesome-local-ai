@@ -613,8 +613,9 @@ Definitions the tools use:
 - **Valid:** not marked invalid in the annotation store (`runs.invalid`); the reason is read from the store.
 - **Score of record:** dbench's final re-score of the run: `passed/total` of
   `rescore/<version>/stories/<last story>/accept-summary.json`, where `<version>` is the one `finalize.json` names (the
-  run's own `pack_version` for a run finalised before `finalize.json` existed). Its new work is the headline of that
-  version's `per-story.md`. An owner's decision about how a run is scored (`finalize.json` `built_under.note`) is shown
+  run's own `pack_version` for a run finalised before `finalize.json` existed). It has no run-level new-work figure:
+  a final re-score usually scores only the last story, so its `per-story.md` "new work" is that story's alone; new work
+  is shown from the live line, labelled live. An owner's decision about how a run is scored (`finalize.json` `built_under.note`) is shown
   with it, labelled. A run with no final re-score has no score of record: it is left out of the record medians, never
   filled in with its live figure, and a comparison says so.
 - **Live figure:** the new-work and cumulative line of the run's `summary.md`, as the run printed it while it ran.

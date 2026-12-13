@@ -92,7 +92,8 @@ fn add_run(db: &mut Db, lake: &LakePaths, stack: &str, run: &str, state: &str, s
             let (p, t) = acc.split_once('/').unwrap();
             std::fs::write(sd.join("accept-summary.json"), json!({"passed": p.parse::<i64>().unwrap(), "total": t.parse::<i64>().unwrap()}).to_string()).unwrap();
         }
-        std::fs::write(rs.join("per-story.md"), summary_md("15/16", cum)).unwrap();
+        // A final re-score of the last story only: its "new work" is that story's, not the run's.
+        std::fs::write(rs.join("per-story.md"), summary_md("4/4", cum)).unwrap();
         std::fs::write(rs.join("rescore.json"), "{}").unwrap();
     }
     id
@@ -173,6 +174,8 @@ fn run_summary_reports_the_summary_line_as_written_and_the_score_of_record_besid
     // The score of record is the final re-score's last accept summary; the live line is beside it, labelled.
     assert_eq!((j["score_of_record"]["cumulative"].as_str(), j["score_of_record"]["last_story"].as_i64()), (Some("11/20"), Some(2)));
     assert_eq!(j["score_of_record"]["source"], format!("rescore/{RESCORE_VERSION}/stories/02/accept-summary.json"));
+    assert!(j["score_of_record"].get("new_work").is_none(), "a last-story re-score has no run-level new work");
+    assert!(!a.text.contains("4/4"), "{}", a.text);
     assert_eq!((j["live"]["new_work"].as_str(), j["live"]["cumulative"].as_str()), (Some("8/16"), Some("10/20")));
     assert_eq!(j["live_differs"], true);
     assert!(a.text.find("Score of record").unwrap() < a.text.find("Live (summary.md").unwrap(), "{}", a.text);

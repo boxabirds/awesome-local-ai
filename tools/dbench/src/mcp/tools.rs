@@ -299,6 +299,11 @@ fn round(x: Option<f64>, decimals: i32) -> Value {
     x.map(|v| json!((v * f).round() / f)).unwrap_or(Value::Null)
 }
 
+/// Seconds to the whole second.
+fn whole(x: Option<f64>) -> Value {
+    x.map(|v| json!(v.round() as i64)).unwrap_or(Value::Null)
+}
+
 fn or_dash(v: &Value) -> String {
     match v {
         Value::Null => "—".into(),
@@ -450,7 +455,7 @@ pub fn run_summary(conn: &Connection, lake: Option<&LakePaths>, args: &Value) ->
                 "story": story, "title": title, "status": status,
                 "accept": match (passed, total) { (Some(p), Some(t)) => json!(format!("{p}/{t}")), _ => Value::Null },
                 "live_new_work": line.map(|l| l.new_work.clone()), "live_cumulative": line.map(|l| l.cumulative.clone()),
-                "wall_s": round(wall, 0), "agent_s": round(agent_s, 0), "out_tok": out_tok, "calls": calls, "compactions": compactions,
+                "wall_s": whole(wall), "agent_s": whole(agent_s), "out_tok": out_tok, "calls": calls, "compactions": compactions,
                 "not_comparable": nc,
             })
         })
@@ -507,7 +512,7 @@ fn scores_json(recs: &RunRecords) -> Value {
     json!({
         "score_of_record": rec.map(|x| json!({
             "basis": "final re-score", "cumulative": x.cumulative.text(), "cumulative_pct": round(x.cumulative.pct(), PCT_DECIMALS),
-            "new_work": x.new_work.map(|f| f.text()), "version": x.version, "last_story": x.last_story,
+            "version": x.version, "last_story": x.last_story,
             "rescore": x.rescore, "finalize_score": x.finalize_score, "owner_decision": x.owner_decision, "source": x.source,
         })),
         "live": live.as_ref().map(|h| json!({
@@ -526,12 +531,11 @@ fn scores_text(s: &Value) -> String {
         out.push_str("Score of record: none (no final re-score in the lake).\n");
     } else {
         out.push_str(&format!(
-            "Score of record (final re-score, {}, after story {}): cumulative {} ({} %){}.\n",
+            "Score of record (final re-score, {}, after story {}): cumulative {} ({} %).\n",
             or_dash(&rec["version"]),
             or_dash(&rec["last_story"]),
             or_dash(&rec["cumulative"]),
-            or_dash(&rec["cumulative_pct"]),
-            rec["new_work"].as_str().map(|n| format!(", new work {n}")).unwrap_or_default()
+            or_dash(&rec["cumulative_pct"])
         ));
         if let Some(d) = rec["owner_decision"].as_str() {
             out.push_str(&format!("Owner decision: {d}.\n"));
@@ -654,7 +658,7 @@ fn series_groups(conn: &Connection, lake: Option<&LakePaths>, spec: &str, f: &Fi
         let mut row = json!({
             "run": r.run, "id": r.id, "node": r.node, "harness_release": r.harness_release, "state": r.state, "invalid": r.invalid,
             "cumulative": rec.map(|x| x.cumulative.text()), "cumulative_pct": round(rec.and_then(|x| x.cumulative.pct()), PCT_DECIMALS),
-            "new_work": rec.and_then(|x| x.new_work).map(|f| f.text()), "record_version": rec.map(|x| x.version.clone()),
+            "record_version": rec.map(|x| x.version.clone()),
             "owner_decision": rec.and_then(|x| x.owner_decision.clone()),
             "live_new_work": h.as_ref().map(|h| h.new_work.text()), "live_cumulative": h.as_ref().map(|h| h.cumulative.text()),
             "live_cumulative_pct": round(h.as_ref().and_then(|h| h.cumulative.pct()), PCT_DECIMALS),
@@ -743,9 +747,9 @@ pub fn series_summary(conn: &Connection, lake: Option<&LakePaths>, args: &Value)
         let rows: Vec<Vec<String>> = g
             .rows
             .iter()
-            .map(|r| ["run", "cumulative", "new_work", "live_cumulative", "live_new_work", "agent_hours", "effective_tok_s", "harness_release"].iter().map(|k| or_dash(&r[*k])).collect())
+            .map(|r| ["run", "cumulative", "live_cumulative", "live_new_work", "agent_hours", "effective_tok_s", "harness_release"].iter().map(|k| or_dash(&r[*k])).collect())
             .collect();
-        text.push_str(&table(&["run", "cum (record)", "new work (record)", "cum (live)", "new work (live)", "agent h", "eff tok/s", "harness"], &rows));
+        text.push_str(&table(&["run", "cum (record)", "cum (live)", "new work (live)", "agent h", "eff tok/s", "harness"], &rows));
         for r in &g.rows {
             if let Some(d) = r["owner_decision"].as_str() {
                 text.push_str(&format!("owner decision on {}: {d}\n", or_dash(&r["run"])));

@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 pub const SUMMARY_FILE: &str = "summary.md";
 pub const FINALIZE_FILE: &str = "finalize.json";
 pub const RESCORE_DIR: &str = "rescore";
-pub const RESCORE_SUMMARY_FILE: &str = "per-story.md";
 pub const ACCEPT_SUMMARY_FILE: &str = "accept-summary.json";
 /// The table header of a summary's per-story results, as `summarise.py` writes it (a re-score's adds a Flaky column).
 const PER_STORY_HEADER: &str = "| Story | New work | Regressions | Repairs | Cumulative |";
@@ -132,15 +131,14 @@ pub struct RunRecords {
 
 /// The score of record: dbench's final re-score of the run, `rescore/<version>/stories/<last>/accept-summary.json`
 /// (the cumulative held-out result after the last story), under the version `finalize.json` names. The live figure
-/// (summary.md) is what the run saw while it ran; this is what it is scored at.
+/// (summary.md) is what the run saw while it ran; this is what it is scored at. It has no run-level new-work figure: a
+/// final re-score usually scores only the last story, so its per-story.md "new work" is that story's alone.
 #[derive(Debug, Clone, Serialize)]
 pub struct ScoreOfRecord {
     pub version: String,
     /// The last story re-scored (the highest story folder under the version).
     pub last_story: i64,
     pub cumulative: Fraction,
-    /// The re-score's own new-work figure, from its per-story.md line, when there is one.
-    pub new_work: Option<Fraction>,
     /// finalize.json's `rescore` (done, flagged, failed, skipped) and `score`, as written.
     pub rescore: Option<String>,
     pub finalize_score: Option<String>,
@@ -180,16 +178,10 @@ fn score_of_record(dir: &Path, run_pack_version: Option<&str>) -> Result<Option<
     let acc: Value = serde_json::from_str(&text).map_err(|_| format!("{source} is not JSON"))?;
     let n = |k: &str| acc.get(k).and_then(Value::as_i64);
     let (Some(passed), Some(total)) = (n("passed"), n("total")) else { return Err(format!("{source} has no passed/total")) };
-    let new_work = read_text(dir, &format!("{RESCORE_DIR}/{version}/{RESCORE_SUMMARY_FILE}"))
-        .ok()
-        .flatten()
-        .and_then(|t| parse_summary(&t).headline)
-        .map(|h| h.new_work);
     Ok(Some(ScoreOfRecord {
         version,
         last_story: last,
         cumulative: Fraction { passed, total },
-        new_work,
         rescore: fs("rescore"),
         finalize_score: fs("score"),
         owner_decision: finalize.as_ref().and_then(|f| f.pointer("/built_under/note")).and_then(Value::as_str).map(String::from),
