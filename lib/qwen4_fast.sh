@@ -90,7 +90,21 @@ SAFE_KV_TYPES="${SAFE_KV_TYPES:-$Q4F_KV_MODES}"
 Q4F_BUILD_DEFAULT="${Q4F_BUILD:-$Q4F_BUILD_FALLBACK}"
 
 # The Dockerfile and what it copies in. Every file here is part of the tag.
-Q4F_CONTEXT_DIR="${Q4F_CONTEXT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/runtime/qwen4_fast}"
+#
+# Q4F_AS_TESTED=<name> uses instead a build folder kept exactly as a benchmark
+# series ran it, runtime/qwen4_fast/as-tested/<name>/ (its README says which
+# series and how it differs from the current one). Its tag is then the one the
+# series' records name (run.json, install_manifest.Q4F_IMAGE). It is set at
+# install, with Q4F_BUILD_IMAGE=1 to build it; the install remembers the tag.
+# It may not be combined with Q4F_CONTEXT_DIR (_q4f_check_context refuses).
+Q4F_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+Q4F_AS_TESTED_DIR="${Q4F_LIB_DIR}/runtime/qwen4_fast/as-tested"
+Q4F_AS_TESTED="${Q4F_AS_TESTED:-}"
+Q4F_CONTEXT_DIR_GIVEN="${Q4F_CONTEXT_DIR:-}"
+if [[ -n "$Q4F_AS_TESTED" && -z "$Q4F_CONTEXT_DIR_GIVEN" ]]; then
+  Q4F_CONTEXT_DIR="${Q4F_AS_TESTED_DIR}/${Q4F_AS_TESTED}"
+fi
+Q4F_CONTEXT_DIR="${Q4F_CONTEXT_DIR:-${Q4F_LIB_DIR}/runtime/qwen4_fast}"
 Q4F_CONTEXT_FILES="Dockerfile entrypoint.sh prefix-cache.patch prefix-cache-aligned.patch thinking-budget.patch"
 Q4F_IMAGE_REPO="${Q4F_IMAGE_REPO:-awesome-local-ai/qwen4_fast}"
 Q4F_TAG_HASH_LEN=12
@@ -183,12 +197,27 @@ q4f_min_host_cuda() {
 # Called before q4f_image_tag, outside any $( ), so a refusal is seen.
 _q4f_check_context() {
   local f
+  if [[ -n "$Q4F_AS_TESTED" ]]; then
+    [[ -z "$Q4F_CONTEXT_DIR_GIVEN" ]] \
+      || err "Set Q4F_AS_TESTED or Q4F_CONTEXT_DIR, not both: they each name the build folder."
+    [[ "$Q4F_AS_TESTED" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && -f "${Q4F_CONTEXT_DIR}/Dockerfile" ]] \
+      || err "Q4F_AS_TESTED='${Q4F_AS_TESTED}' is not a kept build. Kept builds: $(_q4f_as_tested_names)"
+  fi
   for f in $Q4F_CONTEXT_FILES; do
     [[ -f "${Q4F_CONTEXT_DIR}/${f}" ]] || err "The qwen4_fast build folder is missing ${f} (${Q4F_CONTEXT_DIR})."
   done
   [[ "$(q4f_dockerfile_arg REPO_COMMIT)" =~ ^[0-9a-f]{40}$ ]] \
     || err "The qwen4_fast Dockerfile does not pin REPO_COMMIT to a full commit."
   [[ -n "$(q4f_dockerfile_arg RELEASE)" ]] || err "The qwen4_fast Dockerfile names no RELEASE."
+}
+
+# The names Q4F_AS_TESTED takes: the folders under as-tested/ with a Dockerfile.
+_q4f_as_tested_names() {
+  local d names=""
+  for d in "$Q4F_AS_TESTED_DIR"/*/; do
+    [[ -f "${d}Dockerfile" ]] && names="${names:+$names }$(basename "$d")"
+  done
+  echo "${names:-none}"
 }
 
 # <repo>:<release>-<commit, shortened>-<hash of the build folder, shortened>.

@@ -41,6 +41,39 @@ ENGINE BUILDS                                   Q4F_BUILD=<name>
   A run's record shows which build served it (engine_settings.engine_build).
   Only 'release' was measured for the profile table.
 
+THE BUILD THE BENCHMARK SERIES RAN                Q4F_AS_TESTED=<name>
+  The Vidi series v2-q4f031think12k (five runs, RTX 4090, Dec 2026;
+  benchmarks/README.md here) ran an image built from an EARLIER build
+  folder than today's: before the drafter-ring fix in
+  prefix-cache-aligned.patch and the edge-case fix in
+  thinking-budget.patch. That folder is kept unchanged as
+      lib/runtime/qwen4_fast/as-tested/0.3.1-cache-think1/
+  (its README: each file's SHA-256 and what differs). Build and install it:
+      Q4F_AS_TESTED=0.3.1-cache-think1 Q4F_BUILD_IMAGE=1 \
+        ./install-qwen-4-35b-a3b-ubuntu-nvidia4090-qwen4_fast-think-pi.sh
+  Its tag, awesome-local-ai/qwen4_fast:v0.3.1-719172b8bff4-5a5e3adcc782,
+  is the one the series' run.json files name. Without Q4F_AS_TESTED you
+  get today's folder: a different engine, so runs on it are a new series.
+
+RERUN AND RESCORE THE SERIES
+  1. Build and install as above (weights: see WEIGHTS; pinned revision
+     and SHA-256 in config.sh).
+  2. pi 1.9.0, the version the series recorded.
+  3. The held-out tests are PRIVATE (benchmarks/vidi/README.md): ask the
+     repository's owner for access to the private repository, clone it
+     next to this one, run benchmarks/spec-bench/harness/setup-node.sh,
+     then:
+       benchmarks/spec-bench/harness/run.sh qwen4-35b-a3b-q4f-think \
+         --scope canvas --run-id <id>
+  4. The harness scores each story as it goes and re-scores the final
+     build at the end; compare finalize.json 'score' and summary.md with
+     the table in benchmarks/README.md.
+  Without that access you cannot score against the v2 suite: the harness
+  falls back to the old public v1 suite, whose scores do not compare.
+  The image is not published, and a rebuild is not byte-identical (see
+  the as-tested README). r1 to r4 ran harness-v2026.11.08.1, r5
+  harness-v2026.12.12.1; run.sh runs your checkout's harness.
+
 WEIGHTS
   Default: Unsloth's two-part UD-IQ4_XS GGUF (unsloth/Qwen4-35B-A3B-GGUF,
   pinned to a commit), 29.8 GiB. The installer uses the files where they

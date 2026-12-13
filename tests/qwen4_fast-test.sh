@@ -75,6 +75,48 @@ assert_ok "every file the Dockerfile copies in is part of the tag" bash -c "
   done"
 
 echo
+echo "build folders kept as a series ran them (as-tested/)"
+AS_TESTED_DIR="$CTX_DIR/as-tested"
+AS_TESTED_NAME="0.3.1-cache-think1"
+AS_TESTED_TAG="awesome-local-ai/qwen4_fast:v0.3.1-719172b8bff4-5a5e3adcc782"   # install_manifest.Q4F_IMAGE of its runs
+AS_TESTED_SERIES="$REPO_ROOT/combinations/$THINK/benchmarks/vidi"
+as_tested() { # env... -- the build folder and tag the launcher settles on, in a clean shell
+  env -u Q4F_CONTEXT_DIR -u Q4F_AS_TESTED "$@" bash -c "
+    set -euo pipefail
+    . '$REPO_ROOT/lib/common.sh'; . '$REPO_ROOT/lib/qwen4_fast.sh'
+    _q4f_check_context; echo \"\$Q4F_CONTEXT_DIR\"; q4f_image_tag" 2>/dev/null
+}
+for d in "$AS_TESTED_DIR"/*/; do
+  name="$(basename "$d")"
+  assert_ok "as-tested/$name has a README" test -f "$d/README.md"
+  for f in $Q4F_CONTEXT_FILES; do
+    listed="$(sed -nE "s/^\| \`${f//./\\.}\` \| \`([0-9a-f]{64})\` \|$/\1/p" "$d/README.md")"
+    assert_eq "as-tested/$name/$f is the file its README lists" "$listed" "$(sha256_of "$d/$f")"
+  done
+  assert_ok "as-tested/$name holds only the build files and its README" bash -c "
+    [[ \"\$(cd '$d' && ls -A | sort | tr '\n' ' ')\" == \"\$(printf '%s\n' README.md $Q4F_CONTEXT_FILES | sort | tr '\n' ' ')\" ]]"
+done
+assert_eq "Q4F_AS_TESTED=$AS_TESTED_NAME builds from that folder, under the tag its series' records name" \
+  "$(printf '%s\n%s' "$AS_TESTED_DIR/$AS_TESTED_NAME" "$AS_TESTED_TAG")" "$(as_tested Q4F_AS_TESTED="$AS_TESTED_NAME")"
+assert_ok "...and the README says so" grep -qF "$AS_TESTED_TAG" "$AS_TESTED_DIR/$AS_TESTED_NAME/README.md"
+assert_ok "...and it is not the current folder's tag" test "$(as_tested Q4F_AS_TESTED="$AS_TESTED_NAME" | tail -n 1)" != "$TAG"
+AS_TESTED_RUNS=5
+assert_eq "the series' $AS_TESTED_RUNS runs are published" "$AS_TESTED_RUNS" \
+  "$(find "$AS_TESTED_SERIES" -mindepth 2 -maxdepth 2 -path '*/v2-q4f031think12k-r*/run.json' | wc -l | tr -d ' ')"
+for r in "$AS_TESTED_SERIES"/v2-q4f031think12k-r*/; do
+  assert_eq "$(basename "$r")'s record names the as-tested tag" "$AS_TESTED_TAG" \
+    "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["identity"]["install_manifest"]["Q4F_IMAGE"])' "$r/run.json")"
+done
+assert_eq "without Q4F_AS_TESTED the current folder is used" "$(printf '%s\n%s' "$CTX_DIR" "$TAG")" "$(as_tested)"
+assert_fails "an unknown kept build is refused" as_tested Q4F_AS_TESTED=no-such-build
+assert_fails "a name that climbs out of as-tested/ is refused" as_tested Q4F_AS_TESTED=../qwen4_fast
+assert_fails "Q4F_AS_TESTED with Q4F_CONTEXT_DIR is refused" \
+  as_tested Q4F_AS_TESTED="$AS_TESTED_NAME" Q4F_CONTEXT_DIR="$CTX_DIR"
+assert_ok "the refusal lists the kept builds" bash -c "
+  env -u Q4F_CONTEXT_DIR Q4F_AS_TESTED=no-such-build bash -c \". '$REPO_ROOT/lib/common.sh'; . '$REPO_ROOT/lib/qwen4_fast.sh'; _q4f_check_context\" 2>&1 \
+    | grep -qF '$AS_TESTED_NAME'"
+
+echo
 echo "ensure_backend: an install does not compile"
 mkdir -p "$WORK/bin"
 # The stub has an image once IMAGE_PRESENT=1 says so, or once a build or a pull has "made" one.
@@ -123,6 +165,10 @@ assert_ok "...with docker build -t <tag> <the build folder>" \
 assert_fails "a failed build stops the install" ensure IMAGE_PRESENT=0 Q4F_BUILD_IMAGE=1 BUILD_RC=1
 ensure IMAGE_PRESENT=1 Q4F_BUILD_IMAGE=1 >/dev/null
 assert_fails "an image that is already there is not rebuilt, even when asked" built
+assert_eq "Q4F_AS_TESTED with Q4F_BUILD_IMAGE=1 builds the kept folder under its own tag" \
+  "$AS_TESTED_TAG" "$(ensure IMAGE_PRESENT=0 Q4F_BUILD_IMAGE=1 Q4F_AS_TESTED="$AS_TESTED_NAME")"
+assert_ok "...with docker build -t <its tag> <the kept folder>" \
+  grep -qxF "CALL build -t $AS_TESTED_TAG $AS_TESTED_DIR/$AS_TESTED_NAME" "$WORK/docker.log"
 
 assert_eq "a published image named by digest is pulled, and is what the launcher will run" \
   "$DIGEST_REF" "$(ensure IMAGE_PRESENT=0 Q4F_IMAGE_REF="$DIGEST_REF")"

@@ -256,7 +256,11 @@ and the Qwen4 combinations are covered by `tests/mtplx-test.sh` against stubs on
   `Q4F_IMAGE` if that is set in the installer's environment, else under the deterministic tag
   `awesome-local-ai/qwen4_fast:<release>-<commit>-<hash>`, where the hash covers the five files of
   `lib/runtime/qwen4_fast/` (a `Dockerfile`, `entrypoint.sh`, two patches to the engine and one to its
-  server); (2) the published image a
+  server). With `Q4F_AS_TESTED=<name>` in the installer's environment (from 12 Dec 2026) that folder is
+  `lib/runtime/qwen4_fast/as-tested/<name>/` instead: the five files kept unchanged as a benchmark series
+  ran them, with a README listing their SHA-256s (checked by `tests/qwen4_fast-test.sh`), so the tag is the
+  one the series' `run.json` names. An unknown name, or one given with `Q4F_CONTEXT_DIR`, is refused;
+  (2) the published image a
   combination names by digest in `Q4F_IMAGE_REF` (empty in every combination today), pulled; (3) only when
   the installer is run with `Q4F_BUILD_IMAGE=1`, `docker build` of that folder under the deterministic tag,
   which compiles the engine. Otherwise the install stops and lists these ways. Whichever way, the image must
