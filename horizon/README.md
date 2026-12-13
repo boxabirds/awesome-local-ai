@@ -125,4 +125,9 @@ At each review, re-read every note that is not adopted or eliminated: follow its
 | [Self-hosted Bitwarden for agent credentials](bitwarden-agent-credentials.md) | open question | CPU-only server | credentials injected into an agent's action with approval; vendor's description from search results only |
 | [Langfuse](langfuse.md) | open question | CPU-only server | self-hosted tracing for agents outside the harness; MIT core; telemetry on by default; resource needs unchecked |
 | [Déjà View (DVLT)](dvlt.md) | open question | RTX 4090, RTX 3090 | NVIDIA's 117M-parameter 3D reconstruction from images; research-only weights; no task for it here yet |
+| [mosshi](mosshi.md) | open question | every machine on the tailnet | ssh replacement for agent sessions: UDP over Tailscale, resumes after laptop sleep or reboot, exactly-once delivery proved in Lean 4; two days old; README only |
+| [Qwen oQ6E](qwen-oq6e.md) | on the horizon | not established | owner-reported 13 Dec; nothing checked beyond the name |
+| [PHOTON (Fujitsu)](photon-fujitsu.md) | on the horizon | not established | owner-reported 13 Dec: a large cut in prefill compute; source unchecked |
+| [More experts, faster?](more-experts-faster.md) | open question | SGLang on NVIDIA | owner's hypothesis 13 Dec: k=16 at low effort, no rescale, NVFP4-class weights on SGLang; measure tok/s and tokens per task |
+| [BigMoE](bigmoe.md) | on the horizon | not established | owner-reported 13 Dec: an inference-tuning tool for big MoE models; source unchecked |
 | Swift 1.5 Qwen3.8-27B (llama.cpp) | adopted | RTX 4090 | [combination](../combinations/qwen/3.8-swift-1.5/27b/ubuntu/nvidia4090/llamacpp-pi/README.md) |
