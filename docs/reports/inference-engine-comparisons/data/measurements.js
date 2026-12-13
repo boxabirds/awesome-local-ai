@@ -2288,4 +2288,247 @@
   }
  ]
 };
+  IEC.data.tables["m-metal4-claims"] = {
+ "id": "m-metal4-claims",
+ "title": "A.18 qwen4-metal4: its makers' figures and the conditions they give (M5 Max, 128 GB)",
+ "columns": [
+  "Their line",
+  "Their figure",
+  "Conditions they give",
+  "Beside our grid"
+ ],
+ "evidence": {
+  "tag": "D",
+  "note": "Stated by its makers in README and `COMPARISON.md` at `76923b3`; not measured by us. Every figure is greedy (temperature 0, seed 42), 256-token replies, prompt cache off [S `scripts/benchmark.py`]"
+ },
+ "rows": [
+  {
+   "cells": [
+    "Stage 5: 4-bit with DFlash2 (a commit before the release)",
+    "257.2 tok/s median decode, 317.5 peak, 471.2 coding peak; 15/16 on their 16-task gate",
+    "HTTP, display idle",
+    "the README's headline, but **not the pinned release**; short prompts, greedy"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "Stage 6 release: 4-bit with DFlash2 and the 2-branch tree verify",
+    "316.6 tok/s median and 327.5 peak in its CLI; 127.2 median and 324.8 peak over HTTP; 398.4 coding peak in the CLI",
+    "CLI: `qwen4-metal4 bench`, a 128-token prompt and 256 generated. HTTP: with a desktop renderer holding about 40 % of the GPU",
+    "the release's own HTTP median is half its CLI median; they attribute the gap to the renderer [D]"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "Stage 6: surgical Mixed-Q3 (116 of 120 routed-expert projections at 3 bits, 14.49 GB) with DFlash2",
+    "228.2 tok/s CLI median, 348.6 HTTP peak, 536.4 HTTP coding peak at 86 % acceptance; 15/16",
+    "under the same renderer load; back to back with the 4-bit line",
+    "queued here after the 4-bit grid, the drafter line only"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "Stage 5: quality-gated Mixed-Q3 (gate and up at 3 bits, 15.62 GB) with DFlash2",
+    "234.6 tok/s HTTP median, 507.8 coding peak; 15/16",
+    "under renderer load",
+    "not the setting the release's launcher makes"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "Stage 4B: 4-bit, no drafter",
+    "182.2 tok/s HTTP median; reading 2,619 tok/s at a 4K prompt and 2,431 at 12K",
+    "HTTP, display idle",
+    "their only plain HTTP figure without load; their longest prompt is 24K (the retrieval task)"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "\"4x Conc\"",
+    "205.6 tok/s (Stage 5), 120.6 (Stage 6, under load)",
+    "four requests at once",
+    "its server answers one request at a time [S `server.cpp:1154`], so this is four requests queued [I: from the lock]"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  }
+ ]
+};
+
+  IEC.data.tables["m-m5-same-cell"] = {
+ "id": "m-m5-same-cell",
+ "title": "A.19 One caller, the same cells on the M5 Max (128 GB): a 131K window at fills of 8.3K, 33.7K and 127K",
+ "columns": [
+  "Engine, version, file, drafter",
+  "Date, power mode, thermal state",
+  "Read tok/s at 8.3K / 33.7K / 127K",
+  "Write tok/s per caller at 8.3K / 33.7K / 127K",
+  "Next turn at 8.3K / 33.7K / 127K",
+  "How it differs"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "the grid's conditions (head of Appendix A): one caller, one sample per cell, thinking off, prose at temperature 1. Writing is per caller: tokens after the first over the time from the first to the last, so the wait for the first piece is not in it. The thermal state is the grid's own reading at each cell. Same Mac in every row"
+ },
+ "rows": [
+  {
+   "cells": [
+    {
+     "t": "qwen4-metal4 `76923b3`, mlx-community 4-bit, RadixArk's DFlash2 (its makers' default line)",
+     "st": "not-measured",
+     "note": "Queued on 13 Dec behind a benchmark series; nothing has run."
+    },
+    {
+     "t": "",
+     "st": "not-measured"
+    },
+    {
+     "t": "",
+     "st": "not-measured"
+    },
+    {
+     "t": "",
+     "st": "not-measured"
+    },
+    {
+     "t": "",
+     "st": "not-measured"
+    },
+    "the same weight file as oMLX and splash; the same drafter file as splash's row; KV 8-bit; sampled, where its makers' figures are greedy"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    {
+     "t": "qwen4-metal4 `76923b3`, mlx-community 4-bit, no drafter (its plain line)",
+     "st": "not-measured",
+     "note": "Queued on 13 Dec behind a benchmark series; nothing has run."
+    },
+    {
+     "t": "",
+     "st": "not-measured"
+    },
+    {
+     "t": "",
+     "st": "not-measured"
+    },
+    {
+     "t": "",
+     "st": "not-measured"
+    },
+    {
+     "t": "",
+     "st": "not-measured"
+    },
+    "the row to read the drafter's effect against, and to set beside oMLX (the same file, no drafter)"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "MTPLX 3.0.1, its makers' \"Optimized Quality\" pack (8-bit body), its own block drafter (`--speculation auto`)",
+    "12 Dec; High Power mode; not slowed at 8.3K and 33.7K, thermal moderate at 127K",
+    "5,173 / 4,648 / 4,305",
+    "114 / 120 / 116",
+    "0.15 / 0.19 / 0.38 s",
+    "another weight file (an 8-bit body) and drafter; turbo profile, session cache off"
+   ],
+   "engines": [
+    "mtplx"
+   ]
+  },
+  {
+   "cells": [
+    "MTPLX 3.0.1, a Swift fine-tune packed by MTPLX's converter, the same drafting",
+    "12 Dec; High Power mode; not slowed at 8.3K and 33.7K, thermal heavy at 127K",
+    "5,050 / 4,511 / 4,261",
+    "106 / 122 / 105",
+    "0.21 / 0.24 / 0.36 s",
+    "a fine-tune of the model, not the base"
+   ],
+   "engines": [
+    "mtplx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.5, mlx-community 4-bit, no drafter",
+    "9 Dec; power mode not recorded; not slowed",
+    "4,916 / 4,830 / 4,002 at 138K",
+    "164 / 152 / 128 at 138K",
+    "0.28 / 0.53 / 0.88 s at 138K",
+    "no window setting (its 262,144-token grid), so the third fill is 138K; no drafter; four days earlier"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "sushi 1.9.3, its own STQ 4 bpw pack, its MTP draft layer, 8-bit KV",
+    "10 Dec; power mode not recorded; thermal heavy in every cell",
+    "5,025 / 3,197 / 2,844",
+    "125 / 99 / 111",
+    "0.45 / 0.49 / 0.80 s",
+    "another weight file and drafter; held back for heat"
+   ],
+   "engines": [
+    "sushi"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, RadixArk's DFlash2 (the previous release's draft)",
+    "12 Dec; High Power mode; not slowed",
+    {
+     "t": "5,432 / 4,470 at 29.4K / not measured",
+     "marks": [
+      {
+       "st": "not-measured",
+       "what": "the 127K fill",
+       "basis": "Its first start ran a 32K window only."
+      }
+     ]
+    },
+    {
+     "t": "202 / 189 at 29.4K / not measured",
+     "marks": [
+      {
+       "st": "not-measured",
+       "what": "the 127K fill",
+       "basis": "Its first start ran a 32K window only."
+      }
+     ]
+    },
+    "0.05 / 0.05 s at 29.4K / not measured",
+    "a 32K window, so 29.4K stands for 33.7K; the same file and drafter file as qwen4-metal4's default line"
+   ],
+   "engines": [
+    "splash"
+   ]
+  }
+ ]
+};
 })(typeof globalThis !== 'undefined' ? (globalThis.IEC = globalThis.IEC || {}) : (this.IEC = this.IEC || {}));

@@ -14,7 +14,8 @@
       { node: 'qwengine', text: '67 commits, since 4 Dec 2026', tag: 'S', src: 'GitHub API, 11 Dec 2026' },
       { node: 'x-mlx', text: 'accelerator matmul added Nov 2025', tag: 'S', src: 'MLX `backend/metal/matmul.cpp`' },
       { node: 'tqllm', text: 'repository created 2 Oct 2026; 3.1.0 released 11 Dec 2026', tag: 'M', src: 'repository host API, 12 Dec 2026' },
-      { node: 'splash', text: 'repository created 18 Sep 2026; 1.8.0 released 9 Dec 2026', tag: 'M', src: 'repository host API, 12 Dec 2026' }
+      { node: 'splash', text: 'repository created 18 Sep 2026; 1.8.0 released 9 Dec 2026', tag: 'M', src: 'repository host API, 12 Dec 2026' },
+      { node: 'qwen4metal4', text: 'repository created 12 Dec 2026; no releases; last commit 11 Dec 2026 (US time)', tag: 'M', src: 'repository host API and the commit log, 13 Dec 2026' }
     ],
     /* step: the stage of the build-up animation at which the lane appears */
     lanes: [
@@ -52,6 +53,8 @@
       { id: 'mtplx', lane: 'mac', x: 500, y: 608 },
       { id: 'sushi', lane: 'mac', x: 700, y: 578 },
       { id: 'splash', lane: 'mac', x: 900, y: 548, note: 'Read from its documents and notices at 1.8.0; one first start on an M5 Max on 12 Dec (Appendix A.15, A.16). Not a fork [M repository host API]. Whether it runs on MLX was not read: it loads MLX checkpoints and has its own Metal runtime [D README].' },
+      { id: 'qwen4metal4', lane: 'mac', x: 700, y: 620, w: 120, note: 'Read from its documents and parts of its source at `76923b3`, 13 Dec; nothing run yet. Not a fork on the repository host [M repository host API]; its own notice says the runtime is adapted from mometal [D].' },
+      { id: 'x-mometal', lane: 'mac', x: 290, y: 620, w: 110, kind: 'outside', name: 'mometal', note: 'A C++ / Objective-C++ / Metal runtime for several models, MIT. qwen4-metal4 adapts its runtime, safetensors loader, radix KV cache, DFlash2 code and HTTP server [D qwen4-metal4 `THIRD_PARTY_NOTICES.md`]. Not read here.' },
       { id: 'x-mlx-server', lane: 'mac', x: 900, y: 608, kind: 'outside', name: 'an MLX server', note: 'sushi is a detached fork of an MLX server [S sushi `NOTICE:150-273`]. Not named in the report.' }
     ],
     /* The line STYLE (dash) and the letter say what kind of link it is. The line WEIGHT says how much was taken
@@ -107,7 +110,10 @@
       { from: 'strata', to: 'tqllm', type: 'idea', amount: 1, step: 5, via: [700, 90], tags: ['S'], src: 'tqLLM credits Strata for the idea of launching the quantised kernels directly per expert group from the prefill path; no code [S tqLLM `NOTICE`, `third_party/ggml_mmq/NOTICE`]. It also lists Strata among its comparison baselines [D `docs/CREDITS.md`]' },
       { from: 'splash', to: 'tqllm', type: 'idea', amount: 1, step: 5, via: [728, 432], tags: ['S'], src: 'tqLLM\'s Mac build reimplements Splash\'s staged prefill tile (weights dequantised once per threadgroup, one `matmul2d` per simdgroup per step) for its own 4-bit layout; credited as an idea, no code [S tqLLM `NOTICE` at v3.1.0]' },
       { from: 'omlx', to: 'splash', type: 'kernels', amount: 1, step: 3, bend: -10, tags: ['S'], src: 'The schedule of Splash\'s int8-activation prefill kernel is adapted from one oMLX kernel [S Splash `THIRD_PARTY_NOTICES` at 1.8.0]' },
-      { from: 'llamacpp', to: 'splash', type: 'format', amount: 2, step: 3, via: [590, 478], tags: ['S'], src: 'Splash\'s quantisation tables are ggml\'s, and its GGUF decoding and the kernels built on it follow ggml\'s Metal dequantisation and matrix-multiply code [S Splash `THIRD_PARTY_NOTICES` at 1.8.0]' }
+      { from: 'llamacpp', to: 'splash', type: 'format', amount: 2, step: 3, via: [590, 478], tags: ['S'], src: 'Splash\'s quantisation tables are ggml\'s, and its GGUF decoding and the kernels built on it follow ggml\'s Metal dequantisation and matrix-multiply code [S Splash `THIRD_PARTY_NOTICES` at 1.8.0]' },
+      { from: 'x-mometal', to: 'qwen4metal4', type: 'started', amount: 3, step: 3, via: [495, 646], tags: ['S', 'D'], src: 'qwen4-metal4\'s `LICENSE` carries mometal\'s copyright line and `metal4_engine/LICENSE` keeps mometal\'s MIT text [S at `76923b3`]; its notice lists the runtime, loader, radix KV cache, DFlash2 code and server as adapted from mometal, and its own additions as the Metal 4 kernels, the 3-bit expert path and the tree verify [D `THIRD_PARTY_NOTICES.md`]. Shared commit history was not checked' },
+      { from: 'splash', to: 'qwen4metal4', type: 'artifact', amount: 1, step: 5, both: true, tags: ['D', 'M'], src: 'Both read the mlx-community 4-bit file and RadixArk\'s DFlash2 drafter: qwen4-metal4 by its README [D]; splash so in our first start [M 12 Dec]' },
+      { from: 'omlx', to: 'qwen4metal4', type: 'bench', amount: 1, step: 5, via: [600, 600], tags: ['D'], src: 'qwen4-metal4 measured itself against oMLX 0.8.6rc1, MLX, llama.cpp and mometal on its makers\' M5 Max [D `COMPARISON.md`]; no code from oMLX, MLX or llama.cpp is in the engine [S file list]' }
     ],
     /* Things the section states that are not edges. */
     notes: [

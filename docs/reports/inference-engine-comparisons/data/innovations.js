@@ -873,6 +873,11 @@
     "e": "splash",
     "tag": "M",
     "note": "a DFlash2 draft per model family [D]; run 12 Dec with the previous release's draft: acceptance 0.336 over the session, 4.9 to 5.1 tokens a cycle on code, 2.5 on prose (Appendix A.16)"
+   },
+   {
+    "e": "qwen4metal4",
+    "tag": "S",
+    "note": "RadixArk's DFlash2 with a 2-branch tree for greedy requests only; a sampled request verifies one chain by rejection sampling [S `qwen4_spec.mm:793-990`]. Not run yet"
    }
   ],
   "novelty": {
@@ -1139,6 +1144,11 @@
     "e": "splash",
     "tag": "D",
     "note": "`docs/internals.md`; run once on 12 Dec (Appendix A.16), the kernels not inspected"
+   },
+   {
+    "e": "qwen4metal4",
+    "tag": "D",
+    "note": "double-buffered `matmul2d` prefill kernels for MoE, hyper-connections and dense projections, with a Metal 3 fallback [D README and notices at `76923b3`]; compiled at run time with Metal language 4.0 where no offline toolchain is installed [S `metal_ctx.mm`]; the kernels not read"
    }
   ],
   "novelty": {

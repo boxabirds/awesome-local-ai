@@ -229,6 +229,13 @@
     "**Section 7.4: what a thinking budget cuts at effort xhigh, on later agent turns.** 30 later turns of agent conversations, rebuilt exactly as the client sent them, two models, no budget: thinking ran to 80,856 tokens; a 12,000-token budget would cut 19 to 29 of 90 replies per model, the client's 32,768-token reply limit 8 to 12; the budget cutting fewer than 1 in 20 was about 57,500 (base model) and 36,500 (fine-tune). qwen4_fast rendered xhigh for all 180 prompts.",
     "Our measurement on an RTX 5090 laptop, 13 Dec 2026: 180 seeded replies, 262,144 window; the server's log and its chat template"
    ]
+  },
+  {
+   "cells": [
+    "13 Dec 2026",
+    "**qwen4-metal4 added: one model's Metal 4 engine, derived from mometal; read, not yet run.** A C++20 / Objective-C++ / Metal engine for this model only (repository created 12 Dec, no releases; read at `76923b3`). MIT, with mometal's MIT notice kept; the repository host shows no licence because of that added line [S; I]. Its runtime, loader, radix KV cache, DFlash2 code and server are adapted from mometal; its own work is Metal 4 `matmul2d` prefill kernels with a Metal 3 fallback, 3-bit routed-expert kernels with a converter, a fused router top-K, a 2-branch tree verify for greedy requests, and a streak-adaptive draft length [D notices]. It answers one request at a time [S]. \"Lossless\" means exact-match acceptance when greedy and rejection sampling when sampled, not bit-identity with the plain path [S; D]. Its headline 257 tok/s is a pre-release stage over idle HTTP; the release itself measured 316.6 in its CLI and 127.2 over HTTP under a loaded GPU; all greedy, short prompts (Appendix A.18) [D]. A.19 sets out the cells it will be measured in beside MTPLX, oMLX, sushi and splash; its rows are pending. Holder added to the `matmul2d` and block-drafter-tree cards; lineage: a node, mometal as an outside node, three edges",
+    "Its repository at `76923b3`, read 13 Dec 2026; the repository host API"
+   ]
   }
  ]
 };

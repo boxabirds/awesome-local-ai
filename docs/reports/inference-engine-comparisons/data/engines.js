@@ -101,6 +101,11 @@
   "group": "mac"
  },
  {
+  "id": "qwen4metal4",
+  "name": "qwen4-metal4",
+  "group": "mac"
+ },
+ {
   "id": "uzu",
   "name": "uzu",
   "group": "standalone"
@@ -550,6 +555,27 @@
     "splash"
    ],
    "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "**qwen4-metal4**",
+    "this one model on Apple silicon, as fast as the M5's matrix unit allows: its own Metal 4 kernels on a runtime taken from mometal [D README and `THIRD_PARTY_NOTICES.md` at `76923b3`]",
+    "C++20, Objective-C++, Metal; Python for launching and for its weight converter [S]",
+    "Metal 4 `matmul2d` kernels on an M5, a Metal 3 fallback for M1 to M4 that its makers parity-tested but did not benchmark [D README]. Its Neural Engine prefill path is skipped on an M5 by default [S `src/core/runtime.mm:80-88`]. Shaders are compiled from source at first start when the Metal offline toolchain is absent [S `CMakeLists.txt:170-172`]",
+    "one request at a time: a single lock serialises every request's model access [S `src/server/server.cpp:1154`]. Its makers' \"4x concurrency\" figures are four requests queued through that one stream [I: from the lock]",
+    "RadixArk's DFlash2 drafter (the drafting code adapted from mometal), a streak-adaptive draft length, prompt lookup on by default, and a 2-branch tree verify for greedy requests only. Greedy: a draft is kept only if it equals the target's argmax; sampled: rejection sampling against the drafter's own distribution [S `qwen4_spec.mm:793-990`, `sampler.cpp:686-832`]. Not bit-identical to the plain path: its own tree-verify parity test reports differences of 5e-5 to 1.9e-4 [D README]",
+    "8-bit by default (`--kv-bits`), paged and grown as used up to a 1,048,576-token default window (`--max-seq`); radix KV cache and RAM snapshots from mometal; disk prefix cache only when a folder is given [S `qwen4.hpp:235-242`, `prefix_cache.hpp`]",
+    "MIT, with mometal's MIT notice kept (the repository host reports no licence because of the added line [I])",
+    {
+     "t": "documents and parts of the source read at `76923b3` on 13 Dec [S/D]; build, first start and grid on the M5 Max queued, nothing measured yet",
+     "st": "not-measured",
+     "note": "Queued behind a benchmark series on the same Mac; nothing has run."
+    }
+   ],
+   "engines": [
+    "qwen4metal4"
+   ],
+   "folded": "reading of 13 Dec 2026, folded in on 13 Dec"
   },
   {
    "cells": [

@@ -238,6 +238,24 @@
   },
   {
    "cells": [
+    "qwen4-metal4",
+    {
+     "t": "the kernels; the Mixed-Q3 converter beyond its header and options; the drafting loop beyond the acceptance rule; its tests beyond their registration; mometal itself",
+     "st": "pending"
+    },
+    {
+     "t": "everything: build, CTest, a first start (greedy repeatability, drafter against plain) and the grid on the M5 Max are queued; quality (no dbench run)",
+     "st": "not-measured",
+     "note": "Queued on 13 Dec behind a benchmark series; nothing has run."
+    }
+   ],
+   "engines": [
+    "qwen4metal4"
+   ],
+   "folded": "reading of 13 Dec 2026, folded in on 13 Dec"
+  },
+  {
+   "cells": [
     "uzu",
     {
      "t": "everything beyond file names",

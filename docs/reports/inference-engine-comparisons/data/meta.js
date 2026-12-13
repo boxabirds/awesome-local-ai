@@ -391,6 +391,21 @@
   },
   {
    "cells": [
+    "qwen4-metal4",
+    "`filliptm/qwen4-35b-a3b-metal-inference`",
+    "`76923b3` (11 Dec 2026; the repository has no releases and was created 12 Dec): README, `COMPARISON.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `metal4_engine/README.md`, `scripts/launch.py`; the request settings of `scripts/benchmark.py` and `scripts/eval_quality.py`; in the source, the option parser, the server's request lock, the context default, the drafter acceptance rule, where it writes, and how its shaders are built. Not read: the kernels",
+    {
+     "t": "not yet: a build, a first start and the grid on the M5 Max are queued [13 Dec]",
+     "st": "not-measured"
+    }
+   ],
+   "engines": [
+    "qwen4metal4"
+   ],
+   "folded": "reading of 13 Dec 2026, folded in on 13 Dec"
+  },
+  {
+   "cells": [
     "uzu",
     "`trymirai/uzu`",
     "0.7.13 (`d1876f74`), file names only",

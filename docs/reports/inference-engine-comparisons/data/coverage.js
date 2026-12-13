@@ -16,7 +16,7 @@
       { id: 'concurrency', label: 'Concurrency model', from: [{ table: 'field', cols: [4] }, { table: 'concurrency', cols: [7] }], href: '#3-5-concurrency' },
       { id: 'thinking', label: 'Thinking control', from: [{ table: 'thinking', cols: [1, 2, 3] }], href: '#thinking-control' },
       { id: 'goals', label: 'Goals', from: [{ table: 'goals' }], href: '#3-4-driving-goals' },
-      { id: 'speed', label: 'Speed, measured', measured: ['m-3090', 'm-4090', 'm-5090', 'm-spark', 'm-m5', 'm-3090-drafters'], href: '#appendix-a' },
+      { id: 'speed', label: 'Speed, measured', measured: ['m-3090', 'm-4090', 'm-5090', 'm-spark', 'm-m5', 'm-3090-drafters', 'm-m5-same-cell'], href: '#appendix-a' },
       { id: 'quality', label: 'Quality, measured', quality: true, href: '#quality' }
     ]
   };
