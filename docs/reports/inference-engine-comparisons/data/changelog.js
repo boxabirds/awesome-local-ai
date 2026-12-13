@@ -219,6 +219,13 @@
   {
    "cells": [
     "13 Dec 2026",
+    "**qwengine builds for an RTX 3090 class card; it has not yet run on one.** Built from main `7c5b43aa` (it has no releases) with its makers' `ampere-sm86` preset on CUDA 13.0.1 and CMake 3.28 (its makers' own installer uses CUDA 13.4 and CMake 4.4, for sm_120a), in about three minutes of compile; the build fetches nothing but the source, its third-party code being vendored [M, the build log]. Its ten test programs were compiled and not run: they need a GPU. What its README adds to section 2 for older cards: the routed experts run as W4A16 (NVFP4 weights decoded in software on Ampere, which has no FP4 or FP8 conversion instructions; activations in BF16), and on a 24 GB card the model and its DFlash2 drafter take about 21.2 GiB, with the input embedding table moved to host RAM when headroom falls under 4 GiB [D README at `7c5b43aa`]. Its NVFP4 checkpoint with a drafter is a separate download of over 44 GiB, not taken",
+    "Our image build, 13 Dec 2026; qwengine's README at `7c5b43aa`"
+   ]
+  },
+  {
+   "cells": [
+    "13 Dec 2026",
     "**Section 7.4: what a thinking budget cuts at effort xhigh, on later agent turns.** 30 later turns of agent conversations, rebuilt exactly as the client sent them, two models, no budget: thinking ran to 80,856 tokens; a 12,000-token budget would cut 19 to 29 of 90 replies per model, the client's 32,768-token reply limit 8 to 12; the budget cutting fewer than 1 in 20 was about 57,500 (base model) and 36,500 (fine-tune). qwen4_fast rendered xhigh for all 180 prompts.",
     "Our measurement on an RTX 5090 laptop, 13 Dec 2026: 180 seeded replies, 262,144 window; the server's log and its chat template"
    ]

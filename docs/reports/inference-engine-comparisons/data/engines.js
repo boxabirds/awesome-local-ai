@@ -336,7 +336,7 @@
     "MTP, tree MTP, DFlash2, lookup, auto [S `types.h:44-51`]",
     "K8V8, K8V4, BF16; 64-token pages shared by hash; host checkpoints [S `page_pool.h:3-14`]",
     "Apache-2.0",
-    "source read; not yet measured"
+    "source read; built for sm_86 (RTX 3090 class) on 13 Dec 2026 with its makers' preset, not yet run on a card [M, build only]"
    ],
    "engines": [
     "qwengine"
