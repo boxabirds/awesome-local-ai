@@ -100,11 +100,13 @@
             stories: [[6, 0, 0, 6], [8, 0, 0, 18], [6, 0, 1, 25], [4, 0, 0, 29], [5, 0, 0, 34], [8, 0, 1, 43], [7, 0, 0, 50], [6, 0, 0, 56], [8, 0, 0, 64], [5, 0, 0, 69], [3, 0, 0, 72]] },
           { id: 'run 3', state: 'done', note: 'new work 63 of 71, cumulative 71 of 75, 0 regressions, 4 repairs',
             stories: [[6, 0, 0, 6], [6, 0, 0, 16], [5, 0, 2, 23], [4, 0, 0, 27], [4, 0, 1, 32], [8, 0, 1, 41], [7, 0, 0, 48], [6, 0, 0, 54], [8, 0, 0, 62], [5, 0, 0, 67], [4, 0, 0, 71]] },
-          { id: 'run 4', state: 'running', note: 'started 12 Dec; no story scored yet' },
-          { id: 'run 5', state: 'queued' }
+          { id: 'run 4', state: 'done', note: 'new work 64 of 71, cumulative 69 of 75, 0 regressions, 1 repair',
+            stories: [[6, 0, 0, 6], [9, 0, 0, 19], [5, 0, 1, 25], [4, 0, 0, 29], [5, 0, 0, 34], [8, 0, 0, 42], [7, 0, 0, 49], [4, 0, 0, 53], [8, 0, 0, 61], [5, 0, 0, 66], [3, 0, 0, 69]] },
+          { id: 'run 5', state: 'done', note: 'new work 63 of 71, cumulative 67 of 75; ran under the next harness release (harness-v2026.12.12.1)',
+            stories: [[6, 0, 0, 6], [10, 0, 0, 20], [5, 0, 0, 25], [4, 0, 0, 29], [5, 0, 0, 34], [8, 0, 0, 42], [6, 0, 0, 48], [6, 0, 0, 54], [8, 0, 0, 62], [1, 0, 0, 63], [4, 0, 0, 67]] }
         ],
         notes: [
-          'Series in progress, 3 of 5 complete: run 4 started on 12 Dec, run 5 is queued [M 12 Dec, each run\'s own summary].',
+          'Series complete, 5 of 5 [M 12 Dec, each run\'s own summary]. Runs 4 and 5: new work 64 and 63 of 71, cumulative 69 and 67 of 75. Score of record (the final build re-scored at the pack\'s tag, finalize.json), runs 1 to 5: 71, 74, 72, 70, 68 of 75. The budget ended thinking 46, 45, 81, 13 and 10 times (the server\'s log). Records published with the combination; the build is kept as lib/runtime/qwen4_fast/as-tested/0.3.1-cache-think1.',
           'Story 2, lost in every run of the series without the budget, scored 8, 8 and 6 of 10 new work.',
           'Each run from its own summary: run 1 new work 66 of 71, cumulative 70 of 75; run 2 new work 66 of 71, cumulative 72 of 75; run 3 new work 63 of 71, cumulative 71 of 75. Without the budget the two finished runs scored new work 57 and 51 of 71, cumulative 69 and 64 of 75.',
           'No agent-work speed pair (decode and whole request) is recorded here for this series, so it has no point in the speed figure.'

@@ -201,6 +201,13 @@
     "**Section 7.4: qwen4_fast honours a request's reasoning effort, and what that means for a thinking budget.** With the owner's thinking-budget server, a request naming `reasoning_effort` xhigh is rendered at xhigh whatever the server's default: the prompt count the server logs equals the chat template rendered at xhigh, one token more than at high or low, for every request we could match (177 of 180) on the base model and the fine-tune. With no budget and the whole window as the reply limit, neither model's thinking came near any budget on short coding, maths and first agent turns (largest 3,176 tokens), so such prompts cannot size a budget; the replies a budget cuts are later agent turns.",
     "Our measurement on an RTX 5090 laptop, 12 Dec 2026: 180 seeded replies, two models, temperature 1.0; the server's log and its chat template"
    ]
+  },
+  {
+   "cells": [
+    "13 Dec 2026",
+    "**qwen4_fast's build is reproducible to one file name, and the first dbench series can be rerun by others.** The build folder the five-run Vidi series on an RTX 4090 ran (release 0.3.1 with our prompt-cache and thinking-budget patches, before the later drafter-ring and budget edge-case fixes) is kept unchanged in the repository (`lib/runtime/qwen4_fast/as-tested/0.3.1-cache-think1/`). Built again from it with an empty build cache, its three nvcc-compiled engines differ from the originals by 1 or 2 bytes each, all inside nvcc's temporary file name in the symbol table (it holds the compiler's process id); with that name put back they are identical byte for byte [M]. What a later rebuild can still change: the server's Python packages and the CUDA base images are not pinned by version or digest. The series' records are published beside the combination. **Section 6A: the series is complete.** Runs 4 and 5 added from their own summaries (new work 64 and 63 of 71, cumulative 69 and 67 of 75; run 5 under the next harness release), with each run's score of record (71, 74, 72, 70, 68 of 75) and how often the budget ended thinking (46, 45, 81, 13, 10). No other table changes: the rebuild is about rebuilding, not about how the engine works",
+    "Our rebuild on a build machine, 12 to 13 Dec 2026, compared with the series' image byte by byte"
+   ]
   }
  ]
 };
