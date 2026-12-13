@@ -24,8 +24,9 @@ TC="qwen/4-thinkingcap/35b-a3b/ubuntu/nvidia4090/qwen4_fast-pi"   # a fine-tune:
 THINK="qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-think-pi"       # the 4090 combination with a thinking budget
 XHIGH="qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-think-xhigh-pi" # ...the same at reasoning effort xhigh, fixed
 SWIFT="qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-think-swift-pi" # ...and a fine-tune beside it: two-part GGUF, no pack
-COMBOS="qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-pi qwen/4/35b-a3b/ubuntu/nvidia3090/qwen4_fast-pi $TC $THINK $XHIGH $SWIFT"
-NO_PACK=" $TC $SWIFT "               # fine-tunes: the engine's makers publish a pack of the base model only
+SWIFT3090="qwen/4/35b-a3b/ubuntu/nvidia3090/qwen4_fast-think-swift-pi" # the same fine-tune on an RTX 3090
+COMBOS="qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-pi qwen/4/35b-a3b/ubuntu/nvidia3090/qwen4_fast-pi $TC $THINK $XHIGH $SWIFT $SWIFT3090"
+NO_PACK=" $TC $SWIFT $SWIFT3090 "               # fine-tunes: the engine's makers publish a pack of the base model only
 ONE_FILE_GGUF=" $TC "
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
@@ -351,7 +352,7 @@ for c in $COMBOS; do
   assert_ok "$c: its root installer exists and is executable" test -x "$root"
   assert_ok "$c: its root installer points at it" grep -qxF "COMBINATION=\"$c\"" "$root"
 done
-assert_eq "the six installs have different ids" "6" "$(printf '%s' "$ids" | sort -u | grep -c .)"
+assert_eq "every combination's install has its own id" "$(wc -w <<<"$COMBOS" | tr -d ' ')" "$(printf '%s' "$ids" | sort -u | grep -c .)"
 
 echo
 echo "the thinking-budget combination"
@@ -416,7 +417,29 @@ assert_eq "swift: its settings differ from the base model's xhigh combination's 
 assert_eq "swift: its profiles are the base model's rows, marked as the base model's figures" \
   "$(grep -v '^#' "$REPO_ROOT/combinations/$XHIGH/profiles.tsv" | sed 's/|MEASURED-/|MEASURED-BASE-/')" \
   "$(grep -v '^#' "$REPO_ROOT/combinations/$SWIFT/profiles.tsv")"
-for c in "$XHIGH" "$SWIFT"; do
+echo
+echo "the Swift fine-tune on an RTX 3090: the RTX 4090's Swift combination with the card's figures"
+swift3090() { bash -c ". '$REPO_ROOT/combinations/$SWIFT3090/config.sh'; $1"; }
+BASE3090_TSV="$REPO_ROOT/combinations/qwen/4/35b-a3b/ubuntu/nvidia3090/qwen4_fast-pi/profiles.tsv"
+assert_eq "swift3090: its install id" "swift-qwen4-35b-a3b-q4f-think-3090" "$(swift3090 'echo $INSTALL_ID')"
+assert_eq "swift3090: its effort is xhigh, and fixed (Swift is valid at xhigh only)" "xhigh xhigh" \
+  "$(swift3090 'echo $REASONING_EFFORT_DEFAULT $Q4F_FIXED_EFFORT')"
+assert_eq "swift3090: its settings differ from the RTX 4090's Swift combination's in the install id only" \
+  "INSTALL_ID" \
+  "$(diff <(settings "$REPO_ROOT/combinations/$SWIFT/config.sh") <(settings "$REPO_ROOT/combinations/$SWIFT3090/config.sh") \
+       | sed -nE 's/^[<>] ([A-Z0-9_]+)=.*/\1/p' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+assert_eq "swift3090: its profiles are the RTX 3090 base combination's rows, marked as the base model's figures" \
+  "$(grep -v '^#' "$BASE3090_TSV" | sed 's/|MEASURED-/|MEASURED-BASE-/')" \
+  "$(grep -v '^#' "$REPO_ROOT/combinations/$SWIFT3090/profiles.tsv")"
+assert_eq "swift3090: its profiles have the RTX 4090 Swift combination's names, windows, stores and modes" \
+  "$(grep -v '^#' "$REPO_ROOT/combinations/$SWIFT/profiles.tsv" | cut -d'|' -f1-4)" \
+  "$(grep -v '^#' "$REPO_ROOT/combinations/$SWIFT3090/profiles.tsv" | cut -d'|' -f1-4)"
+assert_ok "swift3090: its installer points at it" \
+  grep -qxF 'COMBINATION="'"$SWIFT3090"'"' "$REPO_ROOT/install-qwen-4-35b-a3b-ubuntu-nvidia3090-qwen4_fast-think-swift-pi.sh"
+assert_ok "swift3090: its help names its own command" grep -q 'swift-qwen4-35b-a3b-q4f-think-3090-server' "$REPO_ROOT/combinations/$SWIFT3090/help.txt"
+assert_fails "swift3090: its help names the RTX 4090 install's command" \
+  grep -qE 'swift-qwen4-35b-a3b-q4f-think-server' "$REPO_ROOT/combinations/$SWIFT3090/help.txt"
+for c in "$XHIGH" "$SWIFT" "$SWIFT3090"; do
   assert_fails "$c: no placeholder is left in it" grep -rq --exclude-dir=benchmarks '@@' "$REPO_ROOT/combinations/$c"
   assert_fails "$c: its help names no other install's command" grep -qE '(^|[^-])qwen4-35b-a3b-q4f-think-server' "$REPO_ROOT/combinations/$c/help.txt"
 done
@@ -752,6 +775,22 @@ assert_ok "part 2 is the file beside it" has_pair -e "GGUF_PART2=/models/IQ4_XS/
 assert_fails "no separate table is mounted"                    grep -q ':/table:ro' "$ARGV"
 assert_ok "its container has its own name"                     has_pair --name swift-qwen4-35b-a3b-q4f-think-39999
 assert_fails "the base model's file is not what it serves"     grep -q 'unsloth' "$ARGV"
+
+echo
+echo "launcher: the Swift fine-tune at xhigh on an RTX 3090"
+make_install "$SWIFT3090"
+assert_ok "the manifest carries the fixed effort" grep -qxF "Q4F_FIXED_EFFORT=xhigh" "$FAKE_HOME/.local/share/x/install.env"
+rm -f "$ARGV"; launch REASONING_EFFORT=low
+assert_ok "effort xhigh, whatever the harness passed"          has_pair --reasoning-effort xhigh
+assert_fails "...and low is not passed as well"                has_pair --reasoning-effort low
+assert_ok "the RTX 4090 Swift arm's budget"                    has_pair --thinking-budget "$WANT_BUDGET"
+assert_ok "the build is cachealign"                            has_pair --build cachealign
+assert_ok "coding: --max-seq 131072, int8, hybrid" bash -c "grep -qx 131072 '$ARGV' && grep -qx int8 '$ARGV' && grep -qx hybrid '$ARGV'"
+assert_ok "part 1 is the fine-tune's"  has_pair -e "GGUF_PART1=/models/IQ4_XS/Swift-Qwen4-35B-A3B-IQ4_XS-00001-of-00002.gguf"
+assert_ok "its container has its own name"                     has_pair --name swift-qwen4-35b-a3b-q4f-think-3090-39999
+assert_fails "the base model's file is not what it serves"     grep -q 'unsloth' "$ARGV"
+rm -f "$ARGV"; launch REASONING_EFFORT=default
+assert_ok "'default' from a caller: still xhigh"               has_pair --reasoning-effort xhigh
 
 echo
 echo "launcher: RTX 3090 combination"
