@@ -244,9 +244,9 @@
      "st": "pending"
     },
     {
-     "t": "everything: build, CTest, a first start (greedy repeatability, drafter against plain) and the grid on the M5 Max are queued; quality (no dbench run)",
+     "t": "quality (no dbench run); more than one caller (it answers one request at a time); more than one sample per cell. Measured 13 Dec: build, CTest, first start and the grid of all three lines to 1M on the M5 Max (A.19, A.20)",
      "st": "not-measured",
-     "note": "Queued on 13 Dec behind a benchmark series; nothing has run."
+     "note": "Speed grid done 13 Dec; no dbench series queued."
     }
    ],
    "engines": [

@@ -356,8 +356,11 @@
 <p>Every figure here is its makers', none is ours. Their table mixes a pre-release stage with the release, its command-line benchmark with HTTP, and an idle GPU with one about 40 % busy; the last column says which is which. All of it is greedy decoding of short prompts.</p>
 <div class="tbl" id="t-m-metal4-claims" data-table="m-metal4-claims"></div>
 <h3 id="a-19-m5-same-cell">A.19 One caller, the same cells on the M5 Max <span class="folded-tag">added 13 Dec</span></h3>
-<p>qwen4-metal4 in the same cells as the other Mac engines (its default line measured 13 Dec; its plain line pending): one caller, a 131K window, fills of 8.3K, 33.7K and 127K. Read the second and last columns before comparing two rows: weight files, drafters, dates, power mode and thermal state differ. qwen4-metal4's default line reads the same weight file as oMLX and splash, and the same drafter file as splash.</p>
+<p>qwen4-metal4 in the same cells as the other Mac engines (its default line, plain line and Mixed-Q3 line measured 13 Dec): one caller, a 131K window, fills of 8.3K, 33.7K and 127K. Read the second and last columns before comparing two rows: weight files, drafters, dates, power mode and thermal state differ. qwen4-metal4's default line reads the same weight file as oMLX and splash, and the same drafter file as splash.</p>
 <div class="tbl" id="t-m-m5-same-cell" data-table="m-m5-same-cell"></div>
+<h3 id="a-20-m5-long-window">A.20 One caller, a 1M window on the M5 Max <span class="folded-tag">added 13 Dec</span></h3>
+<p>qwen4-metal4's three lines at every fill of a 1,048,576-token window, beside the two other Mac engines that have a one-caller row at that window. All three qwen4-metal4 lines passed every window from 8K to 1M (108 cells); MTPLX failed its last fill. Its reading stays near 2,400 tok/s to 138K and falls to about 1,750 at 1.02M; the others start near twice that and fall towards it, so the gap closes as the fill grows. Its next turn stays under a third of a second at every fill to 1.02M but one (0.51 s, plain line, 278K).</p>
+<div class="tbl" id="t-m-m5-long-window" data-table="m-m5-long-window"></div>
 <p>The dbench quality series are in section 6A, not here: they have their own data file.</p>
 </section>
 <section id="changelog">

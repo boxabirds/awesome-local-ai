@@ -2405,28 +2405,25 @@
   },
   {
    "cells": [
-    {
-     "t": "qwen4-metal4 `76923b3`, mlx-community 4-bit, no drafter (its plain line)",
-     "st": "not-measured",
-     "note": "Its grid runs on 13 Dec after the drafter line's, bounded to 4 hours of work; not yet measured at this cell."
-    },
-    {
-     "t": "",
-     "st": "not-measured"
-    },
-    {
-     "t": "",
-     "st": "not-measured"
-    },
-    {
-     "t": "",
-     "st": "not-measured"
-    },
-    {
-     "t": "",
-     "st": "not-measured"
-    },
-    "the row to read the drafter's effect against, and to set beside oMLX (the same file, no drafter)"
+    "qwen4-metal4 `76923b3`, mlx-community 4-bit, no drafter (its plain line: `--no-dflash --mtp off`)",
+    "13 Dec; High Power mode; thermal heavy in every cell (run after the drafter line's 1M window)",
+    "2,380 / 2,440 / 2,388",
+    "170 / 167 / 163",
+    "0.05 / 0.07 / 0.09 s",
+    "the same file as oMLX, both without a drafter: writes faster than oMLX (164 / 152 / 128 at 138K, four days earlier) and reads at about half. Against its own drafter line: the drafter adds 42 / 33 / 11 tok/s writing, about 24 % / 20 % / 7 %, one sample each"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4-metal4 `76923b3`, Mixed-Q3 made on the node from the same 4-bit file by its makers' converter (116 routed-expert projections at 3 bits; 32.15 GB of shards became 28.26 GB), RadixArk's DFlash2",
+    "13 Dec; High Power mode; thermal moderate at 8.3K, heavy at 33.7K and 127K",
+    "2,734 / 2,490 / 2,335",
+    "213 / 217 / 197",
+    "0.05 / 0.06 / 0.08 s",
+    "its makers' Mixed-Q3 line (A.18), drafter line only. Against the 4-bit drafter line in the same cells: writing +1 / +17 / +23 tok/s, reading level; one sample each, so a difference under about 10 % is not shown to be real. Quality of the 3-bit file not measured here"
    ],
    "engines": [
     "qwen4metal4"
@@ -2513,6 +2510,120 @@
    ],
    "engines": [
     "splash"
+   ]
+  }
+ ]
+};
+  IEC.data.tables["m-m5-long-window"] = {
+ "id": "m-m5-long-window",
+ "title": "A.20 One caller, a 1,048,576 window on the M5 Max (128 GB): every fill, read tok/s / write tok/s per caller / next turn s",
+ "columns": [
+  "Engine, version, file, drafter",
+  "Date, power mode, thermal state",
+  "8.3K",
+  "16.7K",
+  "33.7K",
+  "68.6K",
+  "138K",
+  "278K",
+  "565K",
+  "1.02M",
+  "Notes"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "the grid's conditions (head of Appendix A): one caller, one sample per cell, thinking off, prose at temperature 1, the window set to 1,048,576 and the fills raised until one fails. Writing is per caller, as in A.19. Same Mac in every row; dates, files and drafters differ"
+ },
+ "rows": [
+  {
+   "cells": [
+    "qwen4-metal4 `76923b3`, mlx-community 4-bit, RadixArk's DFlash2 (its makers' default line)",
+    "13 Dec; High Power; thermal heavy in every cell",
+    "2,426 / 196 / 0.05",
+    "2,413 / 273 / 0.05",
+    "2,486 / 216 / 0.07",
+    "2,446 / 182 / 0.07",
+    "2,396 / 194 / 0.08",
+    "2,277 / 191 / 0.10",
+    "2,053 / 186 / 0.20",
+    "1,766 / 177 / 0.21",
+    "every fill passed. 273 at 16.7K is one sample well above its neighbours (the request's own rate was 185): treat it as an outlier. Every window from 8K to 1M passed on this line too, 36 cells"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4-metal4 `76923b3`, mlx-community 4-bit, no drafter (its plain line)",
+    "13 Dec; High Power; thermal heavy in every cell",
+    "2,370 / 170 / 0.06",
+    "2,385 / 169 / 0.07",
+    "2,417 / 168 / 0.07",
+    "2,422 / 166 / 0.07",
+    "2,376 / 162 / 0.08",
+    "2,255 / 156 / 0.51",
+    "2,038 / 146 / 0.15",
+    "1,756 / 134 / 0.27",
+    "every fill and every window passed, 36 cells. At 1.02M the request took about four times its streaming time (whole-request rate 32.6 tok/s against 134 while streaming); the same gap appears once at 68.6K in the 262K window and at 504K in the 524K window. Cause not looked at"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "qwen4-metal4 `76923b3`, Mixed-Q3 made on the node from the same 4-bit file (its makers' converter), RadixArk's DFlash2",
+    "13 Dec; High Power; thermal heavy in every cell",
+    "2,365 / 205 / 0.05",
+    "2,357 / 222 / 0.05",
+    "2,393 / 202 / 0.07",
+    "2,390 / 209 / 0.08",
+    "2,344 / 214 / 0.11",
+    "2,228 / 192 / 0.11",
+    "2,010 / 194 / 0.19",
+    "1,733 / 168 / 0.30",
+    "every fill and every window passed, 36 cells. Against the 4-bit drafter line: writing from 6 % below to 15 % above (above at five of the eight fills, below at 33.7K and 1.02M; 16.7K is the 4-bit line's outlier), so no writing gain is shown from one sample each; reading 2 to 4 % below at every fill"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ]
+  },
+  {
+   "cells": [
+    "MTPLX 3.0.1, its makers' Optimized-Quality pack (8-bit body), its own block drafter",
+    "12 Dec; High Power; thermal moderate 16.7K to 138K, heavy otherwise",
+    "4,222 / 110 / 0.18",
+    "4,399 / 112 / 0.17",
+    "4,494 / 110 / 0.29",
+    "4,405 / 128 / 0.31",
+    "4,244 / 111 / 0.32",
+    "3,751 / 104 / 0.56",
+    "2,343 / 95 / 0.82",
+    "FAIL at about 1,044,480: the stream carried no text",
+    "another weight file and drafter; the day before"
+   ],
+   "engines": [
+    "mtplx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.5, mlx-community 4-bit, no drafter",
+    "9 Dec; power mode not recorded; thermal heavy in every cell",
+    "5,383 / 162 / 0.34",
+    "3,130 / 116 / 0.52",
+    "3,224 / 112 / 0.66",
+    "3,107 / 251 / 0.50",
+    "2,935 / 96 / 0.99",
+    "2,650 / 88 / 1.46",
+    "2,277 / 71 / 2.77",
+    "1,845 / 50 / 552",
+    "the same file as qwen4-metal4's 4-bit lines; no window setting, so its 1M grid; four days earlier. 251 at 68.6K is one sample far above its neighbours"
+   ],
+   "engines": [
+    "omlx"
    ]
   }
  ]

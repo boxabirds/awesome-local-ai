@@ -53,7 +53,7 @@
       { id: 'mtplx', lane: 'mac', x: 500, y: 608 },
       { id: 'sushi', lane: 'mac', x: 700, y: 578 },
       { id: 'splash', lane: 'mac', x: 900, y: 548, note: 'Read from its documents and notices at 1.8.0; one first start on an M5 Max on 12 Dec (Appendix A.15, A.16). Not a fork [M repository host API]. Whether it runs on MLX was not read: it loads MLX checkpoints and has its own Metal runtime [D README].' },
-      { id: 'qwen4metal4', lane: 'mac', x: 700, y: 620, w: 120, note: 'Read from its documents and parts of its source at `76923b3`, 13 Dec; nothing run yet. Not a fork on the repository host [M repository host API]; its own notice says the runtime is adapted from mometal [D].' },
+      { id: 'qwen4metal4', lane: 'mac', x: 700, y: 620, w: 120, note: 'Read from its documents and parts of its source at `76923b3`, 13 Dec; built and swept on the M5 Max the same day (A.19, A.20). Not a fork on the repository host [M repository host API]; its own notice says the runtime is adapted from mometal [D].' },
       { id: 'x-mometal', lane: 'mac', x: 290, y: 620, w: 110, kind: 'outside', name: 'mometal', note: 'A C++ / Objective-C++ / Metal runtime for several models, MIT. qwen4-metal4 adapts its runtime, safetensors loader, radix KV cache, DFlash2 code and HTTP server [D qwen4-metal4 `THIRD_PARTY_NOTICES.md`]. Not read here.' },
       { id: 'x-mlx-server', lane: 'mac', x: 900, y: 608, kind: 'outside', name: 'an MLX server', note: 'sushi is a detached fork of an MLX server [S sushi `NOTICE:150-273`]. Not named in the report.' }
     ],
