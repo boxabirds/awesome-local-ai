@@ -7,7 +7,8 @@
 // and each pack's bench.json. No git process reads run data. A run's record is served by the app (/record/<dir>/...).
 //
 // GET /api/state is what the page shows; GET /api/faults is what it never shows: every internal-fault condition the
-// server knows of (server/faults.ts), for the monitor.
+// server knows of (server/faults.ts), for the monitor. POST /mcp is a read-only MCP endpoint over the same rows as
+// /api/state (server/mcp.ts, server/mcpTools.ts).
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
@@ -20,6 +21,8 @@ import { fixtureStore, proxyStore, type ConversationStore } from "./conversation
 import { findFaults, type Fault } from "./faults.ts";
 import { loadFlowCounts, loadJobs, loadRuns, type LakeConfig } from "./sources.ts";
 import { fakeOps, realOps, type Ops } from "./ops.ts";
+import { handleMcp, MCP_PATH } from "./mcp.ts";
+import type { McpView } from "./mcpTools.ts";
 
 const HERE = import.meta.dirname;
 const DEFAULT_PORT = 7760; // clear of the gallery (7800-7999) and the benchmark (8787, 18010-19811)
@@ -122,15 +125,24 @@ function every(ms: number, fn: () => Promise<void>) {
   void tick();
 }
 
-function state(): State {
-  const t = now();
-  const full = buildFullRows(src.records, src.jobs, src.suites, t, src.flowCounts);
+function state(t = now(), full = buildFullRows(src.records, src.jobs, src.suites, t, src.flowCounts)): State {
   return {
     buildId: buildId(), now: t,
     // The page says only how fresh its data is: the older of the two sources' reads, and whether the last reads worked.
     updatedAt: Math.min(src.fetchedAt, src.dbenchAt), updating: !src.fetchError && !src.dbenchError,
     suites: src.suites, judgeUrl: args["judge-url"]!,
     rows: full.filter((f) => !f.record.invalid).map(publicRow).map(withConversations), machines: machines(Object.keys(src.jobs), full),
+  };
+}
+
+/** What the MCP endpoint answers from: the page's state, built by the same call as GET /api/state, and the runs it
+ * leaves out as invalid, each as the page would have shown it. */
+function mcpView(): McpView {
+  const t = now();
+  const full = buildFullRows(src.records, src.jobs, src.suites, t, src.flowCounts);
+  return {
+    state: state(t, full),
+    invalid: full.filter((f) => f.record.invalid).map((f) => ({ row: withConversations(publicRow(f)), invalid: f.record.invalid! })),
   };
 }
 
@@ -276,6 +288,7 @@ createServer(async (req, res) => {
     res.writeHead(204).end();
     return;
   }
+  if (path === MCP_PATH) return handleMcp(req, res, mcpView, buildId());
   if (await machinesApi(req, res, path)) return;
   if (await conversationsApi(req, res, url)) return;
   if (path === "/api/state") {

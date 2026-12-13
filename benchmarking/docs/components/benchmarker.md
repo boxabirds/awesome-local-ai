@@ -40,6 +40,7 @@ flowchart LR
     ops[ops.ts and machines.ts]
     conv[conversations.ts]
     rec[recordRoutes.ts]
+    mcp[mcp.ts and mcpTools.ts]
   end
   lake[bench-lake records]
   files[bench.json and private tags]
@@ -55,6 +56,8 @@ flowchart LR
   main --> domain
   main --> faults
   main --> rec
+  main --> mcp
+  mcp --> domain
   main --> ops
   ops --> cli
   ops --> toml
@@ -74,6 +77,7 @@ flowchart LR
 | `server/machines.ts` | parse and write `nodes.toml`, add-a-machine steps, restart job id |
 | `server/conversations.ts` | proxy to the conversation API, and a fixture store for tests |
 | `server/recordRoutes.ts` | serves a run's result documents |
+| `server/mcp.ts`, `server/mcpTools.ts` | the read-only MCP endpoint `POST /mcp` and its four tools (section 18) |
 | `shared/*.ts` | types and view logic used by both sides (`types.ts`, `routes.ts`, `stats.ts`, `overviewView.ts`, `runView.ts`, `dashboardView.ts`, ...) |
 | `src/` | the React page |
 
@@ -200,13 +204,15 @@ A restart empties all of it.
 
 ## 6. HTTP routes
 
-All routes are in `server/main.ts`. Dispatch order: test reset, machines and jobs, conversations,
+All routes are in `server/main.ts`. Dispatch order: test reset, `/mcp`, machines and jobs, conversations,
 `/api/state`, `/record/`, `/api/faults`, static files.
 
 | Method and path | Parameters | Reply |
 |---|---|---|
 | `GET /api/state` (method not checked) | none | 200 `State` (section 7), `Cache-Control: no-store` |
 | `GET /api/faults` (method not checked) | none | 200 `{generatedAt, faults:[Fault]}` |
+| `POST /mcp` | one JSON-RPC 2.0 message | 200 JSON-RPC answer; 202 for a notification; 400 not JSON, a batch, or not JSON-RPC; 403 an `Origin` that is not the `Host`; 413 over 1 MiB. Section 18 |
+| `GET` or `DELETE /mcp` | | 405, `Allow: POST` |
 | `GET /api/machines` | none | 200 `[{name,url,ok,error?,node?}]`. Tokens are not sent |
 | `POST /api/machines` | JSON `{name, url?, token?}` | 200 `{ok:true,name,url,tokenFrom,node}`; 400 `{ok:false,needToken?,message}` |
 | `DELETE /api/machines/{name}` | none | **200** `{ok,message}`, also when `ok` is false |
@@ -543,7 +549,8 @@ Search (`shared/search.ts`) works on the state already in the browser and calls 
 | **Node token disclosure** | `POST /api/machines` with an existing node's name, any `url` and no token makes the server read that node's token over SSH and send it to that `url`. Reproduced on 29 Nov 2026 against `addMachine` with stand-in commands. It needs the server's user to have non-interactive SSH to the node |
 | **Configuration injection** | `url` and `token` are written into `nodes.toml` unescaped. A value with quotes and newlines adds tables (reproduced with `renderNodes` and `parseNodes`; whether `dbench` accepts a given result was not tested) |
 | `ssh` argument | a name starting with `-` passes the name pattern and reaches `ssh` as an option |
-| Request size | bodies are read whole with no limit |
+| Request size | bodies are read whole with no limit, except `POST /mcp` (1 MiB, then 413) |
+| MCP endpoint | read-only: `server/mcp.ts` is given the page's state, never the server's operations; its four tools only read. An `Origin`, when sent, must equal `http://<Host>`. No login, like every other read |
 | Private data | held-out `accept.json` is never served by `/record/`; other documents of every valid run are |
 | `git fetch` | the server runs `git fetch` in the private checkout every minute |
 
@@ -561,6 +568,8 @@ cd <repo>/tools/benchmarker && bun run test:e2e     # builds dist-test/, install
 | `no-github.playwright.config.ts` | started by `tests/no-github-e2e-test.sh`; uses `W1_BASE` |
 | `tests/services-test.sh` | the macOS service definitions |
 | `tests/benchmarker-e2e-browser-test.sh` | the e2e script installs its browser first |
+| `server/mcpTools.test.ts` | each MCP tool against `e2e/fixture.json`; its figures against the page's own functions; the read-only checks |
+| `server/mcp.test.ts` | `main.ts` in fixture mode over HTTP: `initialize`, `tools/list`, calls; every `run` row equal to the `/api/state` row; no change reachable |
 
 Both `bun run test` and `bun run test:e2e` are release checks (`tools/dbench/checks.toml`). No test
 was run while writing this chapter.
@@ -578,3 +587,69 @@ was run while writing this chapter.
 | Queue order ignores `dbench move` | `server/domain.ts` `queuePositions` |
 | Setup page says the harness saves `workspace.bundle` | `src/components/SetupTab.tsx` |
 | README: Node server and Node 24; links "on GitHub"; Judge cell says what it waits for; scores need pushing; "five latest ended" jobs; a "queue will run dry" observation (the code has four kinds only); "By story" comparison job; says the page shows when lake and dbench were read | `tools/benchmarker/README.md` against the code above |
+
+## 18. Read-only MCP endpoint (`POST /mcp`)
+
+The server answers [Model Context Protocol](https://modelcontextprotocol.io) clients on its own port:
+`POST http://<benchmarker-host>:7760/mcp` (`server/mcp.ts`, `server/mcpTools.ts`, 13 Dec 2026). There is no option: it
+is on whenever the server is, on the address `--bind` gives.
+
+**Transport.** The same shape as the collector's endpoint ([collector](collector.md), section 20), so one client
+configuration pattern serves both: Streamable HTTP, one JSON-RPC message per POST, each request answered with one
+`application/json` body. No session and no event stream (`GET` and `DELETE` answer 405); no batches (400). A
+notification is answered 202. Protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26`; a client asking for another
+is offered the first. Methods: `initialize` (server name `dbench-benchmarker`, version the page's build id), `ping`,
+`tools/list`, `tools/call`; any other is -32601, an unknown tool -32602. Hand-written on the server's `node:http`
+handler rather than on the TypeScript MCP SDK, which would add its own schema library and server framework to an app
+whose runtime dependencies are only the page's.
+
+**The page's rows, not a copy.** Each call takes `GET /api/state`'s state, built by the same call (`state()` in
+`main.ts`), and the runs marked invalid beside it (as the faults feed has them). The tools read the rows only through
+the page's own functions: the score of record and a run's standing (`shared/stats.ts` `scoreOfRecord`, `standingOf`,
+`isComplete`), what the run page leads with and its totals (`shared/runView.ts` `leadScore`, `runTotals`,
+`agentTime`), a series' score (`shared/stats.ts` `summarise`, the combination page's series), the page's order
+(`shared/runGroups.ts`) and its links (`shared/recordLinks.ts` `recordHref`, `judgeLink`; `shared/routes.ts`). The
+`run` tool returns the run's `/api/state` row whole; a test holds every row equal.
+
+**Tools.** Each answers with a short text table and the same figures as compact JSON (also in `structuredContent`).
+A refusal (an unknown argument, a bad value, an ambiguous run id) is a tool result with `isError: true` and the reason.
+
+| Tool | Takes | Answers |
+|---|---|---|
+| `list_runs` | `model` (part of `<family>/<version>/<variant>`, spaces read as `/`; or a cloud model), `engine` (part; `cloud` for the references), `stack` (part), `machine` (part of the page's machine or the hardware), `pack` (exact), `series` (stem, exact), `state` (a run status or `complete`), `include_cloud` (default false), `valid_only` (default true), `limit` (1 to 500, default 50) | One line per run in the page's order: status, standing, score of record, live figure, what the page leads with, stories, agent hours, output and read tokens, calls, tok/s, decode and prefill tok/s; how many matched and what was left out |
+| `run` | `run` (the run id), `stack` or `pack` when the id is in several, `valid_only` | The same line, the run's `/api/state` row whole, and its links: the run page, the record, the summary (finished or stopped runs), the judge page (when `judgeReady`) |
+| `series` | `series` (the stem), `stack`, `pack`, `include_cloud`, `valid_only` | One group per pack and stack: every run's line; median, range, n, total and mean share of the score of record over the runs of record (the combination page's figure); median and range of agent hours, output and read tokens, calls, tok/s and decode tok/s over the same runs; every run left out and why |
+| `compare` | `series`: two or more stems, each optionally `<stack part>@<stem>`; `pack`, `include_cloud`, `valid_only` | The groups side by side on the series basis; `include_cloud` adds the cloud reference series of the same pack, marked `cloud` |
+
+Definitions:
+
+- **Score of record** (`score.ofRecord`): the run's final re-score under its pack's current suite, for a finished run
+  (`scores[suite]`, what the page ranks by). **Live** (`score.live`): the whole held-out suite after the last recorded
+  story, as recorded while the run ran (the cumulative figure its `summary.md` prints). **Shown** (`score.shown`): what
+  the run page leads with: the re-score for a finished run, the live figure only while the run is running or queued.
+  The page therefore shows the score of record for every finished run that has one.
+- **Series:** run ids sharing a stem (`<stem>-r<N>`; `shared/stats.ts` `seriesPrefix`).
+- **Runs of record:** finished, not a partial rerun, with a score of record. Every other run of a series is listed
+  as left out: running, queued, finished with its score pending, a partial rerun, failed, stopped, cancelled, or
+  marked invalid (with the operator's reason and date).
+- **Cloud:** a stack under `reference/` (Opus, Sonnet). Left out unless `include_cloud`, and counted when left out.
+- **Cost:** tokens and calls. No money figure is recorded for any run. **Hours:** agent hours over the recorded
+  stories. **tok/s:** output tokens over agent time; **decode tok/s:** the engine's own rate where timed.
+
+**Read-only.** `server/mcp.ts` is given a function that returns the state and nothing else; neither module imports
+`ops.ts`, `machines.ts` or `node:child_process` (a test reads their source). No tool queues, stops, restarts, adds
+or removes anything; a tool name for any of those is no tool (-32602), and a test calls every tool with the page's
+change header and checks that jobs and machines are as they were.
+
+**Adding it to a client.** Claude Code, at user scope:
+
+```sh
+claude mcp add --scope user --transport http dbench-results http://<benchmarker-host>:7760/mcp
+```
+
+To check by hand:
+
+```sh
+curl -s http://<benchmarker-host>:7760/mcp -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools[].name'
+```

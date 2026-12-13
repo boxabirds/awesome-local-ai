@@ -840,9 +840,11 @@ export function assignMachines<R extends Pick<Row, "node" | "host">>(rows: R[]):
 export function machineLabel(stack: string): string {
   const parts = stack.split("/");
   if (parts.length < 3) return stack; // reference/opus-5.5
-  const engine = parts.at(-1)!.replace(/-(pi|opencode|claude)$/, "");
-  return `${shortStack(stack)} ${engine}`;
+  return `${shortStack(stack)} ${engineName(stack)}`;
 }
+
+/** A stack's engine: its last part without the client ("llamacpp-pi" -> "llamacpp"). */
+export const engineName = (stack: string): string => stack.split("/").at(-1)!.replace(/-(pi|opencode|claude)$/, "");
 
 /** What each node is doing: its running job and the number queued, idle nodes included, by name. Over every run
  * the server knows: a node running or queuing a run the page doesn't show (one marked invalid) is busy, not idle,

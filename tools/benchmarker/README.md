@@ -33,6 +33,16 @@ list is `FAULT_KINDS` in `server/faults.ts`), each with a stable `id`, the run o
 raw recorded facts in `detail`. The UI never reads it; a run marked invalid is not in `/api/state` at all, and a
 time split that failed its check is sent as none.
 
+## The MCP endpoint: `POST /mcp`
+
+A read-only [MCP](https://modelcontextprotocol.io) endpoint on the same port (`server/mcp.ts`, `server/mcpTools.ts`),
+in the same transport shape as the collector's (one JSON-RPC message per POST, JSON answers, no session). Four tools:
+`list_runs`, `run`, `series`, `compare`. They answer from the rows `/api/state` sends the page, through the page's own
+functions (`shared/stats.ts`, `shared/runView.ts`), so a tool and the page cannot disagree; `run` returns the row
+whole. Cloud reference runs and runs marked invalid are left out unless asked for, and each answer says what it left
+out. Nothing reachable through it queues, stops or changes anything. The manual's benchmarker chapter, section 18, has
+the details; `claude mcp add --transport http dbench-results http://<host>:7760/mcp` adds it to Claude Code.
+
 ## Where the data comes from
 
 - **The lake**, read every 60 seconds through `bench-lake <state> records`: every run's result documents from its

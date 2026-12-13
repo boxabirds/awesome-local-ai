@@ -236,6 +236,15 @@ api   = "<address>:7761"
   [benchmarker section 6](../components/benchmarker.md#6-http-routes) **[unverified]**.
 - **Fix:** restart; check the log for `URIError` or `EISDIR`.
 
+### B19. An MCP client cannot use the benchmarker's endpoint
+
+- **Checks:** `curl -s http://<benchmarker-host>:7760/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}'`.
+- **Cause:** 404 `not found`: the server predates the endpoint (13 Dec 2026); upgrade it. 403: the client sent an
+  `Origin` that does not name the host it called. 405: the client used GET; it must POST. Connection refused from
+  another machine: the server is bound to loopback (`--bind`).
+- **Fix:** as the cause says. The tools answer from the same state as the page: if the page shows nothing new, neither
+  do they (B1).
+
 ## Gallery
 
 ### G1. Nothing answers on 7800
