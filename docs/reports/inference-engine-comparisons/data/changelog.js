@@ -215,6 +215,13 @@
     "**qwen4_fast with the later fixes is built, and queued for its first agent series on an RTX 3090 class card.** A third image of release 0.3.1 was built from the repository's build folder as committed: the chunk-aligned prompt cache with the drafter-ring fix (a resumed read no longer leaves the drafter a ring a cold read would not) and the thinking budget with its edge-case fix (no forced close when it would leave the answer no token). The budget patch's own 32 tests passed in the build [M]; the image has **not yet run on a card**, so nothing about its speed or the ring fix's effect on drafter acceptance is measured. Its first use is a five-run agent series of the Swift fine-tune at reasoning effort xhigh (fixed in the launcher; the fine-tune's makers say xhigh is how it is meant to be used), with a thinking budget of 12,000 kept provisionally until a measurement of thinking length at xhigh on late agent turns reports. No table changes until it runs",
     "Our image build, 13 Dec 2026; the build log's test output"
    ]
+  },
+  {
+   "cells": [
+    "13 Dec 2026",
+    "**Section 7.4: what a thinking budget cuts at effort xhigh, on later agent turns.** 30 later turns of agent conversations, rebuilt exactly as the client sent them, two models, no budget: thinking ran to 80,856 tokens; a 12,000-token budget would cut 19 to 29 of 90 replies per model, the client's 32,768-token reply limit 8 to 12; the budget cutting fewer than 1 in 20 was about 57,500 (base model) and 36,500 (fine-tune). qwen4_fast rendered xhigh for all 180 prompts.",
+    "Our measurement on an RTX 5090 laptop, 13 Dec 2026: 180 seeded replies, 262,144 window; the server's log and its chat template"
+   ]
   }
  ]
 };
