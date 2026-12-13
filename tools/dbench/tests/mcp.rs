@@ -129,8 +129,31 @@ fn conn(f: &Fixture) -> rusqlite::Connection {
     sql::open(&f.db, sql::QUERY_TIMEOUT).unwrap()
 }
 
+fn analytics_path(f: &Fixture) -> PathBuf {
+    f.db.with_file_name(dbench::analytics::ANALYTICS_FILE)
+}
+
 fn call(f: &Fixture, name: &str, args: Value) -> Result<tools::Answer, String> {
-    tools::call(&conn(f), Some(&f.lake), name, &args).expect("a tool of that name")
+    tools::call(&conn(f), Some(&analytics_path(f)), Some(&f.lake), name, &args).expect("a tool of that name")
+}
+
+/// Thinking for v2-s1-r1 on STACK_A: call idx i of each story thinks 100 * (i + 1) characters and writes 10 * (i + 1)
+/// output tokens; story 2's last call was cut at the reply limit. The other runs think nothing. Then the analytics
+/// file is built from the warehouse as the collector builds it.
+fn with_analytics(f: &Fixture) {
+    let w = rusqlite::Connection::open(&f.db).unwrap();
+    w.execute("update calls set out_tok = 10 * (idx + 1), stop = 'toolUse'", []).unwrap();
+    let r1 = run_id(STACK_A, &format!("{SERIES}-r1"));
+    let sks: Vec<i64> = w.prepare("select sk from stories where run_id = ?1").unwrap().query_map([&r1], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    for sk in &sks {
+        let n: i64 = w.query_row("select count(*) from calls where sk = ?1", [sk], |r| r.get(0)).unwrap();
+        for idx in 0..n {
+            w.execute("update calls set think = 1, think_full = ?3 where sk = ?1 and idx = ?2", rusqlite::params![sk, idx, "a".repeat(100 * (idx as usize + 1))]).unwrap();
+        }
+    }
+    w.execute("update calls set stop = 'length' where sk = ?1 and idx = 5", [sks[1]]).unwrap();
+    drop(w);
+    dbench::analytics::run(&f.db, &analytics_path(f), &dbench::analytics::Selection::default(), 0.0).unwrap();
 }
 
 #[test]
@@ -337,7 +360,7 @@ fn describe_schema_lists_the_tables_and_notes() {
 #[test]
 fn without_a_lake_the_summary_figures_are_reported_missing_not_made_up() {
     let f = fixture();
-    let a = tools::call(&conn(&f), None, "run_summary", &json!({"run": "v2-s2-r1"})).unwrap().unwrap();
+    let a = tools::call(&conn(&f), None, None, "run_summary", &json!({"run": "v2-s2-r1"})).unwrap().unwrap();
     assert!(a.json["live"].is_null() && a.json["score_of_record"].is_null());
     assert!(a.json["problems"].to_string().contains("no lake"));
 }
@@ -376,6 +399,7 @@ const POLL: Duration = Duration::from_millis(100);
 #[tokio::test(flavor = "multi_thread")]
 async fn the_collector_serves_mcp_over_http_tools_list_and_a_tool_call() {
     let f = fixture();
+    with_analytics(&f);
     let config = f.root.join("nodes.toml");
     std::fs::write(&config, "").unwrap();
     let port = free_port();
@@ -407,7 +431,7 @@ async fn the_collector_serves_mcp_over_http_tools_list_and_a_tool_call() {
     assert_eq!(code, 202);
     let (_, list) = rpc(&client, &url, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["list_runs", "run_summary", "series_summary", "compare_series", "query_sql", "describe_schema"]);
+    assert_eq!(names, ["list_runs", "run_summary", "series_summary", "compare_series", "thinking_summary", "query_sql", "describe_schema"]);
     for t in list["result"]["tools"].as_array().unwrap() {
         assert_eq!(t["inputSchema"]["type"], "object");
         assert_eq!(t["annotations"]["readOnlyHint"], true);
@@ -418,6 +442,14 @@ async fn the_collector_serves_mcp_over_http_tools_list_and_a_tool_call() {
     assert_eq!(r["isError"], false, "{got}");
     assert_eq!(r["structuredContent"]["groups"][0]["stats"]["median_cumulative_pct"], 95.0);
     assert!(r["content"][0]["text"].as_str().unwrap().contains("v2-s1-r1"));
+    // The thinking analytics beside the warehouse, read over the same endpoint.
+    let (_, thought) = rpc(&client, &url, json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call",
+        "params": {"name": "thinking_summary", "arguments": {"run": run_id(STACK_A, &format!("{SERIES}-r1"))}}})).await;
+    assert_eq!(thought["result"]["isError"], false, "{thought}");
+    assert_eq!(thought["result"]["structuredContent"]["groups"][0]["runs"][0]["think_chars_per_reply"]["median"], 300);
+    let (_, an) = rpc(&client, &url, json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call",
+        "params": {"name": "query_sql", "arguments": {"database": "analytics", "sql": "select count(*) from think_text"}}})).await;
+    assert_eq!(an["result"]["structuredContent"]["rows"], json!([[9]]), "{an}");
     // A refused query is a tool error the model can read, not a protocol failure.
     let (_, bad) = rpc(&client, &url, json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
         "params": {"name": "query_sql", "arguments": {"sql": "delete from runs"}}})).await;
@@ -452,4 +484,88 @@ fn a_run_finalised_before_finalize_json_is_scored_by_the_rescore_of_its_own_pack
     let b = call(&f, "run_summary", json!({"run": "v2-s2-r2"})).unwrap();
     assert!(b.json["score_of_record"].is_null());
     assert!(b.json["problems"].to_string().contains("accept-summary.json is missing"), "{}", b.json["problems"]);
+}
+
+// ---- the thinking analytics ----
+
+#[test]
+fn thinking_summary_gives_thinking_per_reply_from_the_analytics() {
+    let f = fixture();
+    with_analytics(&f);
+    let r1 = run_id(STACK_A, &format!("{SERIES}-r1"));
+    let a = call(&f, "thinking_summary", json!({"run": r1})).unwrap();
+    let j = &a.json["groups"][0]["runs"][0];
+    // 9 replies; thinking 100, 200, 300 (story 1) and 100 .. 600 (story 2): median 300, p90 (nearest rank 9 of 9) 600.
+    assert_eq!((j["replies"].as_i64(), j["stories_analysed"].as_i64(), j["replies_thinking"].as_i64()), (Some(9), Some(2), Some(9)));
+    assert_eq!(j["think_chars_per_reply"], json!({"median": 300, "p90": 600}));
+    assert_eq!(j["out_tok_per_reply"], json!({"median": 30, "p90": 60}));
+    assert_eq!((j["cut_at_length"].as_i64(), j["cut_at_length_share"].as_f64()), (Some(1), Some(0.111)));
+    assert_eq!(j["compactions"], 2, "one per story in the warehouse");
+    assert!(a.text.contains("300 / 600") && a.text.contains("in characters"), "{}", a.text);
+    // A run that thought nothing: no thinking reply, a median of none per thinking reply, never a made-up figure.
+    let quiet = call(&f, "thinking_summary", json!({"run": run_id(STACK_A, &format!("{SERIES}-r3"))})).unwrap();
+    let q = &quiet.json["groups"][0]["runs"][0];
+    assert_eq!((q["replies_thinking"].as_i64(), q["think_chars_per_reply"]["median"].as_i64()), (Some(0), Some(0)));
+    assert!(q["think_chars_per_thinking_reply"]["median"].is_null());
+}
+
+#[test]
+fn thinking_summary_of_a_series_pools_each_stack_and_leaves_out_invalid_runs() {
+    let f = fixture();
+    with_analytics(&f);
+    let a = call(&f, "thinking_summary", json!({"series": SERIES, "stack": "box/fast"})).unwrap();
+    let groups = a.json["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    let runs: Vec<&str> = groups[0]["runs"].as_array().unwrap().iter().map(|r| r["run"].as_str().unwrap()).collect();
+    assert!(!runs.contains(&"v2-s1-r4"), "{runs:?}");
+    assert_eq!(runs.len(), 4, "r1, r2, r3 and the stopped r5: {runs:?}");
+    assert_eq!(groups[0]["pooled"]["replies"], 36);
+    assert_eq!(groups[0]["pooled"]["replies_thinking"], 9);
+    assert!(a.json["excluded"].to_string().contains("v2-s1-r4"), "{}", a.json["excluded"]);
+    assert!(a.text.contains("excluded v2-s1-r4") && a.text.contains("Pooled per stack"), "{}", a.text);
+    let wide = call(&f, "thinking_summary", json!({"series": SERIES, "stack": "box/fast", "valid_only": false})).unwrap();
+    assert_eq!(wide.json["groups"][0]["runs"].as_array().unwrap().len(), 5);
+    // Both stacks without the filter, one group each.
+    assert_eq!(call(&f, "thinking_summary", json!({"series": SERIES})).unwrap().json["groups"].as_array().unwrap().len(), 2);
+    assert!(call(&f, "thinking_summary", json!({"series": "nothing"})).unwrap_err().contains("no runs"));
+    assert!(call(&f, "thinking_summary", json!({})).unwrap_err().contains("run or series"));
+    assert!(call(&f, "thinking_summary", json!({"run": "x", "series": "y"})).unwrap_err().contains("run or series"));
+    assert!(call(&f, "thinking_summary", json!({"serie": SERIES})).unwrap_err().contains("unknown argument"));
+}
+
+#[test]
+fn query_sql_and_describe_schema_read_the_analytics_read_only() {
+    let f = fixture();
+    with_analytics(&f);
+    let a = call(&f, "query_sql", json!({"database": "analytics", "sql": "select count(*) as n, max(chars) as top from think_text"})).unwrap();
+    assert_eq!(a.json["rows"], json!([[9, 600]]));
+    // The default is still the warehouse.
+    assert_eq!(call(&f, "query_sql", json!({"sql": "select count(*) from runs"})).unwrap().json["rows"], json!([[8]]));
+    for bad in ["delete from think_text", "update call_context set stop = 'x'", "attach database ':memory:' as m", "pragma query_only = 0", "drop table think_text", "select 1; delete from think_text"] {
+        assert!(call(&f, "query_sql", json!({"database": "analytics", "sql": bad})).is_err(), "{bad} was run on the analytics");
+    }
+    let an = rusqlite::Connection::open(analytics_path(&f)).unwrap();
+    assert_eq!(an.query_row("select count(*) from think_text", [], |r| r.get::<_, i64>(0)).unwrap(), 9, "nothing changed");
+    // Past the text guard the analytics connection itself refuses a write, as the warehouse's does.
+    let ro = tools::open_analytics(Some(&analytics_path(&f))).unwrap();
+    assert!(ro.execute_batch("delete from think_text").is_err());
+    let d = call(&f, "describe_schema", json!({"database": "analytics"})).unwrap();
+    let names: Vec<&str> = d.json["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for t in ["analytics_story", "call_context", "think_text"] {
+        assert!(names.contains(&t), "{t} missing: {names:?}");
+    }
+    assert_eq!(d.json["database"], "analytics");
+    assert!(d.text.contains("No table holds thinking tokens"), "{}", d.text);
+    assert!(call(&f, "query_sql", json!({"database": "lake", "sql": "select 1"})).unwrap_err().contains("not \"lake\""));
+}
+
+#[test]
+fn without_the_analytics_file_the_tools_say_so() {
+    let f = fixture();
+    let e = call(&f, "query_sql", json!({"database": "analytics", "sql": "select 1"})).unwrap_err();
+    assert!(e.contains("has not been built yet"), "{e}");
+    assert!(!analytics_path(&f).exists(), "a read never creates the file");
+    assert!(call(&f, "thinking_summary", json!({"run": "v2-s2-r1"})).unwrap_err().contains("has not been built yet"));
+    let none = tools::call(&conn(&f), None, None, "describe_schema", &json!({"database": "analytics"})).unwrap().unwrap_err();
+    assert!(none.contains("no analytics database"), "{none}");
 }

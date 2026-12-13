@@ -602,8 +602,9 @@ A refusal is a tool result with `isError: true` and the reason in words.
 | `run_summary` | `run`: the id, or a run name that only one run has | The score of record, then the live figure (new work, regressions, repairs, cumulative) beside it and whether they differ, each labelled; an owner's scoring decision where one is recorded; per story: status, the live summary's new work and cumulative, the story's accept record, wall and agent seconds, output tokens, calls, compactions; agent hours, output tokens, effective tok/s; `engine_settings` as `run.json` recorded them (`unknown` included); invalid flag and reason |
 | `series_summary` | `series` (the stem), the `list_runs` filters, `valid_only` and `complete_only` (both default true) | One group per pack and stack: a row per run (score of record and live figure), then median and range of cumulative % on the score of record, the live median beside it, median agent hours, median effective tok/s, and each run left out with the reason |
 | `compare_series` | `series`: two or more stems, each optionally `<stack part>@<stem>`; the same filters | The groups' figures side by side, all on the score of record; a warning names any group with runs that have none |
-| `query_sql` | `sql`, `limit` (1 to 1000, default 100) | Columns and rows of one SELECT |
-| `describe_schema` | nothing | Tables, columns, and notes on the columns most questions need |
+| `thinking_summary` | `run` (id, or a unique run name) or `series` (stem), `stack` (part), `valid_only` (default true; a series only) | Per run, and pooled per stack for a series: story runs analysed, replies, thinking characters per reply (median, p90; over every reply and over the replies that thought), output tokens per reply (median, p90), replies cut at the reply-token limit (`stop = 'length'`) and their share, replies ending in an error, compactions, and how many stories' thinking text is complete; invalid runs of a series left out and named |
+| `query_sql` | `sql`, `database` (`conversations`, the default, or `analytics`), `limit` (1 to 1000, default 100) | Columns and rows of one SELECT |
+| `describe_schema` | `database` (as `query_sql`) | Tables, columns, and notes on the columns most questions need |
 
 Definitions the tools use:
 
@@ -625,13 +626,22 @@ Definitions the tools use:
 - **Effective tok/s** = the run's output tokens / its agent seconds, both summed over its stories: what the agent got
   per second of its own time, not the engine's decode speed.
 - **Agent hours** = the stories' agent seconds, summed.
+- **Thinking figures** (`thinking_summary`) come from `analytics.db` beside the warehouse ([warehouse](warehouse.md);
+  built by the collector after an ingest, or `dbench analyse`): `call_context` (a row per model call: `out_tok`, `stop`)
+  and `think_text` (a row per call that thought: `chars`), joined to the run by `analytics_story.run_id`; compactions are
+  counted from the warehouse's `compactions`. Thinking is in characters: no thinking-token count per reply is recorded,
+  and `out_tok` is the whole reply (thinking, text and tool arguments). A reply cut at the client's reply-token limit has
+  `stop = 'length'`; a separate thinking budget is not recorded. p90 is the nearest rank. Reference runs are never
+  analysed, so they have no thinking figures.
 
-**Read-only guarantees.** Every tool call opens the warehouse afresh with `mode=ro` and `PRAGMA query_only`, behind a
+**Read-only guarantees.** Every tool call opens the warehouse afresh (and `analytics.db`, when the call reads it) with
+`mode=ro` and `PRAGMA query_only`, behind a
 SQLite authorizer that allows reads, functions, recursive CTEs and the schema-describing pragmas (`table_info` and
 similar) and denies everything else. Each call has a 10 s limit inside SQLite (a progress handler interrupts it) and a
 30 s limit on the whole answer; at most 2 calls run at once. `query_sql` also checks the text (one statement, beginning
 `SELECT` or `WITH`) and asks SQLite whether the prepared statement is read-only; text cells are cut at 2000
-characters. The lake and the annotation store are only read. No tool writes, ingests, cancels or holds anything.
+characters. The lake and the annotation store are only read. No tool writes, ingests, cancels or holds anything. A call
+that needs `analytics.db` when it is not there says so ("has not been built yet") and never creates it.
 
 **Adding it to a client.** Claude Code, at user scope:
 
@@ -639,7 +649,8 @@ characters. The lake and the annotation store are only read. No tool writes, ing
 claude mcp add --scope user --transport http dbench http://<collector-host>:7761/mcp
 ```
 
-Any client that speaks Streamable HTTP takes the same URL. To check by hand:
+Any client that speaks Streamable HTTP takes the same URL. The benchmarker answers the same way on its own port for
+the figures its page shows ([benchmarker](benchmarker.md), section 18). To check by hand:
 
 ```sh
 curl -s http://<collector-host>:7761/mcp -H 'content-type: application/json' \

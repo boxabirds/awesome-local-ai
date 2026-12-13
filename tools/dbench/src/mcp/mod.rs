@@ -6,8 +6,9 @@
 //! router the collector already runs need no new crates, where the SDK's server and HTTP transport bring in about 35
 //! (proc-macro and schema crates among them) to a workspace that keeps its build short (docs/20261003-rust-build-times.md).
 //!
-//! Read-only, always: every tool opens the warehouse with `mode=ro` and `query_only`, behind an authorizer that allows
-//! only reads, with a time limit and row caps (`sql.rs`); the lake is only read. No tool writes, ingests, cancels or
+//! Read-only, always: every tool opens the warehouse (and, when it reads it, the thinking analytics `analytics.db` beside
+//! it) with `mode=ro` and `query_only`, behind an authorizer that allows only reads, with a time limit and row caps
+//! (`sql.rs`); the lake is only read. No tool writes, ingests, cancels or
 //! holds anything.
 
 pub mod records;
@@ -43,7 +44,8 @@ const INVALID_PARAMS: i64 = -32602;
 const INSTRUCTIONS: &str = "Read-only queries over dbench benchmark runs (the collector's conversation warehouse and the lake). \
 Start with list_runs or series_summary. A run's score is its score of record: dbench's final re-score. The live figure its summary.md printed is shown beside it, labelled; neither is recomputed. \
 Invalid runs and incomplete runs are left out of series figures by default, and each answer says what it left out. \
-query_sql takes one SELECT; describe_schema lists the tables.";
+thinking_summary gives thinking per reply for a run or series from the thinking analytics (analytics.db). \
+query_sql takes one SELECT against the warehouse, or the analytics with database = \"analytics\"; describe_schema lists the tables of either.";
 
 fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
@@ -135,7 +137,8 @@ async fn call_tool(st: &Arc<Shared>, name: String, args: Value) -> Option<Value>
     let (db, lake) = (st.db_path.clone(), st.lake.clone());
     let work = tokio::task::spawn_blocking(move || -> Result<tools::Answer, String> {
         let conn = sql::open(&db, sql::QUERY_TIMEOUT).map_err(|e| format!("the warehouse could not be opened read-only: {e:#}"))?;
-        tools::call(&conn, lake.as_ref(), &name, &args).unwrap_or_else(|| Err(format!("no tool {name:?}")))
+        let analytics = db.with_file_name(crate::analytics::ANALYTICS_FILE);
+        tools::call(&conn, Some(&analytics), lake.as_ref(), &name, &args).unwrap_or_else(|| Err(format!("no tool {name:?}")))
     });
     Some(match tokio::time::timeout(CALL_DEADLINE, work).await {
         Ok(Ok(Ok(a))) => json!({

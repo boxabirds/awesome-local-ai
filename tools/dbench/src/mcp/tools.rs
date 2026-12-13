@@ -6,6 +6,7 @@ use super::sql;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 /// list_runs: the default and largest number of runs listed.
 const LIST_DEFAULT: usize = 50;
@@ -87,23 +88,77 @@ pub fn definitions() -> Value {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
+            "name": "thinking_summary",
+            "title": "How a run or series thought",
+            "description": format!("Thinking per reply for one run, or for every run of a series (one group per stack, its runs pooled), from the thinking analytics (analytics.db, built beside the warehouse by `dbench analyse`): replies, thinking characters per reply (median, p90; over every reply, and over the replies that thought), output tokens per reply (median, p90), replies cut at the reply-token limit (stop = 'length') and their share, compactions. {THINKING_NOTE}. Invalid runs are left out of a series by default, and the answer names them."),
+            "inputSchema": {"type": "object", "properties": {
+                "run": {"type": "string", "description": "One run: its id, or its run name when that is unique"},
+                "series": {"type": "string", "description": "A series stem: every run <stem>-r<N>"},
+                "stack": {"type": "string", "description": "Part of the stack path, to narrow a series"},
+                "valid_only": {"type": "boolean", "default": true, "description": "Leave runs the operator marked invalid out of a series"}
+            }, "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
             "name": "query_sql",
             "title": "Read-only SQL",
-            "description": format!("Run one SELECT (or WITH … SELECT) against the read-only conversation warehouse (SQLite). Anything else is refused: writes, ATTACH, PRAGMA, several statements. At most {} rows (default {}), {} s limit, long texts cut at {} characters. Use describe_schema first.", sql::ROWS_MAX, sql::ROWS_DEFAULT, sql::QUERY_TIMEOUT.as_secs(), sql::CELL_CHARS_MAX),
+            "description": format!("Run one SELECT (or WITH … SELECT) against a read-only database (SQLite): the conversation warehouse (database \"conversations\", the default) or the thinking analytics (database \"analytics\": per-call context and thinking-text features, keyed by the story run's rel). Anything else is refused: writes, ATTACH, PRAGMA, several statements. At most {} rows (default {}), {} s limit, long texts cut at {} characters. Use describe_schema first.", sql::ROWS_MAX, sql::ROWS_DEFAULT, sql::QUERY_TIMEOUT.as_secs(), sql::CELL_CHARS_MAX),
             "inputSchema": {"type": "object", "properties": {
                 "sql": {"type": "string"},
+                "database": database_prop(),
                 "limit": {"type": "integer", "minimum": 1, "maximum": sql::ROWS_MAX, "default": sql::ROWS_DEFAULT}
             }, "required": ["sql"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
             "name": "describe_schema",
-            "title": "Warehouse tables and columns",
-            "description": "List the warehouse's tables and their columns, with notes on the ones most questions need.",
-            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+            "title": "Tables and columns",
+            "description": "List a database's tables and their columns (the conversation warehouse by default, or the thinking analytics), with notes on the ones most questions need.",
+            "inputSchema": {"type": "object", "properties": {"database": database_prop()}, "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }
     ])
+}
+
+/// The databases query_sql and describe_schema read: the warehouse (the default) and the thinking analytics beside it.
+const DB_CONVERSATIONS: &str = "conversations";
+const DB_ANALYTICS: &str = "analytics";
+
+fn database_prop() -> Value {
+    json!({"type": "string", "enum": [DB_CONVERSATIONS, DB_ANALYTICS], "default": DB_CONVERSATIONS,
+        "description": "conversations: the warehouse (runs, stories, calls, tools, …); analytics: analytics.db (analytics_story, call_context, think_text, theme tables)"})
+}
+
+/// The analytics file, opened as the warehouse is: `mode=ro`, `query_only`, the read-only authorizer and the time limit.
+pub fn open_analytics(path: Option<&Path>) -> Result<Connection, Refusal> {
+    let Some(p) = path else { return Err("no analytics database is configured for this server".into()) };
+    if !p.exists() {
+        return Err(format!("the thinking analytics ({}) has not been built yet: the collector builds it after an ingest, or `dbench analyse`", crate::analytics::ANALYTICS_FILE));
+    }
+    sql::open(p, sql::QUERY_TIMEOUT).map_err(|e| format!("the analytics database could not be opened read-only: {e:#}"))
+}
+
+/// The connection a query_sql or describe_schema call reads: the warehouse, or the analytics file opened for it.
+enum Db<'a> {
+    Borrowed(&'a Connection),
+    Opened(Connection),
+}
+
+impl Db<'_> {
+    fn conn(&self) -> &Connection {
+        match self {
+            Db::Borrowed(c) => c,
+            Db::Opened(c) => c,
+        }
+    }
+}
+
+fn database<'a>(a: &Map<String, Value>, conn: &'a Connection, analytics: Option<&Path>) -> Result<(Db<'a>, &'static str), Refusal> {
+    match opt_str(a, "database")?.as_deref() {
+        None | Some(DB_CONVERSATIONS) => Ok((Db::Borrowed(conn), DB_CONVERSATIONS)),
+        Some(DB_ANALYTICS) => Ok((Db::Opened(open_analytics(analytics)?), DB_ANALYTICS)),
+        Some(other) => Err(format!("database is {DB_CONVERSATIONS:?} or {DB_ANALYTICS:?}, not {other:?}")),
+    }
 }
 
 // ---- arguments ----
@@ -299,7 +354,7 @@ fn round(x: Option<f64>, decimals: i32) -> Value {
     x.map(|v| json!((v * f).round() / f)).unwrap_or(Value::Null)
 }
 
-/// Seconds to the whole second.
+/// A figure to the whole unit: seconds, characters, tokens.
 fn whole(x: Option<f64>) -> Value {
     x.map(|v| json!(v.round() as i64)).unwrap_or(Value::Null)
 }
@@ -808,12 +863,13 @@ pub fn compare_series(conn: &Connection, lake: Option<&LakePaths>, args: &Value)
 
 // ---- SQL ----
 
-pub fn query_sql(conn: &Connection, args: &Value) -> Result<Answer, Refusal> {
+pub fn query_sql(conn: &Connection, analytics: Option<&Path>, args: &Value) -> Result<Answer, Refusal> {
     let a = args_object(args)?;
-    known(a, &["sql", "limit"])?;
+    known(a, &["sql", "database", "limit"])?;
     let text_sql = opt_str(a, "sql")?.ok_or("sql is required")?;
     let cap = opt_limit(a, sql::ROWS_DEFAULT, sql::ROWS_MAX)?;
-    let got = sql::run_select(conn, &text_sql, cap)?;
+    let (db, _) = database(a, conn, analytics)?;
+    let got = sql::run_select(db.conn(), &text_sql, cap)?;
     let shown: Vec<Vec<String>> = got.rows.iter().map(|r| r.iter().map(|c| or_dash(c).replace('\n', " ").replace('|', "\\|")).collect()).collect();
     let heads: Vec<&str> = got.columns.iter().map(String::as_str).collect();
     let mut text = format!("{} rows{}.\n", got.rows.len(), if got.truncated { format!(", cut at the cap of {cap}") } else { String::new() });
@@ -836,38 +892,229 @@ const SCHEMA_NOTES: [&str; 8] = [
     "Times are epoch seconds (real) unless the column says _ms.",
 ];
 
-pub fn describe_schema(conn: &Connection, args: &Value) -> Result<Answer, Refusal> {
-    known(args_object(args)?, &[])?;
-    let tables = sql::schema(conn)?;
+/// Notes on the analytics tables, beside describe_schema's list for database "analytics".
+const ANALYTICS_SCHEMA_NOTES: [&str; 6] = [
+    "analytics_story: one row per story run analysed (rel = <run dir>/stories/NN; run_id = the warehouse's runs.id); n_calls, think_chars; think_complete = 1 when the thinking text the warehouse holds equals the harness's own count. Reference (cloud) runs are never analysed.",
+    "call_context: one row per model call (rel, idx): where it sits (frac, t_s), its tokens (in_tok, cache_tok, out_tok: the whole reply, thinking included), stop (the client's stop reason; 'length' = cut at the reply-token limit), compactions_before, what the previous tools did.",
+    "think_text: one row per call that thought (rel, idx): chars, words, lines, repetition (repeat5, max_line_repeat), hedges (n_wait, n_hmm, n_actually, n_but_wait, …), overlap with the prompt and the previous thinking.",
+    "theme, theme_story, theme_share: the themes of thinking, written by the insights scripts (version, theme id), chars per theme per story run.",
+    "No table holds thinking tokens per call: thinking is measured in characters; out_tok is the whole reply.",
+    "Join to the warehouse by run_id (runs.id) or rel (stories.rel); the two files cannot be joined in one query here (ATTACH is refused).",
+];
+
+pub fn describe_schema(conn: &Connection, analytics: Option<&Path>, args: &Value) -> Result<Answer, Refusal> {
+    let a = args_object(args)?;
+    known(a, &["database"])?;
+    let (db, which) = database(a, conn, analytics)?;
+    let notes: &[&str] = if which == DB_ANALYTICS { &ANALYTICS_SCHEMA_NOTES } else { &SCHEMA_NOTES };
+    let tables = sql::schema(db.conn())?;
     let mut text = String::new();
     for (name, kind, cols) in &tables {
         text.push_str(&format!("{name}{}: {}\n", if kind == "view" { " (view)" } else { "" }, cols.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>().join(", ")));
     }
     text.push('\n');
-    for n in SCHEMA_NOTES {
+    for n in notes {
         text.push_str(&format!("- {n}\n"));
     }
     Ok(Answer {
         json: json!({
             "tables": tables.iter().map(|(name, kind, cols)| json!({"name": name, "kind": kind,
                 "columns": cols.iter().map(|(c, t)| json!({"name": c, "type": t})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
-            "notes": SCHEMA_NOTES,
+            "database": which,
+            "notes": notes,
         }),
         text,
     })
 }
 
-/// Run a tool by name on an open read-only connection.
-pub fn call(conn: &Connection, lake: Option<&LakePaths>, name: &str, args: &Value) -> Option<Result<Answer, Refusal>> {
+/// Run a tool by name on an open read-only connection to the warehouse. `analytics` is where the analytics file is
+/// (beside the warehouse); a tool that reads it opens it read-only for the call.
+pub fn call(conn: &Connection, analytics: Option<&Path>, lake: Option<&LakePaths>, name: &str, args: &Value) -> Option<Result<Answer, Refusal>> {
     Some(match name {
         "list_runs" => list_runs(conn, lake, args),
         "run_summary" => run_summary(conn, lake, args),
         "series_summary" => series_summary(conn, lake, args),
         "compare_series" => compare_series(conn, lake, args),
-        "query_sql" => query_sql(conn, args),
-        "describe_schema" => describe_schema(conn, args),
+        "thinking_summary" => thinking_summary(conn, analytics, args),
+        "query_sql" => query_sql(conn, analytics, args),
+        "describe_schema" => describe_schema(conn, analytics, args),
         _ => return None,
     })
+}
+
+// ---- thinking ----
+
+pub const THINKING_NOTE: &str = "Thinking is measured in characters (analytics think_text.chars): no thinking-token count per reply is recorded. out_tok per reply is the whole reply (thinking, text and tool arguments). A reply cut at the reply-token limit has stop = 'length'; a separate thinking budget, where an engine has one, is not recorded";
+/// The upper quantile reported beside the median.
+const P90: f64 = 0.9;
+const SHARE_DECIMALS: i32 = 3;
+const STOP_LENGTH: &str = "length";
+const STOP_ERROR: &str = "error";
+
+/// One model call as the thinking figures need it.
+struct Reply {
+    think_chars: f64,
+    out_tok: Option<f64>,
+    stop: Option<String>,
+}
+
+/// What analytics.db (and the warehouse's compactions) hold for a set of runs.
+#[derive(Default)]
+struct Thought {
+    stories: i64,
+    complete: i64,
+    profiled: i64,
+    compactions: i64,
+    replies: Vec<Reply>,
+}
+
+impl Thought {
+    fn add(&mut self, o: Thought) {
+        self.stories += o.stories;
+        self.complete += o.complete;
+        self.profiled += o.profiled;
+        self.compactions += o.compactions;
+        self.replies.extend(o.replies);
+    }
+}
+
+/// The nearest-rank quantile: the smallest value with at least `q` of the values at or below it.
+fn quantile(mut xs: Vec<f64>, q: f64) -> Option<f64> {
+    if xs.is_empty() {
+        return None;
+    }
+    xs.sort_by(|a, b| a.total_cmp(b));
+    let rank = (q * xs.len() as f64).ceil() as usize;
+    Some(xs[rank.clamp(1, xs.len()) - 1])
+}
+
+fn med_p90(xs: Vec<f64>) -> Value {
+    json!({"median": whole(median(xs.clone())), "p90": whole(quantile(xs, P90))})
+}
+
+fn read_thought(an: &Connection, wh: &Connection, run_id: &str) -> Result<Thought, Refusal> {
+    let (stories, complete, profiled): (i64, i64, i64) = an
+        .query_row(
+            "select count(*), coalesce(sum(think_complete = 1), 0), coalesce(sum(think_complete is not null), 0) from analytics_story where run_id = ?1",
+            [run_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|e| sql::sql_error(&e))?;
+    let mut q = an
+        .prepare(
+            "select coalesce(t.chars, 0), c.out_tok, c.stop from call_context c join analytics_story s on s.rel = c.rel
+             left join think_text t on t.rel = c.rel and t.idx = c.idx where s.run_id = ?1 order by c.rel, c.idx",
+        )
+        .map_err(|e| sql::sql_error(&e))?;
+    let replies = q
+        .query_map([run_id], |r| Ok(Reply { think_chars: r.get::<_, i64>(0)? as f64, out_tok: r.get::<_, Option<i64>>(1)?.map(|x| x as f64), stop: r.get(2)? }))
+        .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
+        .map_err(|e| sql::sql_error(&e))?;
+    let compactions: i64 = wh
+        .query_row("select count(*) from compactions where sk in (select sk from stories where run_id = ?1)", [run_id], |r| r.get(0))
+        .map_err(|e| sql::sql_error(&e))?;
+    Ok(Thought { stories, complete, profiled, compactions, replies })
+}
+
+fn thought_json(t: &Thought) -> Value {
+    let n = t.replies.len();
+    let thinking: Vec<f64> = t.replies.iter().map(|r| r.think_chars).filter(|c| *c > 0.0).collect();
+    let cut = t.replies.iter().filter(|r| r.stop.as_deref() == Some(STOP_LENGTH)).count();
+    let errors = t.replies.iter().filter(|r| r.stop.as_deref() == Some(STOP_ERROR)).count();
+    json!({
+        "stories_analysed": t.stories,
+        "replies": n,
+        "think_chars_per_reply": med_p90(t.replies.iter().map(|r| r.think_chars).collect()),
+        "replies_thinking": thinking.len(),
+        "think_chars_per_thinking_reply": med_p90(thinking),
+        "out_tok_per_reply": med_p90(t.replies.iter().filter_map(|r| r.out_tok).collect()),
+        "cut_at_length": cut,
+        "cut_at_length_share": round((n > 0).then(|| cut as f64 / n as f64), SHARE_DECIMALS),
+        "replies_ending_in_error": errors,
+        "compactions": t.compactions,
+        "thinking_text_complete": format!("{} of {} stories", t.complete, t.profiled),
+    })
+}
+
+fn thought_row(label: &str, j: &Value) -> Vec<String> {
+    let mp = |k: &str| format!("{} / {}", or_dash(&j[k]["median"]), or_dash(&j[k]["p90"]));
+    vec![
+        label.to_string(),
+        or_dash(&j["stories_analysed"]),
+        or_dash(&j["replies"]),
+        mp("think_chars_per_reply"),
+        or_dash(&j["replies_thinking"]),
+        mp("think_chars_per_thinking_reply"),
+        mp("out_tok_per_reply"),
+        format!("{} ({})", or_dash(&j["cut_at_length"]), or_dash(&j["cut_at_length_share"])),
+        or_dash(&j["compactions"]),
+    ]
+}
+
+const THOUGHT_HEAD: [&str; 9] = ["run", "stories", "replies", "think chars/reply med / p90", "thinking replies", "chars/thinking reply med / p90", "out tok/reply med / p90", "cut at length (share)", "compactions"];
+
+pub fn thinking_summary(conn: &Connection, analytics: Option<&Path>, args: &Value) -> Result<Answer, Refusal> {
+    let a = args_object(args)?;
+    known(a, &["run", "series", "stack", "valid_only"])?;
+    let (run, series, stack) = (opt_str(a, "run")?, opt_str(a, "series")?, opt_str(a, "stack")?);
+    let valid_only = opt_bool(a, "valid_only", true)?;
+    let all = all_runs(conn)?;
+    let chosen: Vec<&RunRow> = match (&run, &series) {
+        (Some(r), None) => vec![find_run(&all, r)?],
+        (None, Some(s)) => all
+            .iter()
+            .filter(|r| series_stem(&r.run) == *s && stack.as_ref().is_none_or(|p| r.stack.to_lowercase().contains(&p.to_lowercase())))
+            .collect(),
+        _ => return Err("give run or series (one of them)".into()),
+    };
+    if chosen.is_empty() {
+        return Err(format!("no runs of series {:?}{}", series.unwrap_or_default(), if stack.is_some() { " on that stack" } else { "" }));
+    }
+    let an = open_analytics(analytics)?;
+    // A named run is always answered (its invalid mark shown); a series leaves invalid runs out unless asked.
+    let mut excluded = Vec::new();
+    let mut groups: BTreeMap<(String, String), (Vec<Value>, Thought)> = BTreeMap::new();
+    let mut text_rows = Vec::new();
+    for r in &chosen {
+        if series.is_some() && valid_only && r.invalid {
+            excluded.push(json!({"run": r.run, "stack": r.stack, "why": "marked invalid (valid_only: false counts it)"}));
+            continue;
+        }
+        let t = read_thought(&an, conn, &r.id)?;
+        let mut j = thought_json(&t);
+        j["run"] = json!(r.run);
+        j["id"] = json!(r.id);
+        j["invalid"] = json!(r.invalid);
+        if t.stories == 0 {
+            j["note"] = json!(if r.stack.starts_with(crate::analytics::REFERENCE_STACK_PREFIX) {
+                "a reference (cloud) run: never analysed"
+            } else {
+                "not in the analytics yet: the collector analyses a run after it ingests it"
+            });
+        }
+        text_rows.push(thought_row(&format!("{}{}", r.run, if r.invalid { " (invalid)" } else { "" }), &j));
+        let g = groups.entry((r.pack.clone(), r.stack.clone())).or_default();
+        g.0.push(j);
+        g.1.add(t);
+    }
+    let group_json: Vec<Value> = groups
+        .iter()
+        .map(|((pack, stack), (runs, t))| {
+            let mut pooled = thought_json(t);
+            pooled["runs"] = json!(runs.len());
+            json!({"pack": pack, "stack": stack, "pooled": pooled, "runs": runs})
+        })
+        .collect();
+    let mut text = format!("Thinking per reply, {} run{}; figures in characters. {THINKING_NOTE}.\n", text_rows.len(), if text_rows.len() == 1 { "" } else { "s" });
+    text.push_str(&table(&THOUGHT_HEAD, &text_rows));
+    if series.is_some() {
+        let pooled: Vec<Vec<String>> = group_json.iter().map(|g| thought_row(&format!("all of {}", g["stack"].as_str().unwrap_or("")), &g["pooled"])).collect();
+        text.push_str(&format!("\nPooled per stack (every reply of its runs):\n{}", table(&THOUGHT_HEAD, &pooled)));
+    }
+    for x in &excluded {
+        text.push_str(&format!("excluded {}: {}\n", or_dash(&x["run"]), or_dash(&x["why"])));
+    }
+    Ok(Answer { json: json!({"groups": group_json, "excluded": excluded, "notes": [THINKING_NOTE]}), text })
 }
 
 #[cfg(test)]
@@ -890,6 +1137,15 @@ mod tests {
         assert_eq!(median(vec![3.0, 1.0, 2.0]), Some(2.0));
         assert_eq!(median(vec![4.0, 1.0, 2.0, 3.0]), Some(2.5));
         assert_eq!(median(vec![]), None);
+    }
+
+    #[test]
+    fn the_p90_is_the_nearest_rank() {
+        let xs: Vec<f64> = (1..=10).map(f64::from).collect();
+        assert_eq!(quantile(xs.clone(), P90), Some(9.0));
+        assert_eq!(quantile(vec![5.0], P90), Some(5.0));
+        assert_eq!(quantile((1..=9).map(f64::from).collect(), P90), Some(9.0));
+        assert_eq!(quantile(vec![], P90), None);
     }
 
     #[test]
