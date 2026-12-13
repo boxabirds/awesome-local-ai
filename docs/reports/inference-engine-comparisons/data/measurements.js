@@ -592,6 +592,21 @@
   },
   {
    "cells": [
+    "Strata 0.2.29, UD-IQ4_XS (served by its `.strata` engine)",
+    "KV int8, MTP drafter: its own 375 MB `Qwen4-35B-A3B-MTP.strata` beside the model and in its prepared folder; engine with `--mtp` in every configuration, drafts accepted 62 to 69 % with one caller (engine log); thinking off. Read, write and next turn are one caller in a 131,072 window at 8K / 34K / 127K fills. The first start, with a fresh state folder, ran with the drafter off and was refused by the grid's check, nothing measured",
+    "1,834 / 2,612 / 2,401 (32,768 window at an 8K fill: 2,236; about half the RTX 3090's 4,337 in that cell, as without the drafter on 9 Dec: not explained)",
+    "291 / 258 / 232 (drafter off on 9 Dec, 32,768 window: 217 at 8K)",
+    "0.08 s / 0.11 s (drafter off on 9 Dec: 0.7 s at 8K)",
+    "291 / 287 / 319 / 353 at an 8K fill, 131,072 window; 434 at 4 callers in a 32,768 window, the most. 8 callers at 127K and 4 callers at 131K (256K window) failed: \"the engine stopped\", cause not established",
+    "1M with one caller, filled to 1,024K: 826 read, 129 write, next turn 0.32 s, 23,233 MiB. Not run at the sweep's time limit: 256K with 8 callers, 512K and 1M with 2 to 8",
+    "13 Dec"
+   ],
+   "engines": [
+    "strata"
+   ]
+  },
+  {
+   "cells": [
     "`strata-q4-lite` 0.1.77 (shipped with Strata 0.2.29), Balanced pack",
     "KV int8, MTP drafter",
     "4,290 / 4,320 / 1,880",
