@@ -117,14 +117,14 @@
     { at: 0.34, text: 'Turn 2 arrives: the same conversation plus new text. The recurrent layers cannot be rewound to an arbitrary token.' },
     { at: 0.5, text: 'So the engine finds the last checkpoint at or before the point where the text differs, and resumes there.' },
     { at: 0.62, text: 'Only the tail is read. Checkpoints must sit on chunk boundaries, or replies stop being identical [M 10 Dec].' },
-    { at: 0.86, text: 'With our patch on qwen4_fast: next turn of a 47K conversation 8.4 s to 0.5 s, replies byte-identical [M 11 Dec, RTX 3090].' }
+    { at: 0.86, text: 'With the prefix-cache patch on qwen4_fast: next turn of a 47K conversation 8.4 s to 0.5 s, replies byte-identical [M 11 Dec, RTX 3090].' }
   ], function (t) {
     var X = 40, cw = 40, n = 16, i, o = '', rd = S(t, 0.02, 0.3) * 12, split = 11.45, end2 = 13.3;
     o += lane(28, 'Turn 1') + G.text(700, 28, 'one cell = one prefill chunk', 't2 ts', { anchor: 'end' });
     for (i = 0; i < n; i++) o += G.rect(X + i * cw, 42, cw - 2, 30, 'fw', { rx: 2 });
     o += G.rect(X, 42, Math.min(rd, 12) * cw - 2, 30, 'f1', { rx: 2 });
     for (i = 1; i <= 12; i++) if (rd >= i) { var hot = t >= 0.5 && i === 11; o += G.path('M' + (X + i * cw - 1) + ' 76 l7 9 l-7 9 l-7 -9 z', hot ? 'fi' : 'fs ink w15'); }
-    o += G.text(X, 112, 'checkpoints of the recurrent state, 73 MiB each in our patch [M]', 't2 ts');
+    o += G.text(X, 112, 'checkpoints of the recurrent state, 73 MiB each in the patch [M]', 't2 ts');
     var a2 = E(t, 0.34, 0.44);
     o += G.group(lane(150, 'Turn 2') + G.rect(X, 164, split * cw - 2, 30, 'fw', { rx: 2 }) + G.rect(X + split * cw, 164, (end2 - split) * cw, 30, 'fw', { rx: 2 }) +
       G.rect(X + split * cw, 164, (end2 - split) * cw, 30, 'f0 ink w1', { rx: 2, extra: 'stroke-dasharray="3 3"' }) + G.text(X + split * cw / 2, 184, 'same text as turn 1', 't2 ts', { anchor: 'middle' }) +
@@ -530,7 +530,7 @@
     { at: 0, text: 'A reply has a length limit: 32,768 tokens in these runs. Thinking and answer both count against it.' },
     { at: 0.1, text: 'With no budget the model can think until the limit cuts the reply off. The whole reply is discarded [M 10-11 Dec].' },
     { at: 0.4, text: 'The cut-off thinking is not carried into the next request, so the model starts the same plan again [M]. In dbench this is how story 2 scores 0.' },
-    { at: 0.6, text: 'With our thinking-budget patch the server counts thinking tokens. At the budget it closes the thinking block itself.' },
+    { at: 0.6, text: 'With the thinking-budget patch the server counts thinking tokens. At the budget it closes the thinking block itself.' },
     { at: 0.78, text: 'The model goes on to the answer: 28 of 28 forced closes continued to a tool call [M 11 Dec]. What closing early costs in quality is not measured.' }
   ], function (t) {
     var X = 150, Wd = 520, o = '', lim = X + Wd;
@@ -541,7 +541,7 @@
     o += G.group(G.rect(X, 76, Wd, 30, 'fw') + G.rect(X, 76, Wd * again * 0.5, 30, 'f2') + G.text(X + 8, 96, 'thinking, the same plan again', again > 0.45 ? 'tin' : 't') + G.text(20, 96, 'next request', 't2 ts'), { op: E(t, 0.4, 0.46) });
     o += G.line(lim, 20, lim, 204, 'ink w2') + G.text(lim - 6, 16, 'reply limit 32,768', 't ts tb', { anchor: 'end' });
     o += G.line(20, 126, 700, 126, 'hair w1');
-    o += lane(156, 'Server-side budget') + G.text(20, 172, 'our patch, off by default', 't2 ts');
+    o += lane(156, 'Server-side budget') + G.text(20, 172, 'a patch, off by default', 't2 ts');
     var b = 0.36, a2 = S(t, 0.6, 0.76), a3 = S(t, 0.79, 0.94);
     o += G.rect(X, 160, Wd, 30, 'fw') + G.rect(X, 160, Wd * b * a2 - 1, 30, 'f2') + (a2 > 0.3 ? G.text(X + 8, 180, 'thinking', 'tin') : '');
     o += G.group(G.line(X + Wd * b, 150, X + Wd * b, 200, 'ink w15', { extra: 'stroke-dasharray="3 3"' }) + G.text(X + Wd * b, 144, 'budget: block closed by the server', 't ts', { anchor: 'middle' }), { op: E(t, 0.6, 0.66) });

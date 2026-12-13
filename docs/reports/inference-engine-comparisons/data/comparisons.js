@@ -873,7 +873,7 @@
    "cells": [
     "qwen4_fast",
     {
-     "t": "**Drafts with DFlash2 and with copying; it does not use the model's MTP head** (a choice, not a gap: which drafter is better for this model has not been measured by us). Two guessers [S `csrc/engine_iq.cu`, about lines 2990-3072 at commit `9f4f8e7` of the fork behind qwen4_fast pull request #8 (section 1, \"Our patches\")]: (1) DFlash2, a 5-layer block drafter, used with a small tree (width at most 4; verify passes of 4, 6 or 8); (2) prompt-lookup copying from a hash index of every 4-gram in the conversation [S `:2954-2976` at v0.4.0], plus a suffix-automaton lookup and grafting of 6 to 11-gram suffix matches",
+     "t": "**Drafts with DFlash2 and with copying; it does not use the model's MTP head** (a choice, not a gap: which drafter is better for this model has not been measured by us). Two guessers [S `csrc/engine_iq.cu`, about lines 2990-3072 at commit `9f4f8e7` of the fork behind qwen4_fast pull request #8 (section 1, \"Patches to qwen4_fast\")]: (1) DFlash2, a 5-layer block drafter, used with a small tree (width at most 4; verify passes of 4, 6 or 8); (2) prompt-lookup copying from a hash index of every 4-gram in the conversation [S `:2954-2976` at v0.4.0], plus a suffix-automaton lookup and grafting of 6 to 11-gram suffix matches",
      "marks": [
       {
        "st": "not-present",
@@ -1437,12 +1437,12 @@
     "qwen4_fast",
     "on the card",
     {
-     "t": "**none upstream**: every turn re-reads the conversation [S; M 9 Dec]. With the prefix-cache patch (qwen4_fast pull request #8; section 1, \"Our patches\"): next turn 0.2 to 0.5 s to 128K [M 10 Dec] On an RTX 4090 with both of our patches: next turn 0.13 to 0.26 s to 127K, against 0.76 to 11.1 s for the release [M 11 Dec, Appendix A.12].",
+     "t": "~~**none upstream**: every turn re-reads the conversation [S; M 9 Dec].~~ (superseded 13 Dec: upstream main has an opt-in prefix cache since pull request #22, merged 13 Dec, a revised form of the patch below [S pull request #22]; not measured by us) **none in any release, v0.4.0 and earlier**: every turn re-reads the conversation [S; M 9 Dec; I: v0.4.0 predates the merge]. With the prefix-cache patch (qwen4_fast pull request #8; section 1, \"Patches to qwen4_fast\"): next turn 0.2 to 0.5 s to 128K [M 10 Dec] On an RTX 4090 with qwen4_fast v0.3.1 + prefix-cache and thinking-budget patches: next turn 0.13 to 0.26 s to 127K, against 0.76 to 11.1 s for the release [M 11 Dec, Appendix A.12].",
      "marks": [
       {
        "st": "not-present",
-       "what": "prefix reuse in the released engine",
-       "basis": "S; M 9 Dec. Present only with our patches."
+       "what": "prefix reuse in a release (v0.4.0 and earlier)",
+       "basis": "S; M 9 Dec. Present in the patched builds measured here, and on upstream main since 13 Dec (pull request #22), in no release yet."
       }
      ],
      "folded": "results of 11 Dec 2026, added after the first version of this page"
@@ -2037,7 +2037,7 @@
    "cells": [
     "qwen4_fast",
     "fastest output for one conversation",
-    "it serves one conversation and had no prefix cache until patched. Whether the speed requires either is not established",
+    "it serves one conversation and had no prefix cache until patched (upstream main has one since 13 Dec, in no release yet). Whether the speed requires either is not established",
     "343 to 352 tok/s on an RTX 4090, 276 to 296 on an RTX 3090, prose [M 9 to 10 Dec]; makers' headline 564 to 780 \"average\" on those cards [D]"
    ],
    "engines": [
@@ -2707,12 +2707,12 @@
     "qwen4_fast",
     "a chat-template argument only [S `tools/serve.py` 796-812, 829-866, 2443-2445; fork commit `9f4f8e7`, same in the 0.3.1 image]",
     {
-     "t": "none in the released engine [S same lines]. With the thinking-budget patch (ours, off by default; section 1, \"Our patches\") the server closes the thinking block at a set number of thinking tokens and the reply continues to its answer",
+     "t": "none in the released engine [S same lines]. With the thinking-budget patch (off by default; section 1, \"Patches to qwen4_fast\") the server closes the thinking block at a set number of thinking tokens and the reply continues to its answer. **Added 13 Dec:** the patch was merged into upstream main as pull request #14 on 13 Dec; no release has it yet (v0.4.0, 10 Dec, is the latest)",
      "folded": "results of 11 Dec 2026, added after the first version of this page",
      "marks": [
       {
        "st": "not-present",
-       "what": "a thinking-token budget in the released engine",
+       "what": "a thinking-token budget in a release (v0.4.0 and earlier)",
        "basis": "S `tools/serve.py` 796-812, 829-866, 2443-2445"
       }
      ]

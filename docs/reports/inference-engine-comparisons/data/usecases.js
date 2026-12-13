@@ -210,7 +210,7 @@
    "cells": [
     "Long session",
     {
-     "t": "**TensorFold 1.4.2**: next turn 0.12 to 0.2 s, 105 to 111 tok/s sustained on the 4-bit file [M 10 Dec] MTPLX 3.0.1: next turn 0.15 to 0.38 s to 127K [M 12 Dec]. qwen4_fast's Metal build with our prefix-cache patch: 0.37 to 0.46 s at 47K against 57 s without [M 12 Dec]. splash 1.8.0: next turn 0.05 s at 8K to 29K fills in a 32K window [M 12 Dec].",
+     "t": "**TensorFold 1.4.2**: next turn 0.12 to 0.2 s, 105 to 111 tok/s sustained on the 4-bit file [M 10 Dec] MTPLX 3.0.1: next turn 0.15 to 0.38 s to 127K [M 12 Dec]. qwen4_fast's Metal build with the Metal prefix-cache patch: 0.37 to 0.46 s at 47K against 57 s without [M 12 Dec]. splash 1.8.0: next turn 0.05 s at 8K to 29K fills in a 32K window [M 12 Dec].",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     {

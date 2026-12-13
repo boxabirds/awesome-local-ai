@@ -5,7 +5,7 @@
   IEC.data = IEC.data || {}; IEC.data.tables = IEC.data.tables || {};
   IEC.data.meta = {
  "title": "Inference engines for Qwen4-35B-A3B: what each does, and a design that takes the best of each",
- "updated": "12 Dec 2026",
+ "updated": "13 Dec 2026",
  "version": 1,
  "snapshot": "../inference-engine-comparisons.md",
  "model": "Qwen4-35B-A3B"
@@ -13,7 +13,7 @@
 
   IEC.data.tables["our-patches"] = {
  "id": "our-patches",
- "title": "Our patches to qwen4_fast",
+ "title": "Patches to qwen4_fast, and where each stands upstream",
  "columns": [
   "Name used in this report",
   "What it is",
@@ -25,7 +25,10 @@
    "cells": [
     "**The prefix-cache patch (pull request #8)**",
     "Stock qwen4_fast re-reads the whole conversation on every turn. The patch keeps checkpoints of the engine's recurrent state at chunk boundaries, so the next turn of the same conversation resumes from the last one. Replies are byte-identical to the unpatched engine. It serves one conversation at a time",
-    "Proposed upstream, open: <https://github.com/chenwainuo/qwen4_fast/pull/8> (commit `9f4f8e7`)"
+    {
+     "t": "~~Proposed upstream, open: <https://github.com/chenwainuo/qwen4_fast/pull/8> (commit `9f4f8e7`)~~ (superseded 13 Dec) Pull request #8 (commit `9f4f8e7`) was closed unmerged. A revised prefix cache by another contributor, building on #8's chunk boundaries and drafter-ring handling and on the checkpoint design of pull request #6, was merged into upstream main as <https://github.com/chenwainuo/qwen4_fast/pull/22> (13 Dec 2026 06:58 UTC, merge commit `9885f40`). It differs from #8: one chain of checkpoints with invalidation on a cold reset or a shorter prefix, a wait for pending expert transfers before a restore, the DFlash anchor and tree reset on resume, and off unless `--prefix-cache-slots` is given [S pull request #22 description, 13 Dec]. It is in no release: the latest, v0.4.0 (10 Dec), predates it. The figures in this report are of the earlier patch, not of #22, which we have not measured",
+     "folded": "upstream status of 13 Dec 2026"
+    }
    ]
   },
   {
@@ -36,8 +39,8 @@
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     {
-     "t": "~~A branch of our fork of the engine (`boxabirds/qwen4_fast`), `prefix-cache-kv`, commit `406aaf0`. Not proposed upstream: one unexplained divergence is under test (1 of 64 resumed replies differed in non-speculative mode; Appendix A.6)~~ (superseded 12 Dec) A branch of our fork, `prefix-cache-kv`, commit `d6ce9cc` (the earlier `406aaf0` plus the drafter-ring fix); the same fix on the pull-request branch is `c25faa2`. With a checking mode that compares every resumed state with a cold read byte for byte: 992 of 992 resumed requests identical over 192 fresh servers [M 11 to 12 Dec, RTX 5090 laptop and RTX 3090, int8 KV, 131,072 window, drafter off and on]. The one divergent reply in 64 seen on 11 Dec did not recur in 64 fresh servers under the checking mode nor in 64 more with replies decoded from the restored state, and remains unexplained (Appendix A.6).",
-     "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+     "t": "~~A branch of our fork of the engine (`boxabirds/qwen4_fast`), `prefix-cache-kv`, commit `406aaf0`. Not proposed upstream: one unexplained divergence is under test (1 of 64 resumed replies differed in non-speculative mode; Appendix A.6)~~ (superseded 12 Dec) A branch of our fork, `prefix-cache-kv`, commit `d6ce9cc` (the earlier `406aaf0` plus the drafter-ring fix); the same fix on the pull-request branch is `c25faa2`. With a checking mode that compares every resumed state with a cold read byte for byte: 992 of 992 resumed requests identical over 192 fresh servers [M 11 to 12 Dec, RTX 5090 laptop and RTX 3090, int8 KV, 131,072 window, drafter off and on]. The one divergent reply in 64 seen on 11 Dec did not recur in 64 fresh servers under the checking mode nor in 64 more with replies decoded from the restored state, and remains unexplained (Appendix A.6). Not proposed upstream (13 Dec); pull request #22 (above) keeps one conversation's chain of checkpoints, not one per conversation [S pull request #22 description].",
+     "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec; upstream status of 13 Dec"
     }
    ]
   },
@@ -46,7 +49,7 @@
     "**The Metal prefix-cache patch**",
     "The same idea for the engine's Apple silicon build, which had no cache at all",
     {
-     "t": "~~Unpublished. Proven on one M5 Max with one KV precision~~ (superseded 12 Dec) A branch on upstream main, not merged. Measured on one M5 Max, BF16 KV, 65,536 window: the next turn of a 47K-token conversation starts in 0.37 to 0.46 s instead of 57.3 to 57.9 s, 7 of 7 replies byte-identical with the cache off, on and under an 8 GiB budget, and a first read costs nothing measurable (654 to 674 tok/s off, 657 to 664 on) [M 12 Dec, Appendix A.6]. Not tested: other Macs; int8 and int4 KV on a real model.",
+     "t": "~~Unpublished. Proven on one M5 Max with one KV precision~~ (superseded 12 Dec) A branch on upstream main, not merged. Measured on one M5 Max, BF16 KV, 65,536 window: the next turn of a 47K-token conversation starts in 0.37 to 0.46 s instead of 57.3 to 57.9 s, 7 of 7 replies byte-identical with the cache off, on and under an 8 GiB budget, and a first read costs nothing measurable (654 to 674 tok/s off, 657 to 664 on) [M 12 Dec, Appendix A.6]. Not tested: other Macs; int8 and int4 KV on a real model. Not proposed upstream (13 Dec).",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     }
    ]
@@ -57,7 +60,7 @@
     "**The thinking-budget patch**",
     "At a set number of thinking tokens the server closes the thinking block and the reply continues to its answer. Off by default",
     {
-     "t": "A change of ours to qwen4_fast's server. Proposed upstream on 11 Dec 2026, open: <https://github.com/chenwainuo/qwen4_fast/pull/14> (commit `20e88ee`). Independent of pull request #8 Three full dbench runs with it are in section 6A.",
+     "t": "A change to qwen4_fast's server. ~~Proposed upstream on 11 Dec 2026, open~~ (superseded 13 Dec) Proposed upstream on 11 Dec 2026 and merged into upstream main on 13 Dec 2026 (06:56 UTC, merge commit `0805b9f`): <https://github.com/chenwainuo/qwen4_fast/pull/14> (commit `20e88ee`). In no release yet: the latest, v0.4.0 (10 Dec), predates it. The dbench series in section 6A ran an earlier version of the patch (build `0.3.1-cache-think1`, built before that commit), and the later builds measured here (`0.3.1-cache-think3`) carry a version with edge-case fixes; neither is byte-identical to the merged commit [S comparison of the added lines, 13 Dec]. Independent of pull request #8 Three full dbench runs with it are in section 6A.",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     }
    ]
@@ -66,7 +69,7 @@
    "cells": [
     "**The Metal `matmul2d` reading path**",
     "Reads the prompt through Apple's accelerator matrix multiply (section 3.3) in the engine's Apple silicon build. Faster, and it changes replies, so it is opt-in and off by default",
-    "A branch of ours, not proposed upstream. 1,945 tok/s against 723 to 729 at a 47K prompt; the same first reply token in 36 of 52 prompts and the same first 64 tokens in 3 of 52; a build differing only in rounding differs from it by as much; perplexity 5.681 against the exact path's 5.699 on the makers' corpus [M 12 Dec, M5 Max, Appendix A.14]. The makers' own quality gates were not run: no BF16 reference and no benchmark data on the machine"
+    "A branch, not proposed upstream. 1,945 tok/s against 723 to 729 at a 47K prompt; the same first reply token in 36 of 52 prompts and the same first 64 tokens in 3 of 52; a build differing only in rounding differs from it by as much; perplexity 5.681 against the exact path's 5.699 on the makers' corpus [M 12 Dec, M5 Max, Appendix A.14]. The makers' own quality gates were not run: no BF16 reference and no benchmark data on the machine"
    ],
    "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
   }
@@ -156,7 +159,7 @@
     "qwen4_fast",
     "`chenwainuo/qwen4_fast`",
     "`v0.4.0` (`a44fa90`)",
-    "0.3.1 and v0.4.0, stock and with our prefix-cache change"
+    "0.3.1 and v0.4.0, stock and with the prefix-cache patch"
    ],
    "engines": [
     "qwen4fast"

@@ -89,7 +89,7 @@
       },
       {
         id: 'v2-q4f031think12k', engine: 'qwen4fast', label: 'qwen4_fast 0.3.1 with the prefix-cache patch and the thinking-budget patch: full series', short: 'qwen4_fast with budget',
-        version: '0.3.1', patch: 'the prefix-cache patch and the thinking-budget patch (budget 12,000 thinking tokens); not the released engine',
+        version: '0.3.1', patch: 'the prefix-cache patch and the thinking-budget patch (budget 12,000 thinking tokens); build 0.3.1-cache-think1 (release v0.3.1 plus both patches); not the released engine and not upstream main',
         weights: 'UD-IQ4_XS', settings: 'int8 KV, drafter on, thinking budget 12,000', hardware: 'RTX 4090, 24 GB',
         pack: 'vidi-v2', client: 'pi', window: 131072, thinking: 'low', conversations: 1,
         tag: 'M', date: '11-12 Dec 2026', slot: 3,

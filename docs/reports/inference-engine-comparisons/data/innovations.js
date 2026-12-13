@@ -232,19 +232,19 @@
    {
     "e": "qwen4fast",
     "tag": "M",
-    "note": "only with our prefix-cache patch (pull request #8), not the released engine: checkpoints at chunk boundaries, 73 MiB each"
+    "note": "only with the prefix-cache patch (pull request #8), not a release: checkpoints at chunk boundaries, 73 MiB each"
    },
    {
     "e": "qwen4fast",
     "tag": "S",
-    "note": "the released engine has no checkpoint and re-reads every turn",
+    "note": "no release (v0.4.0 and earlier) has a checkpoint; each re-reads every turn. Upstream main has an opt-in chain of checkpoints since 13 Dec (pull request #22), not measured by us",
     "absent": true
    }
   ],
   "novelty": {
    "rating": "shared",
    "confidence": "medium",
-   "why": "The model forces the idea: any engine that wants prefix reuse must snapshot the recurrent state. llama.cpp and sushi both do it and share no code that the report found; no dates order them. Our patch applies the same idea to a third engine; reuse in llama.cpp was measured working the day before the patch was [M 9 Dec; M 10 Dec]. What the patch had to add was learned by failing: checkpoints must sit on prefill-chunk boundaries or replies stop being identical [M 10 Dec]. That makes our patch an inherited idea, not an original one.",
+   "why": "The model forces the idea: any engine that wants prefix reuse must snapshot the recurrent state. llama.cpp and sushi both do it and share no code that the report found; no dates order them. The prefix-cache patch applies the same idea to a third engine; reuse in llama.cpp was measured working the day before the patch was [M 9 Dec; M 10 Dec]. What the patch had to add was learned by failing: checkpoints must sit on prefill-chunk boundaries or replies stop being identical [M 10 Dec]. That makes the patch an inherited idea, not an original one; upstream merged a revised form on 13 Dec (pull request #22).",
    "prior": "Believed to be established practice (checkpointing the state of a recurrence so it can be resumed)."
   },
   "decisions": [
@@ -252,7 +252,7 @@
   ],
   "idea": "A checkpoint of the recurrent state as the unit of prefix reuse",
   "who": "sushi (8,192-token grid) [D], llama.cpp (32 per slot) [S], the prefix-cache patch for qwen4_fast, pull request #8 (73 MiB per checkpoint) [M]",
-  "effect": "on qwen4_fast: next turn of a 47K conversation 8.4 s -> 0.5 s with byte-identical replies; two conversations can alternate [M 11 Dec, RTX 3090] On an RTX 4090 with both of our patches: next turn 0.13 to 0.26 s to 127K against 0.76 to 11.1 s for the release, reading and writing unchanged [M 11 Dec, Appendix A.12]. The KV follow-up stayed byte-identical with int4 and bf16 KV and with a 282.9K conversation (78.9 s to 1.3 s) [M 11 Dec, RTX 3090].",
+  "effect": "on qwen4_fast: next turn of a 47K conversation 8.4 s -> 0.5 s with byte-identical replies; two conversations can alternate [M 11 Dec, RTX 3090] On an RTX 4090 with qwen4_fast v0.3.1 + prefix-cache and thinking-budget patches: next turn 0.13 to 0.26 s to 127K against 0.76 to 11.1 s for the release, reading and writing unchanged [M 11 Dec, Appendix A.12]. The KV follow-up stayed byte-identical with int4 and bf16 KV and with a 282.9K conversation (78.9 s to 1.3 s) [M 11 Dec, RTX 3090].",
   "cost": "73 MiB per checkpoint; 5 to 6 GiB of host RAM per parked conversation at our sizes [I]. One unexplained divergence with the KV follow-up: 1 of 64 resumed replies differed in non-speculative mode, against 0 of 105 without the KV restore; not attributable (Fisher exact p about 0.38) [M 11 Dec]"
  },
  {
@@ -1167,14 +1167,14 @@
   "kind": "architecture",
   "title": "A server-side thinking budget",
   "oneLine": "The server counts thinking tokens. When a budget is spent it closes the thinking block and lets the model continue to the answer, instead of letting the reply run into its length limit and be thrown away.",
-  "who": "No released engine that we read does this by default. qwen4_fast passes the effort level to the chat template and has no budget [S `tools/serve.py` 796-812, 829-866, 2443-2445]; with the thinking-budget patch (ours, off by default, not the released engine; section 1, \"Our patches\") it does. MTPLX accepts a budget from the client and applies none when the client sends none [S `mtplx/server/openai.py`, 3.0.0]. Most other engines: not read. **Added 12 Dec:** that sentence no longer holds as written. tqLLM ships a server default and a per-request budget [D; M 11 Dec], Aldrise a built-in cap and loop guard [S], and Splash documents a budget [D].",
+  "who": "No released engine that we read does this by default. qwen4_fast passes the effort level to the chat template and has no budget [S `tools/serve.py` 796-812, 829-866, 2443-2445]; with the thinking-budget patch (off by default, not a release; section 1, \"Patches to qwen4_fast\") it does. **Added 13 Dec:** upstream merged the patch into main as pull request #14 on 13 Dec; no release has it yet. MTPLX accepts a budget from the client and applies none when the client sends none [S `mtplx/server/openai.py`, 3.0.0]. Most other engines: not read. **Added 12 Dec:** that sentence no longer holds as written. tqLLM ships a server default and a per-request budget [D; M 11 Dec], Aldrise a built-in cap and loop guard [S], and Splash documents a budget [D].",
   "effect": "Without a budget, a planning reply was cut off at the 32,768-token limit and its thinking was not carried into the next request, so the model began the same plan again [M 10-11 Dec]. With the patch: replaying the failing requests, thinking ran to the limit with no action in 4 of 4 without a budget, and 28 of 28 forced closes continued to a tool call with budgets of 4,000 to 16,000 [M 11 Dec, RTX 3090 and RTX 4090]. On dbench stories 1 and 2, three runs with a budget of 12,000: cumulative 19, 18 and 20 of 20, 0 of 578 replies cut off, the budget fired 7 times; the same two stories without it scored 6, 6 and 0 of 20 [M 11 Dec, RTX 4090]. Two stories of eleven: a full five-run series is running.",
   "cost": "A re-read of 1 to 3.7 s after each forced close [M 11 Dec]. Writing speed with the flag set was inside run-to-run scatter [M 11 Dec, RTX 4090]. What closing the block early costs in answer quality on problems that need the thinking is not measured.",
   "holders": [
    {
     "e": "qwen4fast",
     "tag": "M",
-    "note": "only with our thinking-budget patch, which is not the released engine"
+    "note": "only with the thinking-budget patch, which is not a release (on upstream main since 13 Dec)"
    },
    {
     "e": "mtplx",
@@ -1184,7 +1184,7 @@
    {
     "e": "qwen4fast",
     "tag": "S",
-    "note": "the released engine has no budget",
+    "note": "no release (v0.4.0 and earlier) has a budget",
     "absent": true
    },
    {
@@ -1206,7 +1206,7 @@
   "novelty": {
    "rating": "proposal",
    "confidence": "low",
-   "why": "This began as our proposal in the changelog of 11 Dec and is now a patch of ours, measured on two dbench stories; it is not in any released engine that we read. A client-supplied budget exists in MTPLX. Thinking control has been read in two engines only, so one of the others may already have a server-side budget. The rating stays \"proposed here\" because the idea came from this report, not because it is shown to be new.",
+   "why": "This began as our proposal in the changelog of 11 Dec and is now a patch, measured on two dbench stories; it is not in any released engine that we read (merged into qwen4_fast main on 13 Dec, not yet released). A client-supplied budget exists in MTPLX. Thinking control has been read in two engines only, so one of the others may already have a server-side budget. The rating stays \"proposed here\" because the idea came from this report, not because it is shown to be new.",
    "prior": "Client-set thinking budgets (present in MTPLX)."
   },
   "pendingMechanism": "How the patch chooses where to close the block, and what that costs in quality, are being measured: the figure shows the budget as a single threshold, which is what the patch's description says.",

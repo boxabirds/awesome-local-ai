@@ -29,7 +29,7 @@ Markdown snapshot by an importer that is not kept, so nothing regenerates them a
 
 | File | Contents |
 |---|---|
-| `meta.js` | Title and date; the tables of section 1 (our patches, evidence tags, three speeds, sources read) |
+| `meta.js` | Title and date; the tables of section 1 (patches to qwen4_fast and their upstream status, evidence tags, three speeds, sources read) |
 | `engines.js` | The engine list (`id`, `name`, lineage `group`) and the field table |
 | `comparisons.js` | Section 3: architecture, language, prefill, decode, KV, experts, weight encodings, thinking control, Apple silicon, goals, concurrency, and the small measured tables beside them |
 | `near-duplicates.js` | The table of section 4 |

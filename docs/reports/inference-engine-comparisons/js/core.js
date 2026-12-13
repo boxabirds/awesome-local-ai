@@ -61,7 +61,7 @@
   };
 
   var LINKS = [
-    [/(Our patches|prefix-cache patch(?:es)?|prefix-cache change|Metal prefix-cache patch|thinking-budget patch)/g, '#t-our-patches'],
+    [/(Patches to qwen4_fast|Our patches|prefix-cache patch(?:es)?|prefix-cache change|Metal prefix-cache patch|thinking-budget patch)/g, '#t-our-patches'],
     [/\b(dbench)\b/g, '#quality'],
     [/\b(agent work|cool and empty)\b/g, '#t-three-speeds'],
     [/\b(grid prose|the grid)\b/g, '#appendix-a']

@@ -236,6 +236,20 @@
     "**qwen4-metal4 added: one model's Metal 4 engine, derived from mometal; read, not yet run.** A C++20 / Objective-C++ / Metal engine for this model only (repository created 12 Dec, no releases; read at `76923b3`). MIT, with mometal's MIT notice kept; the repository host shows no licence because of that added line [S; I]. Its runtime, loader, radix KV cache, DFlash2 code and server are adapted from mometal; its own work is Metal 4 `matmul2d` prefill kernels with a Metal 3 fallback, 3-bit routed-expert kernels with a converter, a fused router top-K, a 2-branch tree verify for greedy requests, and a streak-adaptive draft length [D notices]. It answers one request at a time [S]. \"Lossless\" means exact-match acceptance when greedy and rejection sampling when sampled, not bit-identity with the plain path [S; D]. Its headline 257 tok/s is a pre-release stage over idle HTTP; the release itself measured 316.6 in its CLI and 127.2 over HTTP under a loaded GPU; all greedy, short prompts (Appendix A.18) [D]. A.19 sets out the cells it will be measured in beside MTPLX, oMLX, sushi and splash; its rows are pending. Holder added to the `matmul2d` and block-drafter-tree cards; lineage: a node, mometal as an outside node, three edges",
     "Its repository at `76923b3`, read 13 Dec 2026; the repository host API"
    ]
+  },
+  {
+   "cells": [
+    "13 Dec 2026",
+    "**qwen4-metal4 measured on the M5 Max (A.19, its default line).** Its first build, without Apple's Metal offline toolchain, failed: the run-time compile of its Metal 4 shaders could not find the tensor-ops types, 4 of its 25 tests failed and the server exited at start [M 13 Dec]. With the toolchain its build precompiles them: 25 of 25 tests, ready in 7 s [M 13 Dec]. DFlash2 line, one caller, 131K window, fills 8.3K / 33.7K / 127K: reading 2,838 / 2,493 / 2,404 tok/s, writing 212 / 200 / 174 per caller, next turn 0.05 / 0.07 / 0.10 s [M 13 Dec, High Power, one sample each]. Beside the other Mac engines in the same cells: writing above MTPLX 3.0.1 (114 / 120 / 116) and level with splash at 8.3K (202), reading about half of every other row. Greedy replies repeat with the drafter, and differ from the plain line's, as its makers document [M 13 Dec]. A build-time dependency worth carrying into a grafted design: shaders that need a newer language than the runtime compiler provides must be compiled ahead of time, and the build must say when it could not",
+    "Our measurement on an M5 Max, 13 Dec 2026: the grid's records and the build and test logs"
+   ]
+  },
+  {
+   "cells": [
+    "13 Dec 2026",
+    "**The qwen4_fast patches are named neutrally, and their upstream status is recorded.** \"Our patches\" becomes \"Patches to qwen4_fast\" (section 1), which alone says who wrote them; measured rows name the build as a release or commit plus patches (for example \"qwen4_fast v0.3.1 + prefix-cache and thinking-budget patches\", build `0.3.1-cache-think1` for the series `v2-q4f031think12k`). Upstream merged the thinking budget into main as pull request #14 and a revised prefix cache by another contributor, building on pull requests #6 and #8, as #22 (both 13 Dec); no release has either, the latest being v0.4.0 of 10 Dec. So \"no prefix cache upstream\" and \"none upstream\" (field table, section 3 prefix reuse) are struck and restated at release level (v0.4.0 and earlier: none), and the budget cells say it is on main. No result was relabelled as upstream main or a release: none was measured on either. The several-conversations follow-up and the Metal cache are not proposed upstream.",
+    "The upstream repository's pull requests #8, #14 and #22 and its releases, read 13 Dec 2026; the as-tested build record"
+   ]
   }
  ]
 };

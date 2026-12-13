@@ -289,7 +289,7 @@
    "short": "Prefix reuse by state checkpoints; NVMe tier",
    "decision": "Prefix reuse: checkpoints of the recurrent state on a token grid aligned to prefill chunks; a radix or hash index over token prefixes; parked conversations keep KV in host RAM; an NVMe tier with a size cap",
    "takenFrom": "sushi (grid), Perence and qwengine (index), the two qwen4_fast prefix-cache patches (pull request #8: aligned checkpoints; its follow-up: KV kept in host RAM), Aldrise (`.asnap`)",
-   "evidence": "8.4 s -> 0.5 s with identical replies [M]; 0.07 s next turn on Aldrise [M] **Added 11 Dec:** on an RTX 4090 with both of our patches the next turn is 0.13 to 0.26 s to 127K against 0.76 to 11.1 s for the release, with reading and writing unchanged [M, Appendix A.12]. The KV follow-up stayed byte-identical with int4 and bf16 KV and a 282.9K conversation; 1 of 64 resumed replies differed in non-speculative mode, unexplained [M, RTX 3090, Appendix A.6]",
+   "evidence": "8.4 s -> 0.5 s with identical replies [M]; 0.07 s next turn on Aldrise [M] **Added 11 Dec:** on an RTX 4090 with qwen4_fast v0.3.1 + prefix-cache and thinking-budget patches the next turn is 0.13 to 0.26 s to 127K against 0.76 to 11.1 s for the release, with reading and writing unchanged [M, Appendix A.12]. The KV follow-up stayed byte-identical with int4 and bf16 KV and a 282.9K conversation; 1 of 64 resumed replies differed in non-speculative mode, unexplained [M, RTX 3090, Appendix A.6]",
    "conflictsWith": "memory: 73 MiB a checkpoint; disk growth",
    "openQuestion": "what grid spacing? What happens on a mid-conversation edit, which llama.cpp cannot reuse for this model [S]? (X4)",
    "innovations": [
@@ -451,7 +451,7 @@
     "q4f-4090-s1",
     "v2-q4f031think12k"
    ],
-   "decision": "A server-side thinking budget that closes the thinking block and continues to the answer belongs in the design. Built as a patch of ours to qwen4_fast (section 1, \"Our patches\"), off by default. Not yet a numbered decision. **Added 12 Dec, a rule that goes with it: a cut-short thought should be closed deliberately.** When the server ends thinking it should end it at a sentence and say so (a closing line in the text, and a field the client can read), not write the end-of-thinking token wherever the model happens to be.",
+   "decision": "A server-side thinking budget that closes the thinking block and continues to the answer belongs in the design. Built as a patch to qwen4_fast (section 1, \"Patches to qwen4_fast\"), off by default; merged into upstream main on 13 Dec (pull request #14), in no release yet. Not yet a numbered decision. **Added 12 Dec, a rule that goes with it: a cut-short thought should be closed deliberately.** When the server ends thinking it should end it at a sentence and say so (a closing line in the text, and a field the client can read), not write the end-of-thinking token wherever the model happens to be.",
    "evidence": "Under qwen4_fast a planning reply that overran the 32,768-token reply limit was discarded and started again [M 10-11 Dec]; in the dbench series this is how story 2 fails (section 6A) [M]. **Added 11 Dec:** with the thinking-budget patch, 28 of 28 forced closes continued to a tool call, and on dbench stories 1 and 2 the cumulative score was 19, 18 and 20 of 20 against 6, 6 and 0 without it [M 11 Dec, RTX 4090; two stories of eleven, three runs] **Added 12 Dec:** three full dbench runs with the budget, each from its own summary: run 1 new work 66 of 71, cumulative 70 of 75; run 2 new work 66 of 71, cumulative 72 of 75; run 3 new work 63 of 71, cumulative 71 of 75; against cumulative 69 and 64 of 75 (new work 57 and 51 of 71) without it. Series in progress, 3 of 5 complete [M 11 to 12 Dec, RTX 4090, section 6A]. For the closing rule: under an engine whose guard cuts thinking mid-sentence and signals nothing, the model began ending its own thoughts unfinished, in 749 of 896 later replies, and stopped doing so (2 of 97) once the cut thoughts were trimmed before the client stored them; one story lost twice was then completed [M 12 Dec, DGX Spark, one run, Appendix A.13]. Trimming did not cure the loop that followed, so this is a rule for clean history, not a loop fix.",
    "openQuestion": "A full five-run series with a budget of 12,000 is running. What closing the block early costs on problems that need the thinking is not measured. Still planned: reruns with the sampler pinned and with finer weights and KV.",
    "takenFrom": "the changelog of 11 Dec; MTPLX has a client-set budget [S]; tqLLM a server default and a message inserted at the close [D]",
@@ -777,7 +777,7 @@
   },
   {
    "cells": [
-    "qwen4_fast with our patches",
+    "qwen4_fast main `a44fa90` (10 Dec) + prefix-cache and thinking-budget patches",
     "1: reads standard files (repacked without loss as it loads)",
     "the same GGUF. Its tensors are listed in another order than the base file's; the packer took it",
     "yes, RTX 3090: every KV precision loaded; with 4-bit KV it passed to a 1,048,576 window at a 1,024K fill (reading 2,425 tok/s, writing 201, next turn 2.4 s) [M 12 Dec]",

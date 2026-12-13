@@ -253,7 +253,7 @@
   },
   {
    "cells": [
-    "qwen4_fast v0.4.0 with our prefix-cache change",
+    "qwen4_fast v0.4.0 + prefix-cache patch",
     "KV int8, drafter on",
     "5,320 / 5,460 / 4,560",
     "296 / 285 / 297",
@@ -272,7 +272,7 @@
   },
   {
    "cells": [
-    "qwen4_fast v0.4.0 with our prefix-cache change",
+    "qwen4_fast v0.4.0 + prefix-cache patch",
     "KV int4, drafter on",
     "5,210 / 5,370 / 4,800",
     "290 / 299 / 288",
@@ -1202,7 +1202,7 @@
     },
     "70 to 105 at a 5K to 6K fill (the engine's own counter, 200-token replies)",
     {
-     "t": "7 to 9 s at 6K and 58 to 72 s at 47K stock; 0.3 to 0.5 s with the unpublished Metal prefix-cache patch (section 1, \"Our patches\"), replies identical Measured again on 12 Dec: 57.3 to 57.9 s against 0.37 to 0.46 s at 47K, 7 of 7 replies byte-identical; a first read costs nothing measurable (A.6).",
+     "t": "7 to 9 s at 6K and 58 to 72 s at 47K stock; 0.3 to 0.5 s with the unpublished Metal prefix-cache patch (section 1, \"Patches to qwen4_fast\"), replies identical Measured again on 12 Dec: 57.3 to 57.9 s against 0.37 to 0.46 s at 47K, 7 of 7 replies byte-identical; a first read costs nothing measurable (A.6).",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     {
@@ -1449,7 +1449,7 @@
     "qwen4fast"
    ],
    "cells": [
-    "qwen4_fast Metal build, an unpublished change of ours: weights decoded once per chunk, simdgroup multiply kept",
+    "qwen4_fast Metal build, an unpublished patch: weights decoded once per chunk, simdgroup multiply kept",
     "M2, 16 GB",
     "bit-identical in a synthetic self-check; dense kernels 1.12 to 1.26 times faster at 128-token chunks; decode is about 30 % of the kernel, the multiply about 70 %",
     "11 Dec"
@@ -1743,7 +1743,7 @@
 
   IEC.data.tables["m-fixed-build"] = {
  "id": "m-fixed-build",
- "title": "A.12 qwen4_fast with both of our patches against the release, RTX 4090",
+ "title": "A.12 qwen4_fast v0.3.1 + prefix-cache and thinking-budget patches against the release, RTX 4090",
  "folded": "results of 11 Dec 2026, added after the first version of this page",
  "evidence": {
   "tag": "M",
@@ -1853,7 +1853,7 @@
   {
    "cells": [
     "Is it the 3.25-bit pack?",
-    "the same request sent to a second engine with a 4-bit file (qwen4_fast with our patches, UD-IQ4_XS, int8 KV, drafter on)",
+    "the same request sent to a second engine with a 4-bit file (qwen4_fast + prefix-cache and thinking-budget patches, UD-IQ4_XS, int8 KV, drafter on)",
     "one reply 30 of 30 times, the same tool call as under Aldrise (20 at its default sampling, 10 at temperature 0.6); a control prompt gave 10 distinct replies in 10 [M 12 Dec, RTX 5090 laptop]",
     "the pack alone, and the engine alone: the visible history of text and tool calls is enough to hold the loop on this model"
    ],
@@ -2190,7 +2190,7 @@
  "rows": [
   {
    "cells": [
-    "qwen4_fast with our prefix-cache change (the series of 10 Dec; the record labels it 0.3.1), UD-IQ4_XS repacked",
+    "qwen4_fast + prefix-cache patch (the series of 10 Dec; the record labels it 0.3.1), UD-IQ4_XS repacked",
     "its block drafter (hybrid); KV int8",
     "5,396",
     "291.1",
@@ -2391,27 +2391,13 @@
   {
    "cells": [
     {
-     "t": "qwen4-metal4 `76923b3`, mlx-community 4-bit, RadixArk's DFlash2 (its makers' default line)",
-     "st": "not-measured",
-     "note": "Queued on 13 Dec behind a benchmark series; nothing has run."
+     "t": "qwen4-metal4 `76923b3`, mlx-community 4-bit, RadixArk's DFlash2 (its makers' default line)"
     },
-    {
-     "t": "",
-     "st": "not-measured"
-    },
-    {
-     "t": "",
-     "st": "not-measured"
-    },
-    {
-     "t": "",
-     "st": "not-measured"
-    },
-    {
-     "t": "",
-     "st": "not-measured"
-    },
-    "the same weight file as oMLX and splash; the same drafter file as splash's row; KV 8-bit; sampled, where its makers' figures are greedy"
+    "13 Dec; High Power mode; no thermal warning recorded",
+    "2,838 / 2,493 / 2,404",
+    "212 / 200 / 174",
+    "0.05 / 0.07 / 0.10 s",
+    "the same weight file as oMLX and splash; the same drafter file as splash's row; KV 8-bit; built with the Metal offline toolchain, so its Metal 4 shaders are precompiled (without it they failed to compile at run time, 13 Dec). Sampled at temperature 1 over HTTP with the display idle, where its makers' 316.6 tok/s is greedy in their CLI at a 128-token prompt and their HTTP 127.2 is under renderer load (A.18): not the same conditions. Its reading is about half the other Mac engines'; their plain reading (A.18, 2,619 at 4K, 2,431 at 12K) is close to ours"
    ],
    "engines": [
     "qwen4metal4"
@@ -2422,7 +2408,7 @@
     {
      "t": "qwen4-metal4 `76923b3`, mlx-community 4-bit, no drafter (its plain line)",
      "st": "not-measured",
-     "note": "Queued on 13 Dec behind a benchmark series; nothing has run."
+     "note": "Its grid runs on 13 Dec after the drafter line's, bounded to 4 hours of work; not yet measured at this cell."
     },
     {
      "t": "",

@@ -214,12 +214,12 @@
      ]
     },
     {
-     "t": "bf16, fp8, int8, int4 on the card; **no prefix cache upstream** [S same lines]",
+     "t": "bf16, fp8, int8, int4 on the card; ~~**no prefix cache upstream**~~ (superseded 13 Dec: upstream main has an opt-in one since pull request #22) **no prefix cache in any release, v0.4.0 and earlier** [S same lines; I: v0.4.0 predates the merge]",
      "marks": [
       {
        "st": "not-present",
-       "what": "a prefix cache in the released engine",
-       "basis": "S `csrc/engine_iq.cu:2791-2792`; M 9 Dec. Added by our patches, which are not the released engine."
+       "what": "a prefix cache in a release (v0.4.0 and earlier)",
+       "basis": "S `csrc/engine_iq.cu:2791-2792`; M 9 Dec. Added by the patches measured here (section 1), which are not a release. A revised form is on upstream main since 13 Dec, in no release yet."
       }
      ]
     },

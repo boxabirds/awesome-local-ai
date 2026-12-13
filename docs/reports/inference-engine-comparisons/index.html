@@ -42,15 +42,16 @@
 </details>
 </nav>
 <main id="main">
-<p><strong>Last updated: 12 Dec 2026</strong> (version 1). A living report: section 9 says how to add to it, and the changelog at the bottom says what each update added. This page replaces the Markdown file of the same name, which is kept as the snapshot of 11 Dec 2026.</p>
+<p><strong>Last updated: 13 Dec 2026</strong> (version 1). A living report: section 9 says how to add to it, and the changelog at the bottom says what each update added. This page replaces the Markdown file of the same name, which is kept as the snapshot of 11 Dec 2026.</p>
 <section id="s1">
 <h2 id="s1-h">1. Purpose, and how to read this</h2>
 <p><strong>The hypothesis:</strong> can a new inference engine be created that brings the best of all the other engines? About twenty engines now serve Qwen4-35B-A3B on consumer hardware. Most were written for this one model in the last three months, several in the last week. This report compares them and proposes a design that grafts the best ideas together (section 7).</p>
 <p><strong>The model, as the engines' source describes it:</strong> 40 layers, of which 30 are recurrent &quot;GDN&quot; layers and 10 are attention layers; 256 routed experts per layer with 8 used per token, plus a shared expert; attention that reads a selected 2,048 earlier tokens (in groups of 4) chosen by an indexer, called &quot;QSA&quot; by several engines; a per-layer-embedding (&quot;PLE&quot;) table of about 11 GB looked up by a hash of recent tokens; and drafters for speculative decoding (an MTP head and a separate DFlash2 block drafter) <span class="ev ev-S"><abbr class="ev-l ev-l-S" title="Read in the engine's source">S</abbr><span class="ev-d">Aldrise <code>src/q4_plan.h:21-33,56-77</code>; S qwen4_fast <code>csrc/engine_iq.cu:1463</code>; S TensorFold <code>zig/src/families/qwen4/native_admission.zig:17</code></span></span>. One engine's source disagrees on the expert count (section 8).</p>
 <p><strong>Who &quot;we&quot; are.</strong> The authors of this repository. We run these engines on our own machines, named here only by hardware class, and record each measurement with its date and conditions. &quot;Measured by us&quot; means that and nothing more: one small set of machines, often one run per cell.</p>
-<p><strong><a class="term" href="#t-our-patches">Our patches</a>.</strong> Several of the measurements below are of changes we wrote to one engine, qwen4_fast, and not of the engine as its makers ship it. Wherever one is meant, it is named as follows:</p>
+<p><strong><a class="term" href="#t-our-patches">Patches to qwen4_fast</a>.</strong> Several of the measurements below are of patched builds of one engine, qwen4_fast, and not of the engine as its makers ship it. The patches were written by this report's authors (disclosed here once; elsewhere they are simply "the patches"). Wherever one is meant, it is named as follows:</p>
 <div class="tbl" id="t-our-patches" data-table="our-patches"></div>
 <p>A figure &quot;with the <a class="term" href="#t-our-patches">prefix-cache patch</a>&quot; is therefore not a figure for released qwen4_fast, and a reader running the release will not reproduce it.</p>
+<p><span class="folded-tag">added 13 Dec</span> <strong>Which build a figure is of.</strong> Upstream merged the thinking budget into qwen4_fast's main branch on 13 Dec 2026 (pull request #14) and a revised prefix cache by another contributor (pull request #22). No release contains either: the latest, v0.4.0, is of 10 Dec. The builds measured here are neither upstream main nor a release, and their figures are not relabelled as either. They are named as a release or commit plus patches: the dbench series <code>v2-q4f031think12k</code> ran <strong>qwen4_fast v0.3.1 (<code>719172b8bff4</code>) + prefix-cache and thinking-budget patches</strong>, build <code>0.3.1-cache-think1</code>; later builds (<code>0.3.1-cache-think3</code>) add the drafter-ring and budget edge-case fixes; grid rows name their build in their engine column. Upstream main's own cache (#22) has not been measured by us.</p>
 <p><strong>Evidence tags.</strong> Every factual claim carries one:</p>
 <div class="tbl" id="t-evidence-tags" data-table="evidence-tags"></div>
 <p>Rules this report keeps:</p>
@@ -306,7 +307,7 @@
 <h3 id="a-2-rtx-4090-24-gb">A.2 RTX 4090, 24 GB</h3>
 <div class="tbl" id="t-m-4090" data-table="m-4090"></div>
 <p>The &quot;queues&quot; totals for qwen4_fast (240 to 246) are below its single-caller writing speed (348) because the total divides by wall time, which includes the read of each 8K conversation.</p>
-<p>In <a class="term" href="#t-three-speeds">agent work</a> on this card (one coding agent, prompts with a median of 56K to 66K tokens, thinking low, qwen4_fast with our <a class="term" href="#t-our-patches">prefix-cache change</a>): 387 tok/s writing only, 344 whole request <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">10 to 11 Dec, one run</span></span>.</p>
+<p>In <a class="term" href="#t-three-speeds">agent work</a> on this card (one coding agent, prompts with a median of 56K to 66K tokens, thinking low, qwen4_fast with the <a class="term" href="#t-our-patches">prefix-cache change</a>): 387 tok/s writing only, 344 whole request <span class="ev ev-M"><abbr class="ev-l ev-l-M" title="Measured by us">M</abbr><span class="ev-d">10 to 11 Dec, one run</span></span>.</p>
 <h3 id="a-3-rtx-5090-laptop-24-gb-under-wsl">A.3 RTX 5090 laptop, 24 GB (under WSL)</h3>
 <div class="tbl" id="t-m-5090" data-table="m-5090"></div>
 <p>Caveat: part of this sweep ran with the card power-capped (about 95 to 105 W of 175 W). The rows above are <a class="term" href="#appendix-a">the grid</a> as recorded; which were re-taken at full power is not separated in this version.</p>
@@ -333,7 +334,7 @@
 <div class="tbl" id="t-m-strata-pr" data-table="m-strata-pr"></div>
 <h3 id="a-11-thinking-budget-trials">A.11 The thinking-budget trials on qwen4_fast <span class="folded-tag">added 11 Dec</span></h3>
 <div class="tbl" id="t-m-thinking-budget" data-table="m-thinking-budget"></div>
-<h3 id="a-12-the-fixed-build">A.12 qwen4_fast with both of our patches against the release, RTX 4090 <span class="folded-tag">added 11 Dec</span></h3>
+<h3 id="a-12-the-fixed-build">A.12 qwen4_fast v0.3.1 + prefix-cache and thinking-budget patches against the release, RTX 4090 <span class="folded-tag">added 11 Dec</span></h3>
 <div class="tbl" id="t-m-fixed-build" data-table="m-fixed-build"></div>
 <h3 id="a-13-aldrise-loop">A.13 A repeated-call loop under Aldrise: what was tried <span class="folded-tag">added 12 Dec</span></h3>
 <p>A <strong>loop</strong> here is an agent sending the same tool call again and again, each reply identical to the last. The benchmark harness stops a story after 8 identical calls. The table is ordered as the investigation went: each row is a question, the test that answered it, and what that test rules out. Nothing in it is a judgement of the engine: the same request loops on a second engine too, and why loops arise more often under this one is not established.</p>
@@ -355,7 +356,7 @@
 <p>Every figure here is its makers', none is ours. Their table mixes a pre-release stage with the release, its command-line benchmark with HTTP, and an idle GPU with one about 40 % busy; the last column says which is which. All of it is greedy decoding of short prompts.</p>
 <div class="tbl" id="t-m-metal4-claims" data-table="m-metal4-claims"></div>
 <h3 id="a-19-m5-same-cell">A.19 One caller, the same cells on the M5 Max <span class="folded-tag">added 13 Dec</span></h3>
-<p>The cells qwen4-metal4 will be read in when its grid runs, with the other Mac engines' readings in the same cells: one caller, a 131K window, fills of 8.3K, 33.7K and 127K. Read the second and last columns before comparing two rows: weight files, drafters, dates, power mode and thermal state differ. qwen4-metal4's default line reads the same weight file as oMLX and splash, and the same drafter file as splash.</p>
+<p>qwen4-metal4 in the same cells as the other Mac engines (its default line measured 13 Dec; its plain line pending): one caller, a 131K window, fills of 8.3K, 33.7K and 127K. Read the second and last columns before comparing two rows: weight files, drafters, dates, power mode and thermal state differ. qwen4-metal4's default line reads the same weight file as oMLX and splash, and the same drafter file as splash.</p>
 <div class="tbl" id="t-m-m5-same-cell" data-table="m-m5-same-cell"></div>
 <p>The dbench quality series are in section 6A, not here: they have their own data file.</p>
 </section>
