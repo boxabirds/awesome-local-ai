@@ -208,6 +208,13 @@
     "**qwen4_fast's build is reproducible to one file name, and the first dbench series can be rerun by others.** The build folder the five-run Vidi series on an RTX 4090 ran (release 0.3.1 with our prompt-cache and thinking-budget patches, before the later drafter-ring and budget edge-case fixes) is kept unchanged in the repository (`lib/runtime/qwen4_fast/as-tested/0.3.1-cache-think1/`). Built again from it with an empty build cache, its three nvcc-compiled engines differ from the originals by 1 or 2 bytes each, all inside nvcc's temporary file name in the symbol table (it holds the compiler's process id); with that name put back they are identical byte for byte [M]. What a later rebuild can still change: the server's Python packages and the CUDA base images are not pinned by version or digest. The series' records are published beside the combination. **Section 6A: the series is complete.** Runs 4 and 5 added from their own summaries (new work 64 and 63 of 71, cumulative 69 and 67 of 75; run 5 under the next harness release), with each run's score of record (71, 74, 72, 70, 68 of 75) and how often the budget ended thinking (46, 45, 81, 13, 10). No other table changes: the rebuild is about rebuilding, not about how the engine works",
     "Our rebuild on a build machine, 12 to 13 Dec 2026, compared with the series' image byte by byte"
    ]
+  },
+  {
+   "cells": [
+    "13 Dec 2026",
+    "**qwen4_fast with the later fixes is built, and queued for its first agent series on an RTX 3090 class card.** A third image of release 0.3.1 was built from the repository's build folder as committed: the chunk-aligned prompt cache with the drafter-ring fix (a resumed read no longer leaves the drafter a ring a cold read would not) and the thinking budget with its edge-case fix (no forced close when it would leave the answer no token). The budget patch's own 32 tests passed in the build [M]; the image has **not yet run on a card**, so nothing about its speed or the ring fix's effect on drafter acceptance is measured. Its first use is a five-run agent series of the Swift fine-tune at reasoning effort xhigh (fixed in the launcher; the fine-tune's makers say xhigh is how it is meant to be used), with a thinking budget of 12,000 kept provisionally until a measurement of thinking length at xhigh on late agent turns reports. No table changes until it runs",
+    "Our image build, 13 Dec 2026; the build log's test output"
+   ]
   }
  ]
 };
