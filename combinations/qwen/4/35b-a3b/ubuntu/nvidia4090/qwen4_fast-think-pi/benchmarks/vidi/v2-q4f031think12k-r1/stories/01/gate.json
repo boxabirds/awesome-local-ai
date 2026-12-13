@@ -1,0 +1,54 @@
+{
+  "steps": {
+    "install": {
+      "cmd": "npm ci",
+      "exit": 0,
+      "seconds": 2.4,
+      "tail": "\nadded 245 packages, and audited 246 packages in 2s\n\n43 packages are looking for funding\n  run `npm fund` for details\n\n3 vulnerabilities (1 moderate, 2 critical)\n\nTo address all issues (including breaking changes), run:\n  npm audit fix --force\n\nRun `npm audit` for details.\nnpm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation\nnpm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead\n"
+    },
+    "build": {
+      "cmd": "npm run build",
+      "exit": 0,
+      "seconds": 0.6,
+      "tail": "\n> vidi6@0.0.0 build\n> vite build\n\n\u001b[36mvite v6.4.6 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m\u2713\u001b[39m 36 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/client/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  0.39 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip:  0.26 kB\u001b[22m\n\u001b[2mdist/client/\u001b[22m\u001b[2massets/\u001b[22m\u001b[35mindex-BJ66h5_n.css  \u001b[39m\u001b[1m\u001b[2m  1.19 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip:  0.60 kB\u001b[22m\n\u001b[2mdist/client/\u001b[22m\u001b[2massets/\u001b[22m\u001b[36mindex-CLkaEBjb.js   \u001b[39m\u001b[1m\u001b[2m231.28 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip: 72.26 kB\u001b[22m\n\u001b[32m\u2713 built in 413ms\u001b[39m\n",
+      "passed": null,
+      "failed": null
+    },
+    "typecheck": {
+      "cmd": "npm run typecheck",
+      "exit": 0,
+      "seconds": 0.9,
+      "tail": "\n> vidi6@0.0.0 typecheck\n> tsc --noEmit\n\n",
+      "passed": null,
+      "failed": null
+    },
+    "test:unit": {
+      "cmd": "npm run test:unit",
+      "exit": 0,
+      "seconds": 0.5,
+      "tail": "\n> vidi6@0.0.0 test:unit\n> vitest run --project unit\n\n\n\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[36mv3.2.7 \u001b[39m\u001b[90m~/.w/6b551278c5/workspace\u001b[39m\n\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[42m unit \u001b[49m\u001b[39m tests/unit/camera.test.ts \u001b[2m(\u001b[22m\u001b[2m24 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 21\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m24 passed\u001b[39m\u001b[22m\u001b[90m (24)\u001b[39m\n\u001b[2m   Start at \u001b[22m 16:16:01\n\u001b[2m   Duration \u001b[22m 234ms\u001b[2m (transform 35ms, setup 0ms, collect 31ms, tests 21ms, environment 0ms, prepare 58ms)\u001b[22m\n\n",
+      "passed": 24,
+      "failed": 0
+    },
+    "test:component": {
+      "cmd": "npm run test:component",
+      "exit": 0,
+      "seconds": 2.0,
+      "tail": "\n> vidi6@0.0.0 test:component\n> vitest run --project component\n\n\n\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[36mv3.2.7 \u001b[39m\u001b[90m~/.w/6b551278c5/workspace\u001b[39m\n\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/ZoomControls.test.tsx \u001b[2m(\u001b[22m\u001b[2m8 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 57\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/NavigationHint.test.tsx \u001b[2m(\u001b[22m\u001b[2m4 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 195\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/BoardViewport.test.tsx \u001b[2m(\u001b[22m\u001b[2m18 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 1255\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m3 passed\u001b[39m\u001b[22m\u001b[90m (3)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m30 passed\u001b[39m\u001b[22m\u001b[90m (30)\u001b[39m\n\u001b[2m   Start at \u001b[22m 16:16:02\n\u001b[2m   Duration \u001b[22m 1.70s\u001b[2m (transform 87ms, setup 77ms, collect 225ms, tests 1.51s, environment 498ms, prepare 165ms)\u001b[22m\n\n",
+      "passed": 30,
+      "failed": 0
+    },
+    "test:integration": {
+      "exit": "missing"
+    },
+    "test:e2e": {
+      "cmd": "npm run test:e2e -- --project=chromium",
+      "exit": 0,
+      "seconds": 5.1,
+      "tail": " dist/client/index.html                   0.39 kB \u2502 gzip:  0.26 kB\n[WebServer] dist/client/assets/index-BJ66h5_n.css    1.19 kB \u2502 gzip:  0.60 kB\n[WebServer] dist/client/assets/index-BwzAfZoI.js   231.44 kB \u2502 gzip: 72.33 kB\n[WebServer] \u2713 built in 415ms\n[WebServer] \n[WebServer]  \u26c5\ufe0f wrangler 4.173.1\n[WebServer] \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n[WebServer] \u2394 Starting local server...\n[WebServer] [wrangler:info] Ready on http://127.0.0.1:8791\n[WebServer] [wrangler:info] GET / 200 OK (13ms)\n\nRunning 10 tests using 1 worker\n\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (5ms)\n  \u2713   1 [chromium] \u203a tests/e2e/navigation.spec.ts:30:3 \u203a Workflow 1: first visit navigation \u203a TC-28 shows the hint on load and removes it after the first drag (239ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (4ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (5ms)\n  \u2713   2 [chromium] \u203a tests/e2e/navigation.spec.ts:42:3 \u203a Workflow 1: first visit navigation \u203a TC-23 dragging moves the board exactly with the pointer (270ms)\n[WebServer] [wrangler:info] GET / 200 OK (1ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (4ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (7ms)\n  \u2713   3 [chromium] \u203a tests/e2e/navigation.spec.ts:63:3 \u203a Workflow 1: first visit navigation \u203a TC-24 Ctrl+wheel zooms around the pointer and never the page (142ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (4ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (5ms)\n  \u2713   4 [chromium] \u203a tests/e2e/navigation.spec.ts:88:3 \u203a Workflow 1: first visit navigation \u203a plain wheel scrolls the board without zooming (133ms)\n[WebServer] [wrangler:info] GET / 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (5ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (7ms)\n  \u2713   5 [chromium] \u203a tests/e2e/navigation.spec.ts:105:3 \u203a Workflow 2: limits and recovery \u203a TC-25 zooming in stops at 400% and disables the + button (429ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (5ms)\n  \u2713   6 [chromium] \u203a tests/e2e/navigation.spec.ts:125:3 \u203a Workflow 2: limits and recovery \u203a zooming out stops at 10% and disables the \u2212 button (616ms)\n[WebServer] [wrangler:info] GET / 200 OK (1ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (4ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (4ms)\n  \u2713   7 [chromium] \u203a tests/e2e/navigation.spec.ts:142:3 \u203a Workflow 2: limits and recovery \u203a keyboard shortcuts zoom and reset without changing the page zoom (110ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (4ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (8ms)\n  \u2713   8 [chromium] \u203a tests/e2e/navigation.spec.ts:160:3 \u203a Workflow 2: limits and recovery \u203a TC-26 Reset view returns to 100% centred from far away (143ms)\n[WebServer] [wrangler:info] GET / 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (4ms)\n  \u2713   9 [chromium] \u203a tests/e2e/navigation.spec.ts:181:3 \u203a Workflow 3: far travel \u203a TC-27 the board pans exactly 1,000,000 units from the start (261ms)\n[WebServer] [wrangler:info] GET / 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-BwzAfZoI.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-BJ66h5_n.css 200 OK (4ms)\n  \u2713  10 [chromium] \u203a tests/e2e/navigation.spec.ts:216:3 \u203a TC-31 board gestures do not zoom the page \u203a page zoom is unchanged after board gestures (169ms)\n\n  10 passed (4.7s)\n",
+      "passed": 10,
+      "failed": 0
+    }
+  },
+  "all_green": true
+}

@@ -1,0 +1,54 @@
+{
+  "steps": {
+    "install": {
+      "cmd": "npm ci",
+      "exit": 0,
+      "seconds": 2.4,
+      "tail": "\nadded 248 packages, and audited 249 packages in 2s\n\n46 packages are looking for funding\n  run `npm fund` for details\n\n3 vulnerabilities (1 moderate, 2 critical)\n\nTo address all issues (including breaking changes), run:\n  npm audit fix --force\n\nRun `npm audit` for details.\nnpm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation\nnpm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead\n"
+    },
+    "build": {
+      "cmd": "npm run build",
+      "exit": 0,
+      "seconds": 0.7,
+      "tail": "\n> vidi6@0.0.0 build\n> vite build\n\n\u001b[36mvite v6.4.6 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m\u2713\u001b[39m 80 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/client/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  0.39 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip:  0.26 kB\u001b[22m\n\u001b[2mdist/client/\u001b[22m\u001b[2massets/\u001b[22m\u001b[35mindex-DJC83lG1.css  \u001b[39m\u001b[1m\u001b[2m  3.65 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip:  1.14 kB\u001b[22m\n\u001b[2mdist/client/\u001b[22m\u001b[2massets/\u001b[22m\u001b[36mindex-BwL0KstO.js   \u001b[39m\u001b[1m\u001b[2m305.42 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip: 95.62 kB\u001b[22m\n\u001b[32m\u2713 built in 543ms\u001b[39m\n",
+      "passed": null,
+      "failed": null
+    },
+    "typecheck": {
+      "cmd": "npm run typecheck",
+      "exit": 0,
+      "seconds": 1.0,
+      "tail": "\n> vidi6@0.0.0 typecheck\n> tsc --noEmit\n\n",
+      "passed": null,
+      "failed": null
+    },
+    "test:unit": {
+      "cmd": "npm run test:unit",
+      "exit": 0,
+      "seconds": 0.5,
+      "tail": "\n> vidi6@0.0.0 test:unit\n> vitest run --project unit\n\n\n\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[36mv3.2.7 \u001b[39m\u001b[90m~/.w/6b551278c5/workspace\u001b[39m\n\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[42m unit \u001b[49m\u001b[39m tests/unit/camera.test.ts \u001b[2m(\u001b[22m\u001b[2m24 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 21\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[42m unit \u001b[49m\u001b[39m tests/unit/sticky-text.test.ts \u001b[2m(\u001b[22m\u001b[2m13 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 8\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[42m unit \u001b[49m\u001b[39m tests/unit/board-model.test.ts \u001b[2m(\u001b[22m\u001b[2m18 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 14\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m3 passed\u001b[39m\u001b[22m\u001b[90m (3)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m55 passed\u001b[39m\u001b[22m\u001b[90m (55)\u001b[39m\n\u001b[2m   Start at \u001b[22m 16:34:45\n\u001b[2m   Duration \u001b[22m 238ms\u001b[2m (transform 105ms, setup 0ms, collect 163ms, tests 44ms, environment 0ms, prepare 127ms)\u001b[22m\n\n",
+      "passed": 55,
+      "failed": 0
+    },
+    "test:component": {
+      "cmd": "npm run test:component",
+      "exit": 0,
+      "seconds": 2.1,
+      "tail": "\n> vidi6@0.0.0 test:component\n> vitest run --project component\n\n\n\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[36mv3.2.7 \u001b[39m\u001b[90m~/.w/6b551278c5/workspace\u001b[39m\n\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/ZoomControls.test.tsx \u001b[2m(\u001b[22m\u001b[2m8 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 54\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/StickyTextEditor.test.tsx \u001b[2m(\u001b[22m\u001b[2m6 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 117\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/Toolbars.test.tsx \u001b[2m(\u001b[22m\u001b[2m3 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 107\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/NavigationHint.test.tsx \u001b[2m(\u001b[22m\u001b[2m4 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 197\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/StickyNote.test.tsx \u001b[2m(\u001b[22m\u001b[2m12 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 449\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[45m component \u001b[49m\u001b[39m tests/component/BoardViewport.test.tsx \u001b[2m(\u001b[22m\u001b[2m18 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 1271\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m6 passed\u001b[39m\u001b[22m\u001b[90m (6)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m51 passed\u001b[39m\u001b[22m\u001b[90m (51)\u001b[39m\n\u001b[2m   Start at \u001b[22m 16:34:46\n\u001b[2m   Duration \u001b[22m 1.76s\u001b[2m (transform 150ms, setup 188ms, collect 534ms, tests 2.20s, environment 1.12s, prepare 377ms)\u001b[22m\n\n",
+      "passed": 51,
+      "failed": 0
+    },
+    "test:integration": {
+      "exit": "missing"
+    },
+    "test:e2e": {
+      "cmd": "npm run test:e2e -- --project=chromium",
+      "exit": 0,
+      "seconds": 6.3,
+      "tail": "rver] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (4ms)\n  \u2713   4 [chromium] \u203a tests/e2e/navigation.spec.ts:88:3 \u203a Workflow 1: first visit navigation \u203a plain wheel scrolls the board without zooming (149ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (5ms)\n  \u2713   5 [chromium] \u203a tests/e2e/navigation.spec.ts:105:3 \u203a Workflow 2: limits and recovery \u203a TC-25 zooming in stops at 400% and disables the + button (438ms)\n[WebServer] [wrangler:info] GET / 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (4ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (7ms)\n  \u2713   6 [chromium] \u203a tests/e2e/navigation.spec.ts:125:3 \u203a Workflow 2: limits and recovery \u203a zooming out stops at 10% and disables the \u2212 button (627ms)\n[WebServer] [wrangler:info] GET / 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (5ms)\n  \u2713   7 [chromium] \u203a tests/e2e/navigation.spec.ts:142:3 \u203a Workflow 2: limits and recovery \u203a keyboard shortcuts zoom and reset without changing the page zoom (126ms)\n[WebServer] [wrangler:info] GET / 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (5ms)\n  \u2713   8 [chromium] \u203a tests/e2e/navigation.spec.ts:160:3 \u203a Workflow 2: limits and recovery \u203a TC-26 Reset view returns to 100% centred from far away (141ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (4ms)\n  \u2713   9 [chromium] \u203a tests/e2e/navigation.spec.ts:181:3 \u203a Workflow 3: far travel \u203a TC-27 the board pans exactly 1,000,000 units from the start (264ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (4ms)\n  \u2713  10 [chromium] \u203a tests/e2e/navigation.spec.ts:216:3 \u203a TC-31 board gestures do not zoom the page \u203a page zoom is unchanged after board gestures (188ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (4ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (7ms)\n  \u2713  11 [chromium] \u203a tests/e2e/sticky.spec.ts:53:1 \u203a TC-30 double-click creates a note centred on the click, with typed text (121ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (6ms)\n  \u2713  12 [chromium] \u203a tests/e2e/sticky.spec.ts:78:1 \u203a TC-31 at 50% zoom a drag keeps the grabbed point under the pointer, recolour and delete work (345ms)\n[WebServer] [wrangler:info] GET / 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (5ms)\n  \u2713  13 [chromium] \u203a tests/e2e/sticky.spec.ts:137:1 \u203a TC-32 at 200% zoom a drag moves half the screen delta and raises the note above overlaps (300ms)\n[WebServer] [wrangler:info] GET / 200 OK (2ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (4ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (7ms)\n  \u2713  14 [chromium] \u203a tests/e2e/sticky.spec.ts:211:1 \u203a TC-33 long text shrinks to the minimum font, fades at the bottom and stays inside the note (128ms)\n[WebServer] [wrangler:info] GET / 200 OK (1ms)\n[WebServer] [wrangler:info] GET /assets/index-ChWGJYdj.js 200 OK (3ms)\n[WebServer] [wrangler:info] GET /assets/index-DJC83lG1.css 200 OK (5ms)\n  \u2713  15 [chromium] \u203a tests/e2e/sticky.spec.ts:248:1 \u203a TC-34 the Sticky note button creates a note at the viewport centre after panning far away (165ms)\n\n  15 passed (6.0s)\n",
+      "passed": 15,
+      "failed": 0
+    }
+  },
+  "all_green": true
+}

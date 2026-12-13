@@ -1,0 +1,1 @@
+{"status": "ok", "service": "qwen4_fast", "model": "qwen4-35b-a3b", "max_seq": 131072, "track": "ud_iq4_xs", "backend": "ud_iq4_xs (kv=int8, max_seq=131072, gpu=NVIDIA GeForce RTX 4090)", "mode": "hybrid", "sampling_enabled": true, "features": ["search"], "pid": 1}

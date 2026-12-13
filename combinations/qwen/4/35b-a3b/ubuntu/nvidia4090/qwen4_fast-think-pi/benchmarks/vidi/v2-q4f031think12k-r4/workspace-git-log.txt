@@ -1,0 +1,864 @@
+commit 41c1d479b805aeea4c35a39bfcee14fc8b65ec1f
+agent  Sat Dec 12 17:08:55 2026 +0000
+
+    story 12: Drop images onto the board
+
+
+ NOTES.md                                  | 118 +++++++++
+ PROGRESS.md                               |  18 +-
+ src/client/board/BoardView.tsx            |  50 +++-
+ src/client/board/Toolbar.tsx              |  24 +-
+ src/client/board/useBoardDoc.ts           |   6 +-
+ src/client/canvas/BoardViewport.tsx       |  11 +
+ src/client/images/DropHighlight.tsx       |  16 ++
+ src/client/images/uploadImage.ts          |  56 ++++
+ src/client/images/useImageInsert.ts       | 409 ++++++++++++++++++++++++++++++
+ src/client/images/validateFiles.ts        |  58 +++++
+ src/client/objects/ImageObject.tsx        | 311 +++++++++++++++++++++++
+ src/client/objects/registry.tsx           |  16 ++
+ src/client/styles.css                     |  40 +++
+ src/client/tools/useActiveTool.ts         |  21 +-
+ src/client/ui/Toast.tsx                   | 107 ++++++++
+ src/shared/board-model.ts                 |  51 +++-
+ src/shared/config.ts                      |  28 ++
+ src/shared/image-format.ts                |  60 +++++
+ src/shared/objects/image.ts               | 231 +++++++++++++++++
+ src/worker/assets.ts                      | 114 +++++++++
+ src/worker/cloudflare.d.ts                |  33 +++
+ src/worker/index.ts                       |  34 ++-
+ tests/component/ImageInsert.test.tsx      | 244 ++++++++++++++++++
+ tests/component/ImageObject.test.tsx      | 264 +++++++++++++++++++
+ tests/component/helpers/board-harness.tsx |  42 ++-
+ tests/e2e/helpers/drop-files.ts           |  57 +++++
+ tests/e2e/image.spec.ts                   | 295 +++++++++++++++++++++
+ tests/fixtures/image-bytes.ts             |  61 +++++
+ tests/fixtures/images/animated.gif        | Bin 0 -> 22334 bytes
+ tests/fixtures/images/corrupt.png         | Bin 0 -> 200 bytes
+ tests/fixtures/images/fake.png            |   6 +
+ tests/fixtures/images/generate.py         | 126 +++++++++
+ tests/fixtures/images/mood.webp           | Bin 0 -> 8372 bytes
+ tests/fixtures/images/photo.jpg           | Bin 0 -> 3120806 bytes
+ tests/fixtures/images/screenshot.png      | Bin 0 -> 6133 bytes
+ tests/fixtures/images/script.svg          |   1 +
+ tests/fixtures/images/tiny.jpg            | Bin 0 -> 2935 bytes
+ tests/integration/assets.test.ts          | 241 ++++++++++++++++++
+ tests/unit/image-format.test.ts           |  87 +++++++
+ tests/unit/image-model.test.ts            | 386 ++++++++++++++++++++++++++++
+ tests/unit/validate-files.test.ts         |  87 +++++++
+ wrangler.jsonc                            |   6 +
+ 42 files changed, 3679 insertions(+), 36 deletions(-)
+commit 10ffc18cab310c8d38a29cf407d3fbde6422e80a
+vidi-agent  Sat Dec 12 16:41:08 2026 +0000
+
+    harness: PROGRESS.md for story 12
+
+
+ PROGRESS.md | 17 ++++++++++-------
+ 1 file changed, 10 insertions(+), 7 deletions(-)
+commit e0a8f88be7e0076dc3748c664479900da9780aec
+agent  Sat Dec 12 16:36:04 2026 +0000
+
+    story 11: Sketch freehand with a pen
+
+
+ NOTES.md                                  |  89 +++++++++
+ PROGRESS.md                               |  12 +-
+ src/client/board/BoardView.tsx            |  24 ++-
+ src/client/board/Toolbar.tsx              |  41 ++++-
+ src/client/board/useBoardDoc.ts           |   6 +-
+ src/client/objects/StrokeObject.tsx       | 111 ++++++++++++
+ src/client/objects/registry.tsx           |  27 +++
+ src/client/styles.css                     |  68 +++++++
+ src/client/tools/PenTool.tsx              | 292 ++++++++++++++++++++++++++++++
+ src/client/tools/PenToolbar.tsx           |  83 +++++++++
+ src/client/tools/useActiveTool.ts         |   8 +-
+ src/client/tools/usePenOptions.ts         |  27 +++
+ src/shared/board-model.ts                 |  61 ++++++-
+ src/shared/config.ts                      |  21 +++
+ src/shared/geometry/simplify.ts           | 110 +++++++++++
+ src/shared/objects/stroke.ts              | 163 +++++++++++++++++
+ tests/component/PenTool.test.tsx          | 258 ++++++++++++++++++++++++++
+ tests/component/StrokeObject.test.tsx     | 215 ++++++++++++++++++++++
+ tests/component/helpers/board-harness.tsx |  20 +-
+ tests/e2e/helpers/pen.ts                  | 148 +++++++++++++++
+ tests/e2e/pen.spec.ts                     | 286 +++++++++++++++++++++++++++++
+ tests/fixtures/pen-paths.ts               |  67 +++++++
+ tests/unit/stroke.test.ts                 | 254 ++++++++++++++++++++++++++
+ 23 files changed, 2372 insertions(+), 19 deletions(-)
+commit 8ad8b73e26b3634a7fa1d1d1f82ad846a17c1d9e
+vidi-agent  Sat Dec 12 15:38:04 2026 +0000
+
+    harness: PROGRESS.md for story 11
+
+
+ PROGRESS.md | 17 +++++++----------
+ 1 file changed, 7 insertions(+), 10 deletions(-)
+commit f41f57876e9dcc7381d9177e995b83c42ea0a8e0
+agent  Sat Dec 12 15:33:12 2026 +0000
+
+    story 10: Draw shapes and connect them with arrows that follow when moved
+
+
+ NOTES.md                                  | 207 ++++++++++++++
+ PROGRESS.md                               |  18 +-
+ src/client/board/BoardView.tsx            |  52 +++-
+ src/client/board/Toolbar.tsx              |  71 ++++-
+ src/client/board/useBoardDoc.ts           |  11 +-
+ src/client/board/useTool.ts               |  66 -----
+ src/client/canvas/BoardViewport.tsx       |  20 +-
+ src/client/objects/ConnectorObject.tsx    | 283 ++++++++++++++++++
+ src/client/objects/ShapeObject.tsx        | 245 ++++++++++++++++
+ src/client/objects/ShapeToolbar.tsx       |  76 +++++
+ src/client/objects/registry.tsx           |  56 +++-
+ src/client/styles.css                     |  90 ++++++
+ src/client/tools/ConnectorTool.tsx        | 290 +++++++++++++++++++
+ src/client/tools/ShapeTool.tsx            | 174 ++++++++++++
+ src/client/tools/useActiveTool.ts         | 110 +++++++
+ src/shared/board-model.ts                 | 129 ++++++++-
+ src/shared/config.ts                      |  47 +++
+ src/shared/geometry/connector-geometry.ts | 114 ++++++++
+ src/shared/geometry/polyline.ts           |  33 +++
+ src/shared/objects/connector.ts           | 258 +++++++++++++++++
+ src/shared/objects/shape.ts               | 185 ++++++++++++
+ tests/component/CheckoutFlow.test.tsx     | 162 +++++++++++
+ tests/component/Connector.test.tsx        | 282 ++++++++++++++++++
+ tests/component/ShapeTool.test.tsx        | 184 ++++++++++++
+ tests/component/helpers/board-harness.tsx |  46 ++-
+ tests/component/useActiveTool.test.tsx    | 121 ++++++++
+ tests/e2e/connectors.spec.ts              | 261 +++++++++++++++++
+ tests/e2e/helpers/participants.ts         |   4 +-
+ tests/e2e/helpers/shape.ts                | 127 +++++++++
+ tests/e2e/shapes.spec.ts                  | 116 ++++++++
+ tests/fixtures/boards.ts                  |  19 +-
+ tests/fixtures/checkout-flow.ts           | 113 ++++++++
+ tests/unit/board-model-group.test.ts      |  10 +-
+ tests/unit/connector-model.test.ts        | 456 ++++++++++++++++++++++++++++++
+ tests/unit/shape-model.test.ts            | 300 ++++++++++++++++++++
+ 35 files changed, 4620 insertions(+), 116 deletions(-)
+commit 28da34957debc1f22469bf163058cc595fc522cb
+vidi-agent  Sat Dec 12 15:07:31 2026 +0000
+
+    harness: PROGRESS.md for story 10
+
+
+ PROGRESS.md | 21 ++++++++++-----------
+ 1 file changed, 10 insertions(+), 11 deletions(-)
+commit 7272737caf9325ee45355427d19e1e30471e942a
+agent  Sat Dec 12 15:02:36 2026 +0000
+
+    story 9: Write free text anywhere on the board
+
+commit 799699461dbf7f59e31bec96321f3fc5b2a2747b
+agent  Sat Dec 12 15:02:31 2026 +0000
+
+    story 9: NOTES.md decisions and verification
+
+
+ NOTES.md | 86 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 86 insertions(+)
+commit 9f7c3faf84dd7d32432d64f3f7faffef2e7549e4
+agent  Sat Dec 12 14:52:57 2026 +0000
+
+    story 9: memoize the undo controller view (unstable identity re-closed capture windows on every render, breaking story-8 undo e2e)
+
+
+ src/client/objects/StickyTextEditor.tsx | 7 +++++--
+ src/client/objects/TextObject.tsx       | 5 ++++-
+ tests/e2e/text.spec.ts                  | 2 --
+ 3 files changed, 9 insertions(+), 5 deletions(-)
+commit 800d72d72ab0584c26e89956a73d1ab28f5924ea
+agent  Sat Dec 12 14:43:15 2026 +0000
+
+    story 9: PROGRESS.md task 10 done
+
+
+ PROGRESS.md | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+commit a7d4cc1d801f6b2ae8b7485f4c3210590e77aeb4
+agent  Sat Dec 12 14:43:14 2026 +0000
+
+    story 9: task 10 — e2e text workflows (TC-26 to TC-31)
+
+
+ tests/e2e/helpers/text.ts |  83 ++++++++++++++++++
+ tests/e2e/text.spec.ts    | 209 ++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 292 insertions(+)
+commit 8f717c886cfd5cbb109a22297c5cdc5e69a6f9b6
+agent  Sat Dec 12 14:42:38 2026 +0000
+
+    story 9: PROGRESS.md tasks 5-9 done
+
+
+ PROGRESS.md | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+commit 0e34395d4054b1de4fa569624955436adb0b4177
+agent  Sat Dec 12 14:42:36 2026 +0000
+
+    story 9: task 9 — TextObject component tests (TC-19 to TC-25)
+
+
+ src/client/board/SelectionBar.tsx       |   8 +-
+ src/client/board/useTransformGesture.ts |   3 +
+ src/client/objects/TextToolbar.tsx      |   2 +-
+ src/client/objects/useTextBoxSync.ts    |  52 ++++-
+ tests/component/TextObject.test.tsx     | 367 ++++++++++++++++++++++++++++++++
+ 5 files changed, 417 insertions(+), 15 deletions(-)
+commit 4bc2bdceea5a6346012c0ef9308fd84c7b84093b
+agent  Sat Dec 12 14:41:25 2026 +0000
+
+    story 9: task 8 — TextObject/TextEditor/TextToolbar, text registry entry, horizontal-only handles, text-width gesture mode, box-sync local observer
+
+
+ src/client/board/BoardView.tsx            |   9 +-
+ src/client/board/SelectionBar.tsx         |  38 ++++-
+ src/client/board/SelectionOverlay.tsx     |  10 +-
+ src/client/board/useTransformGesture.ts   |  30 +++-
+ src/client/board/useUndo.ts               |  25 ++++
+ src/client/objects/StickyTextEditor.tsx   | 206 ++++-----------------------
+ src/client/objects/TextEditor.tsx         | 222 ++++++++++++++++++++++++++++++
+ src/client/objects/TextObject.tsx         | 134 ++++++++++++++++++
+ src/client/objects/TextToolbar.tsx        |  50 +++++++
+ src/client/objects/registry.tsx           |  21 ++-
+ src/client/objects/useTextBoxSync.ts      |  47 ++++---
+ src/client/styles.css                     |  81 +++++++++++
+ src/shared/objects/text.ts                |  15 ++
+ tests/component/helpers/board-harness.tsx |   9 +-
+ 14 files changed, 688 insertions(+), 209 deletions(-)
+commit c032e3644fad0b49b899b7c1f269cf3cbb5f2539
+agent  Sat Dec 12 14:37:00 2026 +0000
+
+    story 9: task 7 — Tool component tests (TC-14 to TC-18)
+
+
+ tests/component/Tool.test.tsx | 178 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 178 insertions(+)
+commit db60d23dca0e980ce58aeba8e4e7b58d53888d8a
+agent  Sat Dec 12 14:36:41 2026 +0000
+
+    story 9: task 6 — useTool (V/T/Escape shortcuts), Toolbar tool buttons, text cursor + click-to-create viewport, N shortcut
+
+
+ src/client/board/BoardView.tsx            | 48 +++++++++++++++++++++-
+ src/client/board/Toolbar.tsx              | 38 ++++++++++++++++--
+ src/client/board/useTool.ts               | 66 +++++++++++++++++++++++++++++++
+ src/client/canvas/BoardViewport.tsx       | 30 ++++++++++++++
+ tests/component/TextBoxSync.test.tsx      |  2 +-
+ tests/component/Toolbars.test.tsx         |  4 +-
+ tests/component/helpers/board-harness.tsx | 37 ++++++++++++++++-
+ tests/e2e/live-collaboration.spec.ts      |  6 +--
+ tests/e2e/nightly/helpers/soak.ts         |  4 +-
+ tests/e2e/sticky.spec.ts                  |  2 +-
+ 10 files changed, 222 insertions(+), 15 deletions(-)
+commit 0252629709ac6c42c9dba0faa9a0ff06b276b2b4
+agent  Sat Dec 12 14:35:55 2026 +0000
+
+    story 9: task 5 — TextBoxSync component tests (TC-12, TC-13)
+
+
+ tests/component/TextBoxSync.test.tsx | 144 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 144 insertions(+)
+commit 0a6807e776af6577a623a44afc5d12d72f66a146
+agent  Sat Dec 12 14:35:40 2026 +0000
+
+    story 9: tasks 3-4 — text layout (pure, canvas measurer with estimate fallback) and local-only useTextBoxSync
+
+
+ PROGRESS.md                          |   8 +--
+ src/client/objects/textLayout.ts     | 133 +++++++++++++++++++++++++++++++++++
+ src/client/objects/useTextBoxSync.ts |  40 +++++++++++
+ src/shared/objects/text.ts           |  28 ++++++++
+ tests/unit/text-layout.test.ts       |  13 ++--
+ 5 files changed, 212 insertions(+), 10 deletions(-)
+commit 9bb67d467cb07d33b361645220aea33714969455
+agent  Sat Dec 12 14:34:52 2026 +0000
+
+    story 9: task 2 — text object model (src/shared/objects/text.ts), shared text-edit.ts, snapshot union
+
+
+ src/client/board/useBoardDoc.ts         |  10 +-
+ src/client/objects/StickyText.ts        |  60 ++---------
+ src/shared/board-model.ts               | 107 ++++++++++++++------
+ src/shared/objects/text.ts              | 170 ++++++++++++++++++++++++++++++++
+ tests/component/StickyNote.test.tsx     |   5 +-
+ tests/component/Toolbars.test.tsx       |  22 +++--
+ tests/component/UndoBoundaries.test.tsx |  12 ++-
+ tests/fixtures/boards.ts                |  10 +-
+ tests/integration/board-store.test.ts   |  16 +--
+ tests/unit/board-model.test.ts          |  51 +++++-----
+ tests/unit/text-layout.test.ts          | 133 +++++++++++++++++++++++++
+ tests/unit/undo-history.test.ts         |   2 +-
+ 12 files changed, 465 insertions(+), 133 deletions(-)
+commit 318260ce31504607038bf2a991b5fa9342b9aaff
+agent  Sat Dec 12 14:33:14 2026 +0000
+
+    story 9: task 1 — text model unit tests first (TC-01 to TC-06, red) + TEXT_* settings
+
+
+ PROGRESS.md                   |   2 +-
+ src/shared/config.ts          |  17 ++++
+ src/shared/text-edit.ts       |  59 +++++++++++++
+ tests/unit/text-model.test.ts | 194 ++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 271 insertions(+), 1 deletion(-)
+commit 70568cf714b6d7d0ba13fe2f1650e846b2c7b1ab
+vidi-agent  Sat Dec 12 14:31:50 2026 +0000
+
+    harness: PROGRESS.md for story 9
+
+
+ PROGRESS.md | 20 +++++++++++---------
+ 1 file changed, 11 insertions(+), 9 deletions(-)
+commit 3bd093e4e45e2de3a677c72b12e3055c0d690976
+agent  Sat Dec 12 14:27:32 2026 +0000
+
+    story 8: Undo and redo my own changes without undoing anyone else's
+
+
+ NOTES.md                                  | 119 +++++++++++
+ PROGRESS.md                               |  16 +-
+ src/client/board/BoardView.tsx            |  54 ++++-
+ src/client/board/Toolbar.tsx              |  13 +-
+ src/client/board/UndoButtons.tsx          |  40 ++++
+ src/client/board/undo.ts                  | 123 +++++++++++
+ src/client/board/useBoardKeys.ts          |  43 +++-
+ src/client/board/useUndo.ts               | 113 ++++++++++
+ src/client/objects/StickyNote.tsx         |  11 +-
+ src/client/objects/StickyTextEditor.tsx   |  42 +++-
+ src/client/styles.css                     |  18 ++
+ src/shared/config.ts                      |   7 +
+ tests/component/UndoBoundaries.test.tsx   | 196 +++++++++++++++++
+ tests/component/UndoControls.test.tsx     | 160 ++++++++++++++
+ tests/component/helpers/board-harness.tsx |  67 +++++-
+ tests/e2e/undo.spec.ts                    | 339 ++++++++++++++++++++++++++++++
+ tests/fixtures/boards.ts                  |  45 ++++
+ tests/unit/undo-boundaries.test.ts        | 127 +++++++++++
+ tests/unit/undo-history.test.ts           | 324 ++++++++++++++++++++++++++++
+ tests/unit/undo-peer.ts                   |  52 +++++
+ vitest.config.ts                          |   6 +
+ 21 files changed, 1886 insertions(+), 29 deletions(-)
+commit e7361c497f6a426f2bf9f250cefe929d7f6ee157
+vidi-agent  Sat Dec 12 13:55:24 2026 +0000
+
+    harness: PROGRESS.md for story 8
+
+
+ PROGRESS.md | 22 +++++++++-------------
+ 1 file changed, 9 insertions(+), 13 deletions(-)
+commit 5eee8ff09d874f572c8cd4d368514363b549a8c7
+agent  Sat Dec 12 13:51:33 2026 +0000
+
+    story 7: Select, move, resize and delete several objects at once
+
+
+ NOTES.md                                  | 107 ++++++
+ PROGRESS.md                               |  24 +-
+ src/client/board/BoardView.tsx            | 134 ++++---
+ src/client/board/Marquee.tsx              | 104 ++++++
+ src/client/board/SelectionBar.tsx         |  63 ++++
+ src/client/board/SelectionOverlay.tsx     | 108 ++++++
+ src/client/board/useBoardKeys.ts          | 109 ++++++
+ src/client/board/useSelection.ts          | 171 +++++++--
+ src/client/board/useTransformGesture.ts   | 332 +++++++++++++++++
+ src/client/canvas/BoardViewport.tsx       |  41 +-
+ src/client/objects/StickyNote.tsx         | 237 +++---------
+ src/client/objects/registry.tsx           |  78 ++++
+ src/client/styles.css                     | 110 ++++++
+ src/shared/board-model.ts                 | 254 +++++++++++--
+ src/shared/config.ts                      |  13 +
+ src/shared/geometry.ts                    | 171 +++++++++
+ tests/component/LoadFailed.test.tsx       |   2 +-
+ tests/component/MultiSelection.test.tsx   | 600 ++++++++++++++++++++++++++++++
+ tests/component/StickyNote.test.tsx       |   8 +-
+ tests/component/StickyTextEditor.test.tsx |   4 +-
+ tests/component/Toolbars.test.tsx         |   6 +-
+ tests/component/helpers/board-harness.tsx | 136 +++++--
+ tests/e2e/helpers/participants.ts         |  24 +-
+ tests/e2e/multi-selection.spec.ts         | 443 ++++++++++++++++++++++
+ tests/fixtures/boards.ts                  |  33 ++
+ tests/fixtures/testbox.tsx                | 102 +++++
+ tests/unit/board-model-group.test.ts      | 318 ++++++++++++++++
+ tests/unit/geometry.test.ts               | 188 ++++++++++
+ tests/unit/registry.test.ts               | 112 ++++++
+ tests/unit/selection-reducer.test.ts      | 125 +++++++
+ 30 files changed, 3756 insertions(+), 401 deletions(-)
+commit 5cb10fde87913c9788ec4141cf16dc72a47e6723
+vidi-agent  Sat Dec 12 13:27:40 2026 +0000
+
+    harness: PROGRESS.md for story 7
+
+
+ PROGRESS.md | 21 +++++++++++++--------
+ 1 file changed, 13 insertions(+), 8 deletions(-)
+commit 1dfb0b5762de7b7acf7b28aa4100593ae6f06f79
+agent  Sat Dec 12 13:24:25 2026 +0000
+
+    story 5: Share a board with others using a link
+
+
+ NOTES.md                               | 103 ++++++++++++++++++
+ PROGRESS.md                            |   8 +-
+ src/worker/test-hooks.ts               |   9 +-
+ tests/e2e/helpers/board.ts             |  30 +++++-
+ tests/e2e/helpers/participants.ts      |  10 +-
+ tests/e2e/navigation.spec.ts           |  11 +-
+ tests/e2e/nightly/soak.spec.ts         |   9 +-
+ tests/e2e/persist/broken-board.spec.ts |   5 +-
+ tests/e2e/persist/persistence.spec.ts  |   9 +-
+ tests/e2e/share-cross-browser.spec.ts  |  88 +++++++++++++++
+ tests/e2e/share.spec.ts                | 191 +++++++++++++++++++++++++++++++++
+ 11 files changed, 443 insertions(+), 30 deletions(-)
+commit 48dd0f07a9a0b02715acd342d98f958b078fabc0
+agent  Sat Dec 12 13:14:38 2026 +0000
+
+    story 5: tasks 4-6 — router, pages, share panel + component tests
+
+
+ src/client/App.tsx                        | 217 +++---------------------------
+ src/client/api.ts                         |  38 ++++++
+ src/client/board/BoardView.tsx            | 189 ++++++++++++++++++++++++++
+ src/client/pages/BoardPage.tsx            | 101 ++++++++++++++
+ src/client/pages/HomePage.tsx             |  72 ++++++++++
+ src/client/pages/NotFoundPage.tsx         |  29 ++++
+ src/client/pages/state.ts                 |  61 +++++++++
+ src/client/router.ts                      |  60 +++++++++
+ src/client/share/SharePanel.tsx           | 208 ++++++++++++++++++++++++++++
+ src/client/styles.css                     | 162 ++++++++++++++++++++++
+ tests/component/ConnectionStatus.test.tsx |   2 +-
+ tests/component/SharePanel.test.tsx       | 168 +++++++++++++++++++++++
+ tests/component/helpers/board-harness.tsx |   2 +-
+ tests/component/pages.test.tsx            | 206 ++++++++++++++++++++++++++++
+ 14 files changed, 1317 insertions(+), 198 deletions(-)
+commit b7a92249e67cbecbd3d100e2cba1647436558579
+agent  Sat Dec 12 13:13:15 2026 +0000
+
+    story 5: tasks 1-3 — board API (POST/GET /api/boards, 404 gates) + unit and integration tests
+
+
+ PROGRESS.md                            |   8 +-
+ index.html                             |   3 +
+ src/shared/board-id.ts                 |   9 +-
+ src/shared/config.ts                   |  10 ++
+ src/worker/board-room.ts               |  88 +++++++++++--
+ src/worker/board-store.ts              |  99 +++++++++++++-
+ src/worker/cloudflare.d.ts             |   4 +
+ src/worker/create-board.ts             |  28 ++++
+ src/worker/index.ts                    |  68 ++++++++--
+ src/worker/test-hooks.ts               |   4 +-
+ tests/integration/board-api.test.ts    | 227 +++++++++++++++++++++++++++++++++
+ tests/integration/board-store.test.ts  |  10 +-
+ tests/integration/helpers/ws-client.ts |   7 +-
+ tests/integration/smoke.test.ts        |  13 +-
+ tests/integration/worker-entry.test.ts |   5 +-
+ tests/unit/create-board.test.ts        |  53 ++++++++
+ 16 files changed, 595 insertions(+), 41 deletions(-)
+commit 2c3cdfc4750127691670db6c09a16b0aa0403291
+vidi-agent  Sat Dec 12 13:05:27 2026 +0000
+
+    harness: PROGRESS.md for story 5
+
+
+ PROGRESS.md | 18 ++++++++----------
+ 1 file changed, 8 insertions(+), 10 deletions(-)
+commit 93b10049b957dc47d6636488a592a52b6c3f2196
+agent  Sat Dec 12 13:02:26 2026 +0000
+
+    story 4: Return to a board and find everything as it was left
+
+
+ NOTES.md                               | 122 +++++++++++++++++++++++++++++++++
+ PROGRESS.md                            |   2 +-
+ src/worker/board-room.ts               |  33 +++++++++
+ src/worker/board-store.ts              |  60 ++++++++++++++++
+ src/worker/index.ts                    |   8 +++
+ src/worker/test-hooks.ts               |  44 ++++++++++++
+ tests/e2e/helpers/wrangler-process.ts  |  40 ++++++-----
+ tests/e2e/live-collaboration.spec.ts   |  19 ++++-
+ tests/e2e/persist/broken-board.spec.ts | 118 +++++++++++++++++++++++++++++++
+ tests/integration/worker-entry.test.ts |  20 ++++++
+ 10 files changed, 446 insertions(+), 20 deletions(-)
+commit f73083b086b5bae6e2c60083737b5d642c8f6f2c
+agent  Sat Dec 12 12:39:15 2026 +0000
+
+    story 4: tasks 7-8 — client load-failure state (canEdit, red badge) + component tests TC-22/23/28
+
+
+ PROGRESS.md                                        |  6 +-
+ src/client/App.tsx                                 | 30 +++++++--
+ src/client/board/Toolbar.tsx                       |  3 +-
+ src/client/objects/StickyNote.tsx                  | 19 ++++--
+ src/client/styles.css                              |  4 ++
+ src/client/sync/ConnectionStatus.tsx               |  4 +-
+ src/client/sync/connectBoard.ts                    | 37 ++++++++--
+ tests/component/ConnectionStatus.test.tsx          | 70 ++++++++++++++++++-
+ tests/component/LoadFailed.test.tsx                | 78 ++++++++++++++++++++++
+ tests/component/helpers/board-harness.tsx          | 20 ++++--
+ tests/component/helpers/fake-websocket-provider.ts | 15 +++++
+ 11 files changed, 260 insertions(+), 26 deletions(-)
+commit 5a15409728d76af2200af02bdd10b3696cd5a886
+agent  Sat Dec 12 12:34:59 2026 +0000
+
+    story 4: tasks 5-6 — persistent-room integration tests + e2e persistence across real restarts
+
+
+ PROGRESS.md                                      |   6 +-
+ package.json                                     |   1 +
+ playwright.config.ts                             |   4 +-
+ playwright.persist.config.ts                     |  21 +
+ tests/e2e/helpers/seed-room.ts                   | 212 ++++++++
+ tests/e2e/helpers/wrangler-process.ts            | 163 +++++++
+ tests/e2e/persist/persistence.spec.ts            | 281 +++++++++++
+ tests/integration/board-room-persistence.test.ts | 589 +++++++++++++++++++++++
+ tsconfig.json                                    |   2 +-
+ 9 files changed, 1274 insertions(+), 5 deletions(-)
+commit 1744808deb7279b77657fbc8ad93919d83e58021
+agent  Sat Dec 12 11:56:00 2026 +0000
+
+    story 4: task 4 — persistent BoardRoom (load on wake, store-before-broadcast, hibernation API)
+
+
+ PROGRESS.md              |   6 +-
+ src/worker/board-room.ts | 269 ++++++++++++++++++++++++++++++++++++++---------
+ 2 files changed, 220 insertions(+), 55 deletions(-)
+commit afda1c54d9326a4dd5a039a780b01187937fac89
+agent  Sat Dec 12 11:53:12 2026 +0000
+
+    story 4: task 3 — BoardStore integration tests (TC-03..TC-11; TC-25 awaits room persistence)
+
+
+ PROGRESS.md                           |   4 +-
+ tests/fixtures/boards.ts              | 228 +++++++++++++++++++++++
+ tests/integration/board-store.test.ts | 339 ++++++++++++++++++++++++++++++++++
+ 3 files changed, 569 insertions(+), 2 deletions(-)
+commit 7fa713814aa27916dc0af46e3d5c6ece53e780a3
+agent  Sat Dec 12 11:50:37 2026 +0000
+
+    story 4: task 2 — BoardStore implementation (chunked compaction, quarantine)
+
+
+ PROGRESS.md               |   4 +-
+ src/worker/board-store.ts | 232 ++++++++++++++++++++++++++++++++++++++++------
+ 2 files changed, 206 insertions(+), 30 deletions(-)
+commit eb1cc369529b0873015e58ec64084174b98d231e
+agent  Sat Dec 12 11:50:10 2026 +0000
+
+    story 4: task 1 — storage/room-state unit tests (red), settings, close codes
+
+
+ PROGRESS.md                           |   2 +-
+ src/shared/config.ts                  |  18 ++++++
+ src/shared/protocol.ts                |   6 ++
+ src/worker/board-store.ts             |  58 +++++++++++++++++
+ src/worker/cloudflare.d.ts            |  35 +++++++++++
+ src/worker/room-state.ts              |  80 +++++++++++++++++++++++
+ tests/unit/board-store-chunks.test.ts |  66 +++++++++++++++++++
+ tests/unit/room-state.test.ts         | 115 ++++++++++++++++++++++++++++++++++
+ 8 files changed, 379 insertions(+), 1 deletion(-)
+commit 241ac20282d520d0be32a422b88c93ee9a3536a4
+vidi-agent  Sat Dec 12 11:47:41 2026 +0000
+
+    harness: PROGRESS.md for story 4
+
+
+ PROGRESS.md | 20 ++++++++++----------
+ 1 file changed, 10 insertions(+), 10 deletions(-)
+commit 7c632cb33061475e2f61a94e2975abaf6b2bedba
+agent  Sat Dec 12 11:45:27 2026 +0000
+
+    story 3: See other people's edits appear live on the same board
+
+
+ NOTES.md                                | 143 ++++++++++++
+ PROGRESS.md                             |   4 +-
+ package.json                            |   1 +
+ playwright.config.ts                    |   3 +
+ playwright.nightly.config.ts            |  13 ++
+ src/client/board/useBoardDoc.ts         |  23 +-
+ src/client/canvas/testHooks.ts          |  19 +-
+ src/client/objects/StickyTextEditor.tsx |  16 ++
+ src/client/sync/connectBoard.ts         |  15 ++
+ tests/e2e/helpers/board.ts              |   2 +
+ tests/e2e/helpers/participants.ts       |  90 ++++++++
+ tests/e2e/helpers/sticky.ts             |  27 +++
+ tests/e2e/live-collaboration.spec.ts    | 377 ++++++++++++++++++++++++++++++++
+ tests/e2e/nightly/helpers/soak.ts       | 197 +++++++++++++++++
+ tests/e2e/nightly/soak.spec.ts          | 160 ++++++++++++++
+ 15 files changed, 1082 insertions(+), 8 deletions(-)
+commit 522d466cbe79f4e39fd0c19c8bcf1ef81dd788a6
+agent  Sat Dec 12 11:17:36 2026 +0000
+
+    story 3: task 7 — connection status badge component tests (TC-19 to TC-21)
+
+
+ PROGRESS.md                                        |   4 +-
+ tests/component/ConnectionStatus.test.tsx          | 142 +++++++++++++++++++++
+ tests/component/helpers/fake-websocket-provider.ts |  58 +++++++++
+ tests/integration/board-room.test.ts               |   3 +
+ tests/integration/helpers/ws-client.ts             |  16 +--
+ 5 files changed, 213 insertions(+), 10 deletions(-)
+commit de3712d80afaa3c5ab3bfab23a0caf4e610aefe6
+agent  Sat Dec 12 11:16:23 2026 +0000
+
+    story 3: tasks 4-6 — client connection, Worker routing + BoardRoom integration tests
+
+
+ PROGRESS.md                             |  12 +-
+ package.json                            |   2 +
+ src/client/App.tsx                      |  24 ++-
+ src/client/board/useBoardDoc.ts         |  34 ++-
+ src/client/board/useSelection.ts        |  19 +-
+ src/client/styles.css                   |  29 +++
+ src/client/sync/ConnectionStatus.tsx    |  26 +++
+ src/client/sync/connectBoard.ts         | 102 +++++++++
+ src/worker/board-room.ts                |  20 +-
+ tests/integration/board-room.test.ts    | 355 ++++++++++++++++++++++++++++++++
+ tests/integration/helpers/random-ops.ts |  73 +++++++
+ tests/integration/helpers/ws-client.ts  | 232 +++++++++++++++++++++
+ tests/integration/smoke.test.ts         |  32 +++
+ tests/integration/worker-entry.test.ts  |  86 ++++++++
+ vitest.config.ts                        |  62 +++---
+ 15 files changed, 1064 insertions(+), 44 deletions(-)
+commit 5d6b94b8796b93d774d7b0835712507130905d96
+agent  Sat Dec 12 11:07:39 2026 +0000
+
+    story 3: task 3 — BoardRoom Durable Object (Yjs sync relay, awareness relay)
+
+
+ PROGRESS.md              |   4 +-
+ src/worker/board-room.ts | 141 +++++++++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 138 insertions(+), 7 deletions(-)
+commit 74c2c2c75a6d42b8ad6fbda99811f2ae2cb65bea
+agent  Sat Dec 12 11:07:31 2026 +0000
+
+    story 3: task 2 — Worker entry, board ids, protocol decode, wrangler DO config
+
+
+ src/shared/board-id.ts      |  9 +++----
+ src/shared/protocol.ts      | 23 +++++++++++++++-
+ src/worker/board-room.ts    | 11 ++++++++
+ src/worker/cloudflare.d.ts  | 66 +++++++++++++++++++++++++++++++++++++++++++++
+ src/worker/index.ts         | 37 +++++++++++++++++++++++++
+ tests/unit/board-id.test.ts |  2 +-
+ vitest.config.ts            | 54 ++++++++++++++++++++++++-------------
+ wrangler.jsonc              | 22 ++++++++++++---
+ 8 files changed, 194 insertions(+), 30 deletions(-)
+commit 418d5f4e54ebbb3340c1e6bad9c08f3bdfa0ab32
+agent  Sat Dec 12 11:06:29 2026 +0000
+
+    story 3: task 1 — board id + protocol unit tests (red), story settings, deps
+
+
+ PROGRESS.md                 |    2 +-
+ package-lock.json           | 1368 +++++++++++++++++++++++++++++++++++++++++++
+ package.json                |    4 +
+ src/shared/board-id.ts      |   40 ++
+ src/shared/config.ts        |   14 +
+ src/shared/protocol.ts      |   27 +
+ tests/unit/board-id.test.ts |   60 ++
+ tests/unit/protocol.test.ts |   64 ++
+ 8 files changed, 1578 insertions(+), 1 deletion(-)
+commit 7e27fd28d83062b7abc52a548745952d164da7fe
+vidi-agent  Sat Dec 12 11:04:22 2026 +0000
+
+    harness: PROGRESS.md for story 3
+
+
+ PROGRESS.md | 19 ++++++++++---------
+ 1 file changed, 10 insertions(+), 9 deletions(-)
+commit 686cf7fea1a447a4f633f557d62303d6e504e7e6
+agent  Sat Dec 12 10:55:40 2026 +0000
+
+    story 2: Capture ideas on sticky notes and rearrange them
+
+
+ NOTES.md                                  | 136 ++++++++++++
+ PROGRESS.md                               |  16 +-
+ package-lock.json                         |  51 ++++-
+ package.json                              |   3 +-
+ src/client/App.tsx                        | 121 ++++++++++-
+ src/client/board/Toolbar.tsx              |  27 +++
+ src/client/board/useBoardDoc.ts           |  47 +++++
+ src/client/board/useSelection.ts          |  34 +++
+ src/client/canvas/BoardViewport.tsx       |  51 ++++-
+ src/client/objects/NoteToolbar.tsx        |  56 +++++
+ src/client/objects/StickyNote.tsx         | 305 +++++++++++++++++++++++++++
+ src/client/objects/StickyText.ts          | 103 +++++++++
+ src/client/objects/StickyTextEditor.tsx   | 141 +++++++++++++
+ src/client/styles.css                     | 179 ++++++++++++++++
+ src/shared/board-model.ts                 | 184 +++++++++++++++++
+ src/shared/config.ts                      |  20 ++
+ tests/component/StickyNote.test.tsx       | 311 ++++++++++++++++++++++++++++
+ tests/component/StickyTextEditor.test.tsx | 197 ++++++++++++++++++
+ tests/component/Toolbars.test.tsx         | 148 +++++++++++++
+ tests/component/helpers/board-harness.tsx | 110 ++++++++++
+ tests/component/helpers/pointer.ts        |  81 ++++++++
+ tests/e2e/helpers/board.ts                |  30 +++
+ tests/e2e/helpers/sticky.ts               |  95 +++++++++
+ tests/e2e/sticky.spec.ts                  | 208 +++++++++++++++++++
+ tests/fixtures/texts.ts                   |  40 ++++
+ tests/unit/board-model.test.ts            | 332 ++++++++++++++++++++++++++++++
+ tests/unit/sticky-text.test.ts            | 168 +++++++++++++++
+ 27 files changed, 3176 insertions(+), 18 deletions(-)
+commit e78975b91b6b069f324de0ff71777a47dfd5d039
+vidi-agent  Sat Dec 12 10:42:32 2026 +0000
+
+    harness: PROGRESS.md for story 2
+
+
+ PROGRESS.md | 19 +++++++++----------
+ 1 file changed, 9 insertions(+), 10 deletions(-)
+commit 261304a9ffd255a22cda179da4327453ef35d3f5
+agent  Sat Dec 12 10:41:59 2026 +0000
+
+    story 1: Pan and zoom around an infinite board
+
+
+ NOTES.md                               |  59 +++++++++
+ PROGRESS.md                            |  16 ++-
+ src/client/canvas/useCamera.ts         |  14 +-
+ src/client/styles.css                  |   1 +
+ tests/component/BoardViewport.test.tsx |  25 ++++
+ tests/e2e/helpers/board.ts             | 111 ++++++++++++++++
+ tests/e2e/navigation.spec.ts           | 233 +++++++++++++++++++++++++++++++++
+ 7 files changed, 448 insertions(+), 11 deletions(-)
+commit 8ee1975538c8c5f12c6fe0316e4c6f9439b08a55
+agent  Sat Dec 12 10:04:22 2026 +0000
+
+    story 1: tasks 3-6 — board viewport, zoom controls, hint + component tests
+
+
+ src/client/App.tsx                      |  45 ++++-
+ src/client/canvas/BoardViewport.tsx     | 192 +++++++++++++++++++++
+ src/client/canvas/NavigationHint.tsx    |  13 ++
+ src/client/canvas/ZoomControls.tsx      |  43 +++++
+ src/client/canvas/useCamera.ts          |  12 ++
+ src/client/main.tsx                     |   1 +
+ src/client/styles.css                   | 130 ++++++++++++++
+ src/shared/config.ts                    |   4 +
+ tests/component/BoardViewport.test.tsx  | 288 ++++++++++++++++++++++++++++++++
+ tests/component/NavigationHint.test.tsx |  97 +++++++++++
+ tests/component/ZoomControls.test.tsx   | 110 ++++++++++++
+ tests/component/setup.ts                |  57 +++++++
+ 12 files changed, 990 insertions(+), 2 deletions(-)
+commit d1b4eb5149287e171f750dd95b81c7b95bd754e9
+agent  Sat Dec 12 10:02:32 2026 +0000
+
+    story 1: task 2 — camera maths implementation (unit tests green)
+
+
+ src/client/canvas/camera.ts    | 100 ++++++++++++++++++++-----
+ src/client/canvas/testHooks.ts |  24 ++++++
+ src/client/canvas/useCamera.ts | 166 +++++++++++++++++++++++++++++++++++++++++
+ tests/component/smoke.test.tsx |  11 +++
+ vitest.config.ts               |   1 -
+ 5 files changed, 283 insertions(+), 19 deletions(-)
+commit c6bf1787f6fadd452b1c67caecb4029847503eb0
+agent  Sat Dec 12 10:02:02 2026 +0000
+
+    story 1: task 1 — scaffold + camera.math unit tests (red phase)
+
+
+ .gitignore                  |    6 +
+ index.html                  |   12 +
+ package-lock.json           | 5257 +++++++++++++++++++++++++++++++++++++++++++
+ package.json                |   37 +
+ playwright.config.ts        |   34 +
+ src/client/App.tsx          |    4 +
+ src/client/canvas/camera.ts |   54 +
+ src/client/main.tsx         |   12 +
+ src/shared/config.ts        |   13 +
+ tests/component/setup.ts    |    1 +
+ tests/unit/camera.test.ts   |  222 ++
+ tsconfig.json               |   19 +
+ vite.config.ts              |   16 +
+ vitest.config.ts            |   24 +
+ wrangler.jsonc              |   13 +
+ 15 files changed, 5724 insertions(+)
+commit fb6e122f4f2298a892eeb21c7b6c544911a96879
+vidi-agent  Sat Dec 12 10:00:30 2026 +0000
+
+    harness: PROGRESS.md for story 1
+
+
+ PROGRESS.md | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+commit 9cc34210ff6deb1ddc7bd520f40d6feba6e44930
+vidi-agent  Sat Dec 12 10:00:29 2026 +0000
+
+    harness: empty repository with spec
+
+
+ README.md                                          |   3 +
+ spec/README.md                                     |  21 +
+ spec/epics/boards-sharing.md                       |  17 +
+ spec/epics/canvas.md                               |  19 +
+ spec/epics/realtime-collab.md                      |  16 +
+ .../design.md                                      | 365 +++++++++++++
+ .../prd.md                                         | 160 ++++++
+ .../story.md                                       |  41 ++
+ .../tasks.md                                       | 157 ++++++
+ .../design.md                                      | 457 ++++++++++++++++
+ .../prd.md                                         | 168 ++++++
+ .../story.md                                       |  42 ++
+ .../tasks.md                                       | 171 ++++++
+ .../comments.md                                    |   8 +
+ .../design.md                                      | 413 +++++++++++++++
+ .../prd.md                                         | 158 ++++++
+ .../story.md                                       |  41 ++
+ .../tasks.md                                       | 171 ++++++
+ .../design.md                                      | 428 +++++++++++++++
+ .../prd.md                                         | 132 +++++
+ .../story.md                                       |  38 ++
+ .../tasks.md                                       | 169 ++++++
+ .../design.md                                      | 395 ++++++++++++++
+ .../prd.md                                         | 134 +++++
+ .../story.md                                       |  39 ++
+ .../tasks.md                                       | 133 +++++
+ .../comments.md                                    |   8 +
+ .../design.md                                      | 453 ++++++++++++++++
+ .../prd.md                                         | 162 ++++++
+ .../story.md                                       |  44 ++
+ .../tasks.md                                       | 191 +++++++
+ .../design.md                                      | 517 ++++++++++++++++++
+ .../prd.md                                         | 183 +++++++
+ .../story.md                                       |  48 ++
+ .../tasks.md                                       | 218 ++++++++
+ .../design.md                                      | 338 ++++++++++++
+ .../prd.md                                         | 139 +++++
+ .../story.md                                       |  41 ++
+ .../tasks.md                                       | 133 +++++
+ .../design.md                                      | 417 +++++++++++++++
+ .../prd.md                                         | 157 ++++++
+ .../story.md                                       |  43 ++
+ .../tasks.md                                       | 169 ++++++
+ .../design.md                                      | 465 ++++++++++++++++
+ .../prd.md                                         | 173 ++++++
+ .../story.md                                       |  46 ++
+ .../tasks.md                                       | 161 ++++++
+ .../011-sketch-freehand-with-a-pen/design.md       | 337 ++++++++++++
+ spec/stories/011-sketch-freehand-with-a-pen/prd.md | 147 ++++++
+ .../011-sketch-freehand-with-a-pen/story.md        |  41 ++
+ .../011-sketch-freehand-with-a-pen/tasks.md        | 118 +++++
+ .../012-drop-images-onto-the-board/design.md       | 497 +++++++++++++++++
+ spec/stories/012-drop-images-onto-the-board/prd.md | 176 +++++++
+ .../012-drop-images-onto-the-board/story.md        |  45 ++
+ .../012-drop-images-onto-the-board/tasks.md        | 169 ++++++
+ .../design.md                                      | 553 +++++++++++++++++++
+ .../prd.md                                         | 165 ++++++
+ .../story.md                                       |  45 ++
+ .../tasks.md                                       | 240 +++++++++
+ .../design.md                                      | 585 +++++++++++++++++++++
+ .../prd.md                                         | 185 +++++++
+ .../story.md                                       |  47 ++
+ .../tasks.md                                       | 225 ++++++++
+ .../design.md                                      | 494 +++++++++++++++++
+ .../prd.md                                         | 174 ++++++
+ .../story.md                                       |  45 ++
+ .../tasks.md                                       | 177 +++++++
+ .../design.md                                      | 571 ++++++++++++++++++++
+ .../prd.md                                         | 212 ++++++++
+ .../story.md                                       |  51 ++
+ .../tasks.md                                       | 209 ++++++++
+ .../design.md                                      | 485 +++++++++++++++++
+ .../017-export-a-board-as-an-image-or-pdf/prd.md   | 189 +++++++
+ .../017-export-a-board-as-an-image-or-pdf/story.md |  50 ++
+ .../017-export-a-board-as-an-image-or-pdf/tasks.md | 206 ++++++++
+ 75 files changed, 14440 insertions(+)

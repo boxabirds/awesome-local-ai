@@ -322,7 +322,7 @@ assert_ok "its profiles are the base combination's" \
   cmp -s "$REPO_ROOT/combinations/qwen/4/35b-a3b/ubuntu/nvidia4090/qwen4_fast-pi/profiles.tsv" "$REPO_ROOT/combinations/$THINK/profiles.tsv"
 assert_ok "its help names its own budget" \
   grep -q "THINKING_BUDGET=<tokens> (default here: $(think 'echo $REASONING_BUDGET_DEFAULT');" "$REPO_ROOT/combinations/$THINK/help.txt"
-assert_fails "no placeholder is left in it" grep -rq '@@' "$REPO_ROOT/combinations/$THINK"
+assert_fails "no placeholder is left in it (its run records, binary code bundles among them, are not templates)" grep -rq --exclude-dir=benchmarks '@@' "$REPO_ROOT/combinations/$THINK"
 
 echo
 echo "the two xhigh combinations: the base model's settings variant, and the Swift fine-tune beside it"
@@ -371,7 +371,7 @@ assert_eq "swift: its profiles are the base model's rows, marked as the base mod
   "$(grep -v '^#' "$REPO_ROOT/combinations/$XHIGH/profiles.tsv" | sed 's/|MEASURED-/|MEASURED-BASE-/')" \
   "$(grep -v '^#' "$REPO_ROOT/combinations/$SWIFT/profiles.tsv")"
 for c in "$XHIGH" "$SWIFT"; do
-  assert_fails "$c: no placeholder is left in it" grep -rq '@@' "$REPO_ROOT/combinations/$c"
+  assert_fails "$c: no placeholder is left in it" grep -rq --exclude-dir=benchmarks '@@' "$REPO_ROOT/combinations/$c"
   assert_fails "$c: its help names no other install's command" grep -qE '(^|[^-])qwen4-35b-a3b-q4f-think-server' "$REPO_ROOT/combinations/$c/help.txt"
 done
 assert_fails "a fixed effort the combination does not list is refused at install" ensure IMAGE_PRESENT=1 Q4F_FIXED_EFFORT=medium REASONING_EFFORTS="default low high xhigh"
