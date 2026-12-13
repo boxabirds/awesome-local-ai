@@ -38,7 +38,8 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "
 # crate's regex-automata and regex-syntax were 7 s of a 25 s clean build (docs/20261003-rust-build-times.md).
 regex-lite = "0.1"
 flate2 = "1"
-rusqlite = { version = "0.31", features = ["bundled"] }
+# hooks: the MCP tools' read-only authorizer and statement time limit (src/mcp/sql.rs). A feature of the same crate.
+rusqlite = { version = "0.31", features = ["bundled", "hooks"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "time", "sync", "net", "signal"] }
 # Parsing only (nodes.toml, checks.toml): no Display, no toml_edit's writer.
 toml = { version = "0.8", default-features = false, features = ["parse"] }

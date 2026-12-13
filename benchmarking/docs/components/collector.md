@@ -17,7 +17,8 @@ Nodes push nothing and keep nothing extra. In one loop it:
 3. pulls the run's new git commits into `<state>/code.git`,
 4. records what it holds in `collection.json` beside each run's files,
 5. loads changed stories into the warehouse and updates the analytics file,
-6. serves the conversation API (port 7761).
+6. serves the conversation API (port 7761), and on the same port a read-only MCP endpoint (`/mcp`, section 20) for
+   querying runs.
 
 It is started as `dbench collect` or as `dbench-collector`. Both call `collector::cmd_collect`
 (`tools/dbench/src/main.rs`, `tools/dbench/src/bin/dbench-collector.rs`). The second name only makes the process easy
@@ -88,6 +89,7 @@ flowchart LR
 | `tools/dbench/src/store.rs` | Private file and folder creation, atomic writes |
 | `tools/dbench/src/profile.rs` | Per-phase timing for the pass log line |
 | `tools/dbench/src/ids.rs` | Name validation |
+| `tools/dbench/src/mcp/` | The read-only MCP endpoint: `mod.rs` (transport), `tools.rs` (the tools), `sql.rs` (read-only connection and SELECT guard), `records.rs` (summary and re-score read from the lake) |
 
 ## 4. Command line
 
@@ -527,6 +529,7 @@ longer resolves). The collector does not use them. `GET /v1/health` needs no tok
 | Tokens | In `nodes.toml` | Protect that file. The collector never writes it |
 | Git | No user or system config, empty template directory | Bundles come from nodes and are fed to `git` |
 | Conversation API | Loopback by default, read-only | No authentication |
+| MCP endpoint (`/mcp`) | Read-only connection, read-only authorizer, SELECT guard, time limit, row caps; an `Origin` header must name the host | No authentication: anyone who can reach the port can read the whole warehouse, as through the conversation API |
 
 ## 18. Build, install, upgrade, rollback
 
@@ -573,6 +576,71 @@ cargo test -p dbench
 | `scopes_listing.rs`, `scopes_stream.rs`, `scopes_backtest.rs` | Node scope routes |
 | `code_pull.rs`, `lake_code.rs`, `own_runs.rs` | Code, own runs |
 | `lake_full_record.rs`, `collector_bin.rs`, `server.rs`, `rollout.rs` | Full record, binary, routes, mixed fleet |
+| `mcp.rs`, unit tests in `src/mcp/` | MCP tools on a fixture warehouse and lake, the read-only guard, a time-limited query, and the real collector answering `tools/list` and a tool call over HTTP |
 
 Some backtests read a real lake when one is present and are meant to be run on the collector host. The tests were not
 run while writing this chapter.
+
+## 20. Read-only MCP endpoint
+
+The collector serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint on the conversation API's
+address: `POST http://<api address>/mcp` (`tools/dbench/src/mcp/`). Any MCP client that can reach the port can ask
+questions about runs. It has no option of its own: `--api none` turns it off with the API.
+
+**Transport.** Streamable HTTP, in its plainest form: one JSON-RPC message per POST, each request answered with one
+`application/json` body. No session and no event stream (`GET` and `DELETE` answer 405); no batches (400). A
+notification is answered 202. Protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26`; a client asking for another
+is offered the first. Methods: `initialize`, `ping`, `tools/list`, `tools/call`. It is hand-written on the collector's
+axum router, not built on an MCP SDK, so it adds no crates to the build.
+
+**Tools.** Each answers with a short text table and the same figures as compact JSON (also in `structuredContent`).
+A refusal is a tool result with `isError: true` and the reason in words.
+
+| Tool | Takes | Answers |
+|---|---|---|
+| `list_runs` | `model`, `engine`, `machine`, `stack`, `pack`, `series` (run name prefix), `valid_only` (default true), `complete_only` (default false), `limit` (1 to 500, default 50) | Runs newest first: id, series, run, machine, node, engine, model, effort, harness release, state, complete, started, ended, invalid and its reason |
+| `run_summary` | `run`: the id, or a run name that only one run has | The score of record, then the live figure (new work, regressions, repairs, cumulative) beside it and whether they differ, each labelled; an owner's scoring decision where one is recorded; per story: status, the live summary's new work and cumulative, the story's accept record, wall and agent seconds, output tokens, calls, compactions; agent hours, output tokens, effective tok/s; `engine_settings` as `run.json` recorded them (`unknown` included); invalid flag and reason |
+| `series_summary` | `series` (the stem), the `list_runs` filters, `valid_only` and `complete_only` (both default true) | One group per pack and stack: a row per run (score of record and live figure), then median and range of cumulative % on the score of record, the live median beside it, median agent hours, median effective tok/s, and each run left out with the reason |
+| `compare_series` | `series`: two or more stems, each optionally `<stack part>@<stem>`; the same filters | The groups' figures side by side, all on the score of record; a warning names any group with runs that have none |
+| `query_sql` | `sql`, `limit` (1 to 1000, default 100) | Columns and rows of one SELECT |
+| `describe_schema` | nothing | Tables, columns, and notes on the columns most questions need |
+
+Definitions the tools use:
+
+- **Series stem:** the run name without a trailing `-r<N>` (`v2-q4f031think12k-r3` belongs to `v2-q4f031think12k`).
+  A stem used by several stacks gives a group per stack.
+- **Complete:** run state `finished` and every story the warehouse holds for it has a status.
+- **Valid:** not marked invalid in the annotation store (`runs.invalid`); the reason is read from the store.
+- **Score of record:** dbench's final re-score of the run: `passed/total` of
+  `rescore/<version>/stories/<last story>/accept-summary.json`, where `<version>` is the one `finalize.json` names (the
+  run's own `pack_version` for a run finalised before `finalize.json` existed). Its new work is the headline of that
+  version's `per-story.md`. An owner's decision about how a run is scored (`finalize.json` `built_under.note`) is shown
+  with it, labelled. A run with no final re-score has no score of record: it is left out of the record medians, never
+  filled in with its live figure, and a comparison says so.
+- **Live figure:** the new-work and cumulative line of the run's `summary.md`, as the run printed it while it ran.
+  Shown beside the score of record, labelled, with `live_differs`.
+- Both are read from the run's preferred copy in the lake (chosen by bench-lake as the ingest chooses) when the tool is
+  called; the warehouse does not hold them and the ingest is unchanged. Neither is ever added up from stories.
+- **Effective tok/s** = the run's output tokens / its agent seconds, both summed over its stories: what the agent got
+  per second of its own time, not the engine's decode speed.
+- **Agent hours** = the stories' agent seconds, summed.
+
+**Read-only guarantees.** Every tool call opens the warehouse afresh with `mode=ro` and `PRAGMA query_only`, behind a
+SQLite authorizer that allows reads, functions, recursive CTEs and the schema-describing pragmas (`table_info` and
+similar) and denies everything else. Each call has a 10 s limit inside SQLite (a progress handler interrupts it) and a
+30 s limit on the whole answer; at most 2 calls run at once. `query_sql` also checks the text (one statement, beginning
+`SELECT` or `WITH`) and asks SQLite whether the prepared statement is read-only; text cells are cut at 2000
+characters. The lake and the annotation store are only read. No tool writes, ingests, cancels or holds anything.
+
+**Adding it to a client.** Claude Code, at user scope:
+
+```sh
+claude mcp add --scope user --transport http dbench http://<collector-host>:7761/mcp
+```
+
+Any client that speaks Streamable HTTP takes the same URL. To check by hand:
+
+```sh
+curl -s http://<collector-host>:7761/mcp -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools[].name'
+```

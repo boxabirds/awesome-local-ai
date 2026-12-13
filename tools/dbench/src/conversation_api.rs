@@ -25,6 +25,10 @@ const WAREHOUSE_SUFFIXES: [&str; 2] = ["", "-wal"];
 
 pub struct Shared {
     pub db_path: PathBuf,
+    /// The lake, for the MCP tools that read a run's published summary (None: those figures are reported missing).
+    pub lake: Option<crate::mcp::records::LakePaths>,
+    /// How many MCP tool calls may run at once.
+    pub mcp_calls: tokio::sync::Semaphore,
     /// The last `/v1/conversations` answer and the warehouse mark it was worked out at.
     available: std::sync::Mutex<Option<(Mark, Value)>>,
     available_computed: std::sync::atomic::AtomicUsize,
@@ -32,7 +36,18 @@ pub struct Shared {
 
 impl Shared {
     pub fn new(db_path: PathBuf) -> Shared {
-        Shared { db_path, available: Default::default(), available_computed: Default::default() }
+        Shared {
+            db_path,
+            lake: None,
+            mcp_calls: tokio::sync::Semaphore::new(crate::mcp::CONCURRENT_CALLS),
+            available: Default::default(),
+            available_computed: Default::default(),
+        }
+    }
+
+    /// With the lake's two roots, as the collector serves it.
+    pub fn with_lake(db_path: PathBuf, store: PathBuf, reference: PathBuf) -> Shared {
+        Shared { lake: Some(crate::mcp::records::LakePaths { store, reference }), ..Shared::new(db_path) }
     }
 
     /// How many times the available answer was worked out from the warehouse (it is otherwise kept, A-049).
@@ -62,6 +77,7 @@ pub fn router(shared: Arc<Shared>) -> Router {
         .route("/v1/conversations/{id}/calls/{idx}", get(call))
         .route("/v1/conversations/{id}/tools/{idx}", get(tool))
         .route("/v1/activity", get(activity))
+        .route(crate::mcp::PATH, axum::routing::post(crate::mcp::post).get(crate::mcp::get_or_delete).delete(crate::mcp::get_or_delete))
         .with_state(shared)
 }
 
@@ -273,11 +289,13 @@ async fn tool(State(st): State<Arc<Shared>>, UrlPath((id, idx)): UrlPath<(String
     }
 }
 
-/// Serve the API on `bind` until the process ends. The address is printed once bound.
-pub async fn serve(bind: &str, db_path: PathBuf) -> anyhow::Result<()> {
+/// Serve the API (and the read-only MCP endpoint, `/mcp`) on `bind` until the process ends. The address is printed
+/// once bound.
+pub async fn serve(bind: &str, shared: Shared) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    eprintln!("dbench collect: conversation API on http://{}", listener.local_addr()?);
-    axum::serve(listener, router(Arc::new(Shared::new(db_path)))).await?;
+    let addr = listener.local_addr()?;
+    eprintln!("dbench collect: conversation API on http://{addr}, MCP on http://{addr}{}", crate::mcp::PATH);
+    axum::serve(listener, router(Arc::new(shared))).await?;
     Ok(())
 }
 

@@ -1186,9 +1186,9 @@ pub async fn cmd_collect(ctx: &Ctx, args: &CollectArgs) -> Result<()> {
         return Ok(());
     }
     if let Some(bind) = cfg.api.clone() {
-        let db = cfg.db.clone();
+        let shared = crate::conversation_api::Shared::with_lake(cfg.db.clone(), cfg.store.clone(), cfg.reference.clone());
         tokio::spawn(async move {
-            if let Err(e) = crate::conversation_api::serve(&bind, db).await {
+            if let Err(e) = crate::conversation_api::serve(&bind, shared).await {
                 eprintln!("dbench collect: conversation API: {e:#}");
             }
         });

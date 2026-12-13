@@ -23,6 +23,7 @@ pub mod job;
 pub mod job_inputs;
 pub mod label;
 pub mod lake_code;
+pub mod mcp;
 pub mod node;
 pub mod profile;
 pub mod progress;

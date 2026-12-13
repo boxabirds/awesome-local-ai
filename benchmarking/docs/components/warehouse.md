@@ -241,6 +241,8 @@ A cursor is `<t_ms>:<ord>`. Any database error is answered as 404 `{}`.
 
 The `/v1/conversations` answer is cached until the length or mtime of the database or its WAL changes.
 
+The same server answers `POST /mcp`, the read-only MCP endpoint described in [the collector](collector.md), section 20.
+
 Consumer: the benchmarker proxies these routes (`tools/benchmarker/server/conversations.ts`, `--conversations-url`).
 Whoever can reach the benchmarker can read the conversations through it.
 

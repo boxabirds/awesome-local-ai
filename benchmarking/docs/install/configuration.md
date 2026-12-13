@@ -232,7 +232,7 @@ harness; model launchers under `lib/` have many more, which are outside this cha
 |---|---|---|---|
 | 7717 | `dbench serve` | `--bind` | node; token on every route except `/v1/health` |
 | 7760 | benchmarker | `--bind`, default loopback | no login |
-| 7761 | collector's conversation API | `[collect] api`, default loopback | no token found in `conversation_api.rs` |
+| 7761 | collector's conversation API, and its read-only MCP endpoint at `/mcp` | `[collect] api`, default loopback | no token found in `conversation_api.rs` or `mcp/` |
 | 7763 | `dbench label` | loopback | |
 | 7769 | benchmarker with a fixture | tests | example in `main.ts` |
 | 7800 | gallery | `--bind` | no login |

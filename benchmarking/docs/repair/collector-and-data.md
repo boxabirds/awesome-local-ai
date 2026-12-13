@@ -427,6 +427,9 @@ sqlite3 "file:$AN?mode=ro" "pragma integrity_check; select count(*) from analyti
 | 404 `{}` for one story | Query `stories` and `events` for the `rel` | Story not ingested, has no events, is a reference run, or the id was not percent-encoded |
 | 404 `{}` for everything | As above | Any database error is reported as 404 |
 | Benchmarker shows nothing, API fine | Its `--conversations-url` | Point it at the API |
+| MCP client cannot connect, API fine | `curl -s <api>/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}'` | 404: the collector predates the endpoint, upgrade it. 403: the client sent an `Origin` that does not name the host it called. 405: the client used GET; it must POST |
+| An MCP tool says it ran past its limit | The question | A `query_sql` scanning `events`, `calls` or `tools` without a `sk` filter; narrow it |
+| `run_summary` has no summary figures | `problems` in its answer | No `summary.md` in the lake's copy yet (the run is still going, or was not collected), or the summary predates the new-work line |
 
 ## Code missing for a story
 
