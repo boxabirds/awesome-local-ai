@@ -752,22 +752,22 @@
     "2,048; 4,096 with 48 GB or more [S `mtplx/generation.py:2709-2711`, 3.0.0]",
     "**Not decoded to memory.** Dense BF16/FP16 weights go to the accelerator as they are; 8-bit and 4-bit affine weights are dequantised in registers inside the accelerator kernel, tile by tile [S `mtplx/kernels/hc_prefill_nax.py:14-27`, 3.0.0; read for the hyper-connection kernel only]",
     {
-     "t": "its own Metal kernels calling Apple's `matmul2d` (the M5 GPU's Neural Accelerators) on 64x64, 128x64 and 32x64 tiles, with a non-accelerator fallback for M1 to M4; 14 kernel files carry the `nax` suffix, among them attention, MoE and 8-bit matmul [S `mtplx/kernels/*nax*.py`, 3.0.0; file names read, one file read]",
+     "t": "its own Metal kernels calling Apple's `matmul2d` (the M5 GPU's Neural Accelerators) on 64x64, 128x64 and 32x64 tiles, with a non-accelerator fallback for M1 to M4; 14 kernel files carry the `nax` suffix, among them attention, MoE and 8-bit matmul [S `mtplx/kernels/*nax*.py`, 3.0.0; file names read, one file read] Read further at 3.0.1 (14 Dec, the headers of the prefill kernels): routed experts sorted by expert and multiplied by MLX's sorted `gather_qmm` on the accelerator, with its own gate/up kernel that reads token rows in place through the sort's map instead of copying them [S `mtplx/moe_sorted_gather.py:1-30`, `mtplx/kernels/moe_sorted_gather_nax.py:21-45`]; a per-expert tile kernel that lets several 16-row groups share one dequantised weight tile, widens each simdgroup's output tile to 64 so one fragment load serves two products, and double-buffers dequantisation against the multiply, checked bit for bit against MLX's kernel at first use [S `mtplx/kernels/prefill_moe_tiles.py:21-75`]; its own accelerator attention for 256-wide heads, which MLX's accelerator attention does not cover [S/D `mtplx/kernels/prefill_attention_nax.py:1-30`]. Dense projections go through MLX's quantised matmul, which on an M5 runs MLX's accelerator kernel (64x64x64 tiles, 2x2 simdgroups, activations read from device memory into accelerator fragments, only weights staged) [S MLX 0.32.2 `backend/metal/kernels/quantized_nax.h:935-1065`; I for the routing from MTPLX's call]",
      "marks": [
       {
        "st": "pending",
-       "what": "13 of the 14 accelerator kernel files",
-       "basis": "File names read, one file read."
+       "what": "the bodies of the accelerator kernels",
+       "basis": "File names read at 3.0.0; module headers of six prefill kernels read at 3.0.1, not their bodies."
       }
      ]
     },
     {
-     "t": "a chunked parallel form on the accelerator exists [S file `mtplx/kernels/gdn_chunked_wy_nax.py`, 3.0.0; not read]",
+     "t": "~~a chunked parallel form on the accelerator exists [S file `mtplx/kernels/gdn_chunked_wy_nax.py`, 3.0.0; not read]~~ (read 14 Dec) chunked WY form, chunk 64, float32 state kept in threadgroup memory across chunks, two `matmul2d` kernels (a per-chunk precompute and a scan over chunks, one threadgroup per value head and 32-wide value tile), chunk factors stored in half with power-of-two scaling [S `mtplx/kernels/gdn_chunked_wy_nax.py:1-45`, 3.0.1, header read]",
      "marks": [
       {
        "st": "pending",
-       "what": "how the chunked accelerator kernel works",
-       "basis": "The file exists [S]; it was not read."
+       "what": "the kernel bodies",
+       "basis": "The module header was read [S]; the Metal source in it was not."
       }
      ]
     }
@@ -789,14 +789,33 @@
      "folded": "results of 12 Dec 2026, folded in on 12 Dec"
     },
     {
-     "t": "not yet read",
-     "st": "pending"
+     "t": "its release archive holds the engine as a binary and a compiled Metal library, no kernel source; the library names `prefill_gdn_scan` and `prefill_gdn_gate` kernels (with variants for 32 and 64 value heads and a bf16 state), MoE kernels `moe_gather_int8` and `moe_expert_int8_*`, dense `dense_linear_m64n128s4` and `m64n64s8` tiles, and integer-accumulating `matmul2d` cooperative tensors [S names in `engine/splash.metallib`, 1.8.0, read 14 Dec; I: an int8 multiply on the accelerator, from the names]",
+     "marks": [
+      {
+       "st": "pending",
+       "what": "how its GDN prefill and its int8 prefill work",
+       "basis": "Only names in the compiled library were read; the engine's source is not in the archive."
+      }
+     ]
     }
    ],
    "engines": [
     "splash"
    ],
    "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "qwen4-metal4",
+    "2,048 where the working set is 22 GiB or more, else 512 [S `src/models/qwen4/qwen4_load.mm:232-234`, `76923b3`]",
+    "4-bit affine weights dequantised into threadgroup memory inside each kernel, block by block, never written out [S `shaders/m4_matmul.metal:140-250`, `shaders/m4_moe.metal:82-200`]. MoE: router, top-8, a one-threadgroup bucket sort by expert, then work items of 64 rows of one expert (an expert's last 1 to 32 rows go to 32-row kernels), token rows read in place through the sort's map; from 512 rows the shared expert runs beside the router and the sort [S `src/models/qwen4/qwen4_moe.mm:1-15, 414-565`]",
+    "`matmul2d` (64x32 and 64x64 tiles, 4 simdgroups, 32-deep blocks double-buffered, both operands staged in threadgroup memory) for routed experts and hyper-connection mixers [S `shaders/m4_moe.metal`, `shaders/m4_hc.metal`]. **Dense projections (attention q/k/v/o, GDN input and output) do not reach the accelerator on a large Mac by default:** with its Tile288 weight cache on (default where the working set is 22 GiB or more) `encode_linear` takes the cache's `tfc_lin_t288_tiled` kernel, simdgroup 8x8, and returns before the `matmul2d` kernel [S `src/blocks/linear_exec.mm:355-411` ahead of `:462-464`; `qwen4_load.mm:384-423`; `shaders/tfc/tfc_linear.metal:2110-2135`]; its start log on the M5 Max showed that cache active, 363 entries [M 13 Dec]. Attention: simdgroup 8x8, 24 query rows a tile; dense causal only up to about 2,050 tokens of context, then 512 selected blocks of 4 tokens [S `qwen4_branches.mm:1125-1178`, `qwen4_qsa.hpp:4-6`, `qwen4_qsa.mm:249-251`]. One command buffer per two layers, one CPU wait per chunk [S `qwen4_forward.mm:165, 354-360`]",
+    "chunked WY form, chunk 64, float32 state, simdgroup 8x8 kernels (no `matmul2d` in `tfc_gdn.metal`); the z projection runs beside the recurrence [S `qwen4_branches.mm:693-698, 837-858`, `src/blocks/gdn_exec.mm:154-185`]"
+   ],
+   "engines": [
+    "qwen4metal4"
+   ],
+   "folded": "reading of 14 Dec 2026, folded in on 14 Dec"
   },
   {
    "cells": [
@@ -2993,6 +3012,14 @@
     "[D Splash 1.8.0 `docs/internals.md`; S `THIRD_PARTY_NOTICES`; M 12 Dec, one first start on an M5 Max: the Neural Engine path was off for this model, as the documents say for a mixture of experts (Appendix A.16)]"
    ],
    "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "qwen4-metal4",
+    "`matmul2d` at prefill for routed experts and hyper-connection mixers only. Its dense projections have a `matmul2d` kernel too, but with its Tile288 weight cache on (the default on a Mac with a working set of 22 GiB or more, and active in our runs) they take a simdgroup 8x8 kernel instead; attention and the GDN recurrence are simdgroup 8x8 kernels. By the model's shapes the dense projections are about 53 % of the weight multiply-adds per prompt token (1.28 of 2.44 billion; the hyper-connection mixers and the attention indexer left out) [I: from the model's configuration]",
+    "[S `76923b3`: `src/blocks/linear_exec.mm:355-464`, `src/models/qwen4/qwen4_load.mm:232-234, 384-423`, shader files counted for `matmul2d` and `simdgroup_*8x8`; M 13 Dec, its start log on an M5 Max: \"Tile288 dense cache ready (1.14 GiB mapped, 363 entries)\"]"
+   ],
+   "folded": "reading of 14 Dec 2026, folded in on 14 Dec"
   },
   {
    "cells": [

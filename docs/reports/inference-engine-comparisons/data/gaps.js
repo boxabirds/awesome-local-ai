@@ -240,7 +240,7 @@
    "cells": [
     "qwen4-metal4",
     {
-     "t": "the kernels; the Mixed-Q3 converter beyond its header and options; the drafting loop beyond the acceptance rule; its tests beyond their registration; mometal itself",
+     "t": "~~the kernels~~ the bodies of its GDN and attention kernels and its decode kernels (its prefill dispatch and main matmul loops read 14 Dec); a stage profile of one prefill chunk (`MOMETAL_QWEN4_PROFILE`), and a prefill with the Tile288 cache off (`MOMETAL_NO_TILE_CACHE=1`), neither run; the Mixed-Q3 converter beyond its header and options; the drafting loop beyond the acceptance rule; its tests beyond their registration and tolerances; mometal itself",
      "st": "pending"
     },
     {

@@ -369,7 +369,7 @@
     "`youssofal/MTPLX`",
     "`v3.0.0` (`18332ba9`)",
     {
-     "t": "3.0.0 3.0.1 (released 11 Dec) for the grid and the converter trial of 12 Dec.",
+     "t": "3.0.0 3.0.1 (released 11 Dec) for the grid and the converter trial of 12 Dec. Its installed 3.0.1 package read on 14 Dec: the prefill chunk constants of `generation.py`, `moe_sorted_gather.py`, and the module headers of `moe_sorted_gather_nax.py`, `prefill_moe_tiles.py`, `prefill_attention_nax.py`, `gdn_chunked_wy_nax.py`, `kv_int8_nax_attend.py`, `nax_q8_matmul.py`; with it MLX 0.32.2's `quantized_nax.h`",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     }
    ],
@@ -381,7 +381,7 @@
    "cells": [
     "Splash",
     "`incoai/splash`",
-    "`1.8.0` (`90755113`): README, `THIRD_PARTY_NOTICES`, parts of `docs/internals.md` and `docs/server.md`. Documents only",
+    "`1.8.0` (`90755113`): README, `THIRD_PARTY_NOTICES`, parts of `docs/internals.md` and `docs/server.md`. Documents only. Its release archive (14 Dec): the engine is a binary and a compiled Metal library with no kernel source; the Python server is source. Kernel names read from the compiled library",
     {
      "t": "1.8.0 from its release archive, with the previous release's draft (RadixArk DFlash2) [M 12 Dec]",
      "folded": "results of 12 Dec 2026, folded in on 12 Dec"
@@ -396,10 +396,10 @@
    "cells": [
     "qwen4-metal4",
     "`filliptm/qwen4-35b-a3b-metal-inference`",
-    "`76923b3` (11 Dec 2026; the repository has no releases and was created 12 Dec): README, `COMPARISON.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `metal4_engine/README.md`, `scripts/launch.py`; the request settings of `scripts/benchmark.py` and `scripts/eval_quality.py`; in the source, the option parser, the server's request lock, the context default, the drafter acceptance rule, where it writes, and how its shaders are built. Not read: the kernels",
+    "`76923b3` (11 Dec 2026; the repository has no releases and was created 12 Dec): README, `COMPARISON.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `metal4_engine/README.md`, `scripts/launch.py`; the request settings of `scripts/benchmark.py` and `scripts/eval_quality.py`; in the source, the option parser, the server's request lock, the context default, the drafter acceptance rule, where it writes, and how its shaders are built. ~~Not read: the kernels~~ On 14 Dec, the prefill path: `qwen4_forward.mm` (chunk loop, command buffers), `qwen4_moe.mm`, `qwen4_branches.mm` (GDN and attention), `qwen4_load.mm` (chunk size, Tile288 cache), `src/blocks/linear_exec.mm`, `gdn_exec.mm`, `attn_exec.mm`; the main loops of `m4_moe.metal` and `m4_matmul.metal`; the end of a request in `server.cpp` and `save_ram_snapshot`; the registration and tolerances of its parity tests. Not read: the bodies of the GDN and attention kernels, the decode kernels, the converter",
     {
-     "t": "not yet: a build, a first start and the grid on the M5 Max are queued [13 Dec]",
-     "st": "not-measured"
+     "t": "~~not yet: a build, a first start and the grid on the M5 Max are queued [13 Dec]~~ (superseded 13 Dec) build, tests, first start and the grid of three lines to a 1M window on the M5 Max [M 13 Dec, Appendix A.19, A.20]",
+     "folded": "results of 13 Dec 2026, folded in on 14 Dec"
     }
    ],
    "engines": [

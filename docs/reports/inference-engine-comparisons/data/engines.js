@@ -561,15 +561,14 @@
     "**qwen4-metal4**",
     "this one model on Apple silicon, as fast as the M5's matrix unit allows: its own Metal 4 kernels on a runtime taken from mometal [D README and `THIRD_PARTY_NOTICES.md` at `76923b3`]",
     "C++20, Objective-C++, Metal; Python for launching and for its weight converter [S]",
-    "Metal 4 `matmul2d` kernels on an M5, a Metal 3 fallback for M1 to M4 that its makers parity-tested but did not benchmark [D README]. Its Neural Engine prefill path is skipped on an M5 by default [S `src/core/runtime.mm:80-88`]. Shaders are compiled from source at first start when the Metal offline toolchain is absent [S `CMakeLists.txt:170-172`]",
+    "Metal 4 `matmul2d` kernels on an M5, a Metal 3 fallback for M1 to M4 that its makers parity-tested but did not benchmark [D README]. Its Neural Engine prefill path is skipped on an M5 by default [S `src/core/runtime.mm:80-88`]. Shaders are compiled from source at first start when the Metal offline toolchain is absent [S `CMakeLists.txt:170-172`]. At prefill only the routed experts and the hyper-connection mixers reach `matmul2d`: with its Tile288 weight cache on (default on large Macs) the dense projections take a simdgroup kernel, as do attention and the GDN recurrence [S `src/blocks/linear_exec.mm:355-464`, read 14 Dec; section 3, prefill]",
     "one request at a time: a single lock serialises every request's model access [S `src/server/server.cpp:1154`]. Its makers' \"4x concurrency\" figures are four requests queued through that one stream [I: from the lock]",
     "RadixArk's DFlash2 drafter (the drafting code adapted from mometal), a streak-adaptive draft length, prompt lookup on by default, and a 2-branch tree verify for greedy requests only. Greedy: a draft is kept only if it equals the target's argmax; sampled: rejection sampling against the drafter's own distribution [S `qwen4_spec.mm:793-990`, `sampler.cpp:686-832`]. Not bit-identical to the plain path: its own tree-verify parity test reports differences of 5e-5 to 1.9e-4 [D README]",
     "8-bit by default (`--kv-bits`), paged and grown as used up to a 1,048,576-token default window (`--max-seq`); radix KV cache and RAM snapshots from mometal; disk prefix cache only when a folder is given [S `qwen4.hpp:235-242`, `prefix_cache.hpp`]",
     "MIT, with mometal's MIT notice kept (the repository host reports no licence because of the added line [I])",
     {
-     "t": "documents and parts of the source read at `76923b3` on 13 Dec [S/D]; build, first start and grid on the M5 Max queued, nothing measured yet",
-     "st": "not-measured",
-     "note": "Queued behind a benchmark series on the same Mac; nothing has run."
+     "t": "~~documents and parts of the source read at `76923b3` on 13 Dec [S/D]; build, first start and grid on the M5 Max queued, nothing measured yet~~ (superseded 13 and 14 Dec) grid on the M5 Max to a 1M window measured [M 13 Dec, Appendix A.19, A.20]; documents, then the prefill kernels and their dispatch read at `76923b3` [S 13 and 14 Dec]",
+     "folded": "reading of 14 Dec 2026, folded in on 14 Dec"
     }
    ],
    "engines": [

@@ -1147,8 +1147,8 @@
    },
    {
     "e": "qwen4metal4",
-    "tag": "D",
-    "note": "double-buffered `matmul2d` prefill kernels for MoE, hyper-connections and dense projections, with a Metal 3 fallback [D README and notices at `76923b3`]; compiled at run time with Metal language 4.0 where no offline toolchain is installed [S `metal_ctx.mm`]; the kernels not read"
+    "tag": "S",
+    "note": "double-buffered `matmul2d` prefill kernels for MoE, hyper-connections and dense projections, with a Metal 3 fallback [D README and notices at `76923b3`]; compiled at run time with Metal language 4.0 where no offline toolchain is installed [S `metal_ctx.mm`]. Read 14 Dec: the MoE and hyper-connection kernels are used at prefill; the dense-projection kernel is not while its Tile288 weight cache is on, the default on large Macs, which routes dense projections to a simdgroup kernel first [S `src/blocks/linear_exec.mm:355-464`; M 13 Dec, its start log]"
    }
   ],
   "novelty": {
