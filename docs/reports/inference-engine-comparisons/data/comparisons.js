@@ -1569,7 +1569,7 @@
     },
     "only with `--persistent-cache`; off by default [D README]",
     {
-     "t": "32K, the window asked, at one caller (fills to 29K) [M 12 Dec, Appendix A.15]; not probed above. Its makers state up to 1,048,576 tokens \"when memory permits\" [D README], and its own plan said that would fit [M 12 Dec, its status]",
+     "t": "1,048,576 with one caller, every fill to 1,023,882 passed, next turn 0.29 s there, the whole KV in memory and nothing on the SSD [M 14 Dec, M5 Max 128 GB, Appendix A.20]; 128K with 2, 4 and 8 callers [M 14 Dec, A.21]. ~~32K, the window asked, at one caller (fills to 29K) [M 12 Dec, Appendix A.15]; not probed above.~~ (superseded by the grid of 14 Dec) Its makers state up to 1,048,576 tokens \"when memory permits\" [D README], and its own plan said that would fit [M 12 Dec, its status]",
      "folded": "results of 12 Dec 2026, folded in on 12 Dec"
     }
    ],

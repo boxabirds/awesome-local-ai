@@ -190,7 +190,7 @@
    "cells": [
     "One answer to a short prompt",
     {
-     "t": "**MTPLX**: 208 tok/s cool and empty. sushi and oMLX: 149 to 164 cool at an 8K fill, 108 to 120 sustained [M 9 to 10 Dec] MTPLX 3.0.1 in conversation, on the first grid of this engine: 110 to 136 tok/s writing and 4,300 to 5,200 reading at 8K to 127K fills [M 12 Dec, High Power mode; the other engines' power mode was not recorded]. splash 1.8.0, first start: 187 to 200 tok/s writing at 8K to 29K fills with one caller, and 369 to 375 on short code prompts, with the previous release's draft [M 12 Dec, High Power mode, Appendix A.15, A.16].",
+     "t": "**MTPLX**: 208 tok/s cool and empty. sushi and oMLX: 149 to 164 cool at an 8K fill, 108 to 120 sustained [M 9 to 10 Dec] MTPLX 3.0.1 in conversation, on the first grid of this engine: 110 to 136 tok/s writing and 4,300 to 5,200 reading at 8K to 127K fills [M 12 Dec, High Power mode; the other engines' power mode was not recorded]. splash 1.8.0, first start: 187 to 200 tok/s writing at 8K to 29K fills with one caller, and 369 to 375 on short code prompts, with the previous release's draft [M 12 Dec, High Power mode, Appendix A.15, A.16]. splash 1.8.0 with its own draft, one caller: 182 to 202 tok/s writing and 3,950 to 5,070 reading at 8K to 127K fills [M 14 Dec, High Power mode, A.19].",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     "different packs and prompt sizes; not one ranking"
@@ -200,7 +200,7 @@
    "cells": [
     "One answer over a large input",
     {
-     "t": "**sushi**: 2,285 tok/s reading at 1M, and the only Mac engine with a short next turn there (3.3 s) [M 10 Dec] MTPLX 3.0.1: 2,526 reading at a 504K fill and 2,343 at 565K in a 1M window, next turn 0.8 s [M 12 Dec].",
+     "t": "**sushi**: 2,285 tok/s reading at 1M, and the only Mac engine with a short next turn there (3.3 s) [M 10 Dec] MTPLX 3.0.1: 2,526 reading at a 504K fill and 2,343 at 565K in a 1M window, next turn 0.8 s [M 12 Dec]. splash 1.8.0: 2,562 reading at a 1,023,882 fill, 132 writing, next turn 0.29 s; qwen4-metal4: 1,766, 177, 0.21 [M 13 to 14 Dec, A.20].",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     "oMLX reaches 1M with a 552 s next turn"
@@ -210,7 +210,7 @@
    "cells": [
     "Long session",
     {
-     "t": "**TensorFold 1.4.2**: next turn 0.12 to 0.2 s, 105 to 111 tok/s sustained on the 4-bit file [M 10 Dec] MTPLX 3.0.1: next turn 0.15 to 0.38 s to 127K [M 12 Dec]. qwen4_fast's Metal build with the Metal prefix-cache patch: 0.37 to 0.46 s at 47K against 57 s without [M 12 Dec]. splash 1.8.0: next turn 0.05 s at 8K to 29K fills in a 32K window [M 12 Dec].",
+     "t": "**TensorFold 1.4.2**: next turn 0.12 to 0.2 s, 105 to 111 tok/s sustained on the 4-bit file [M 10 Dec] MTPLX 3.0.1: next turn 0.15 to 0.38 s to 127K [M 12 Dec]. qwen4_fast's Metal build with the Metal prefix-cache patch: 0.37 to 0.46 s at 47K against 57 s without [M 12 Dec]. splash 1.8.0: next turn 0.05 s at 8K to 29K fills in a 32K window [M 12 Dec]; 0.05 to 0.47 s at every fill to 1.02M with its own draft [M 14 Dec, A.20].",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
     {
@@ -222,7 +222,10 @@
   {
    "cells": [
     "Many short jobs",
-    "**sushi**: 296 at 8 callers; TensorFold 241; oMLX 226 [M 10 Dec]",
+    {
+     "t": "**sushi**: 296 at 8 callers; TensorFold 241; oMLX 226 [M 10 Dec] splash 1.8.0 with 8 lanes: 438 to 500 in total at 8 callers, 57 to 82 each, at 8K to 127K fills [M 14 Dec, High Power, thermal heavy, A.21].",
+     "folded": "results of 14 Dec 2026, folded in on 14 Dec"
+    },
     ""
    ]
   },
@@ -240,7 +243,7 @@
    "cells": [
     "Measured once, not yet swept",
     {
-     "t": "Splash 1.8.0: one first start, one caller, 32K window (Appendix A.15, A.16); more callers, longer windows and quality not yet run",
+     "t": "~~Splash 1.8.0: one first start, one caller, 32K window (Appendix A.15, A.16); more callers, longer windows and quality not yet run~~ Swept 14 Dec (A.19 to A.21). Splash 1.8.0 quality (a dbench series) not yet run",
      "st": "not-measured"
     },
     "it reads standard GGUF and MLX files; its makers' figures are for other models [D]"

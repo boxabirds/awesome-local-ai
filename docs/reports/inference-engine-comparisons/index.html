@@ -361,6 +361,10 @@
 <h3 id="a-20-m5-long-window">A.20 One caller, a 1M window on the M5 Max <span class="folded-tag">added 13 Dec</span></h3>
 <p>qwen4-metal4's three lines at every fill of a 1,048,576-token window, beside the two other Mac engines that have a one-caller row at that window. All three qwen4-metal4 lines passed every window from 8K to 1M (108 cells); MTPLX failed its last fill. Its reading stays near 2,400 tok/s to 138K and falls to about 1,750 at 1.02M; the others start near twice that and fall towards it, so the gap closes as the fill grows. Its next turn stays under a third of a second at every fill to 1.02M but one (0.51 s, plain line, 278K).</p>
 <div class="tbl" id="t-m-m5-long-window" data-table="m-m5-long-window"></div>
+<p>splash 1.8.0's grid of 14 Dec, with its own draft and with the former one, is in A.19 and A.20 beside the others: every window from 8K to 1M passed on both lines. <span class="folded-tag">added 14 Dec</span></p>
+<h3 id="a-21-m5-callers">A.21 Several callers on the M5 Max <span class="folded-tag">added 14 Dec</span></h3>
+<p>splash 1.8.0 answers up to eight requests together. With eight callers it wrote about 440 to 500 tok/s in total at every window and fill measured, against 180 to 200 for one caller, while each caller got 57 to 82; reading in total stays near one caller's. The other Mac engines' several-caller rows are older and differ in file, drafter and power mode (section 6: sushi 296 at eight callers, TensorFold 241, oMLX 226).</p>
+<div class="tbl" id="t-m-m5-callers" data-table="m-m5-callers"></div>
 <p>The dbench quality series are in section 6A, not here: they have their own data file.</p>
 </section>
 <section id="changelog">

@@ -2498,30 +2498,38 @@
   },
   {
    "cells": [
-    "splash 1.8.0, mlx-community 4-bit, RadixArk's DFlash2 (the previous release's draft)",
+    "~~splash 1.8.0, mlx-community 4-bit, RadixArk's DFlash2 (the previous release's draft)~~ superseded 14 Dec by the two rows below: the first start's 32K window left the 127K cell unmeasured, and the draft was borrowed",
     "12 Dec; High Power mode; not slowed",
-    {
-     "t": "5,432 / 4,470 at 29.4K / not measured",
-     "marks": [
-      {
-       "st": "not-measured",
-       "what": "the 127K fill",
-       "basis": "Its first start ran a 32K window only."
-      }
-     ]
-    },
-    {
-     "t": "202 / 189 at 29.4K / not measured",
-     "marks": [
-      {
-       "st": "not-measured",
-       "what": "the 127K fill",
-       "basis": "Its first start ran a 32K window only."
-      }
-     ]
-    },
-    "0.05 / 0.05 s at 29.4K / not measured",
-    "a 32K window, so 29.4K stands for 33.7K; the same file and drafter file as qwen4-metal4's default line"
+    "~~5,432 / 4,470 at 29.4K / not measured~~",
+    "~~202 / 189 at 29.4K / not measured~~",
+    "~~0.05 / 0.05 s at 29.4K / not measured~~",
+    "a 32K window, so 29.4K stands for 33.7K. Kept for its date: the grid of 14 Dec measured 5,454 / 187 at 8.3K and 4,506 at 29.4K in a 32K window with 1.8.0's own draft, so its own draft did not change these cells"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai, a long-context fine-tune of RadixArk's; 1.8.0's default), 4 lanes",
+    "14 Dec; High Power mode; no thermal warning recorded",
+    "5,066 / 4,364 / 3,953",
+    "202 / 183 / 182",
+    "0.05 / 0.06 / 0.10 s",
+    "the same weight file as qwen4-metal4's default line and oMLX. Reads about as fast as MTPLX and writes about as fast as qwen4-metal4's drafter line in these cells; the draft accepted 36 % of what it drafted in this configuration (its own status page)"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, RadixArk's DFlash2 (its default until 1.8.0), 4 lanes",
+    "14 Dec; High Power mode; thermal moderate in every cell (run after the several-caller line)",
+    "4,063 / 4,179 / 3,890",
+    "171 / 178 / 171",
+    "0.05 / 0.05 / 0.07 s",
+    "the same draft file as qwen4-metal4's default line. Writing 4 to 15 % below its own draft's row, but this row ran warmer and its reading is lower too (a draft does not change reading), so the gap is not shown to be the draft; draft acceptance 35 % against 36 %"
    ],
    "engines": [
     "splash"
@@ -2639,6 +2647,178 @@
    ],
    "engines": [
     "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 4 lanes",
+    "14 Dec; High Power; thermal heavy in every cell",
+    "5,426 / 198 / 0.05",
+    "4,724 / 157 / 0.06",
+    "3,865 / 180 / 0.06",
+    "3,740 / 157 / 0.07",
+    "3,572 / 179 / 0.12",
+    "3,338 / 160 / 0.14",
+    "2,983 / 149 / 0.47",
+    "2,562 / 132 / 0.29",
+    "every fill and every window from 8K to 1M passed, 36 cells. At 1M its status page showed the whole KV in memory, nothing on the SSD. Against qwen4-metal4's drafter line at 1.02M: reads 45 % faster, writes 25 % slower, both with a sub-second next turn. Draft acceptance 33 % in this configuration"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, RadixArk's DFlash2 (its default until 1.8.0), 4 lanes",
+    "14 Dec; High Power; thermal heavy in every cell",
+    "3,924 / 177 / 0.05",
+    "4,008 / 178 / 0.06",
+    "3,943 / 174 / 0.06",
+    "3,817 / 154 / 0.07",
+    "3,674 / 156 / 0.11",
+    "3,422 / 159 / 0.10",
+    "3,013 / 154 / 0.27",
+    "2,560 / 134 / 0.43",
+    "every fill and window passed, 36 cells. Level with its own draft from 138K to 1.02M, both heavy; at the short fills the two lines differ in reading as much as in writing, so that difference is heat, not the draft"
+   ],
+   "engines": [
+    "splash"
+   ]
+  }
+ ]
+};
+  IEC.data.tables["m-m5-callers"] = {
+ "id": "m-m5-callers",
+ "title": "A.21 Several callers on the M5 Max (128 GB): splash 1.8.0 with 8 lanes",
+ "columns": [
+  "Engine, version, file, drafter",
+  "Callers, window, fills",
+  "Read tok/s, all callers",
+  "Write tok/s, all callers",
+  "Write tok/s per caller",
+  "Next turn s"
+ ],
+ "engineCol": 0,
+ "evidence": {
+  "tag": "M",
+  "note": "14 Dec 2026, macOS High Power mode, thermal heavy in every cell; the grid's conditions (head of Appendix A): one sample per cell, thinking off, prose at temperature 1; `--max-concurrent-requests 8` (its default is 4) so that 8 callers are all answered together. Each caller has its own conversation at the fill. Draft acceptance 45 to 46 % in these configurations (its own status page), against 29 to 36 % with one caller"
+ },
+ "rows": [
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "2 callers, 32K window, fills 8.3K / 16.7K / 29.4K",
+    "4,204 / 4,072 / 3,981",
+    "258 / 280 / 275",
+    "140 / 144 / 142",
+    "0.05 / 0.05 / 0.06"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "4 callers, 32K window, fills 8.3K / 16.7K / 29.4K",
+    "4,235 / 4,119 / 4,010",
+    "392 / 334 / 379",
+    "106 / 116 / 102",
+    "0.06 / 0.06 / 0.06"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "8 callers, 32K window, fills 8.3K / 16.7K / 29.4K",
+    "4,255 / 4,110 / 3,995",
+    "500 / 399 / 464",
+    "65 / 82 / 80",
+    "0.05 / 0.05 / 0.06"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "2 callers, 64K window, fills 8.3K / 16.7K / 33.7K / 64.2K",
+    "4,443 / 4,069 / 3,978 / 3,863",
+    "258 / 244 / 260 / 160",
+    "139 / 130 / 140 / 146",
+    "0.05 / 0.06 / 0.06 / 0.07"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "4 callers, 64K window, fills 8.3K / 16.7K / 33.7K / 64.2K",
+    "4,228 / 4,135 / 3,993 / 3,834",
+    "379 / 309 / 340 / 336",
+    "108 / 108 / 118 / 95",
+    "0.05 / 0.06 / 0.06 / 0.07"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "8 callers, 64K window, fills 8.3K / 16.7K / 33.7K / 64.2K",
+    "4,231 / 4,090 / 3,950 / 3,821",
+    "495 / 459 / 471 / 413",
+    "67 / 79 / 64 / 63",
+    "0.05 / 0.06 / 0.06 / 0.07"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "2 callers, 128K window, fills 8.3K / 16.7K / 33.7K / 68.6K / 127K",
+    "4,120 / 4,074 / 3,963 / 3,855 / 3,713",
+    "279 / 268 / 258 / 176 / 269",
+    "144 / 140 / 133 / 197 / 138",
+    "0.05 / 0.05 / 0.13 / 0.07 / 0.13"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "4 callers, 128K window, fills 8.3K / 16.7K / 33.7K / 68.6K / 127K",
+    "4,254 / 4,118 / 3,990 / 3,828 / 3,672",
+    "401 / 392 / 317 / 391 / 304",
+    "106 / 107 / 114 / 102 / 119",
+    "0.06 / 0.06 / 0.06 / 0.08 / 0.11"
+   ],
+   "engines": [
+    "splash"
+   ]
+  },
+  {
+   "cells": [
+    "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 8 lanes",
+    "8 callers, 128K window, fills 8.3K / 16.7K / 33.7K / 68.6K / 127K",
+    "4,254 / 4,114 / 3,976 / 3,829 / 3,681",
+    "474 / 462 / 460 / 445 / 438",
+    "63 / 76 / 70 / 68 / 57",
+    "0.05 / 0.05 / 0.06 / 0.08 / 0.12"
+   ],
+   "engines": [
+    "splash"
    ]
   }
  ]
