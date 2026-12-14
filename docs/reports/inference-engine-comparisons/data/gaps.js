@@ -220,7 +220,7 @@
    "cells": [
     "Splash",
     {
-     "t": "all source; prefill chunking; an agreement measure for this model",
+     "t": "~~all source; prefill chunking~~ (prefill path read 14 Dec) the kernel bodies beyond the int8 tile; its scheduler and command commits; an agreement measure for this model",
      "st": "pending",
      "folded": "results of 12 Dec 2026, folded in on 12 Dec"
     },

@@ -1142,8 +1142,8 @@
    },
    {
     "e": "splash",
-    "tag": "D",
-    "note": "`docs/internals.md`; run once on 12 Dec (Appendix A.16), the kernels not inspected"
+    "tag": "S",
+    "note": "`docs/internals.md`; run once on 12 Dec (Appendix A.16). Source read 14 Dec at `9075511`: all prefill products on `matmul2d`, with an int8 x int8 tile for dense and expert projections above 64 rows [S `kernels/common/gguf_prefill_int8_tile.h:58-66`]"
    },
    {
     "e": "qwen4metal4",

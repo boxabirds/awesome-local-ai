@@ -381,7 +381,7 @@
    "cells": [
     "Splash",
     "`incoai/splash`",
-    "`1.8.0` (`90755113`): README, `THIRD_PARTY_NOTICES`, parts of `docs/internals.md` and `docs/server.md`. Documents only. Its release archive (14 Dec): the engine is a binary and a compiled Metal library with no kernel source; the Python server is source. Kernel names read from the compiled library",
+    "`1.8.0` (`90755113`): README, `THIRD_PARTY_NOTICES`, parts of `docs/internals.md` and `docs/server.md`. Documents only. ~~Its release archive (14 Dec): the engine is a binary and a compiled Metal library with no kernel source; the Python server is source. Kernel names read from the compiled library~~ (corrected 14 Dec: the repository holds the engine's source under Apache-2.0; the release archive alone does not) Source read at `9075511` on 14 Dec: the prefill row constants (`runtime/metal/abi/ExecutionGeometry.h`, `runtime/model/RuntimeArenas.hpp`), the int8 prefill tile and quantiser, the expert int8 passes, the bf16 staged tile's header, the dense attention and GDN prefill kernels' headers, the MoE int8 threshold, and `docs/internals.md` \"Int8-activation prefill\"",
     {
      "t": "1.8.0 from its release archive, with the previous release's draft (RadixArk DFlash2) [M 12 Dec]",
      "folded": "results of 12 Dec 2026, folded in on 12 Dec"

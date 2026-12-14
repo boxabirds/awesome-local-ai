@@ -780,23 +780,17 @@
    "cells": [
     "Splash",
     {
-     "t": "not yet read",
-     "st": "pending"
+     "t": "2,048 [S `runtime/metal/abi/ExecutionGeometry.h:48`, `runtime/model/RuntimeArenas.hpp:41`, `9075511` = 1.8.0]; one chunk a command for a resident mixture of experts, four for streamed experts or KV [S `RuntimeArenas.hpp:50, 138-143`]",
+     "folded": "source read 14 Dec 2026"
     },
-    "weights dequantised once per threadgroup into a staged buffer [D `docs/internals.md`, \"GGUF tiles\"; the same design is described in tqLLM's `NOTICE`]",
+    "weights dequantised once per threadgroup into a staged buffer [D `docs/internals.md`, \"GGUF tiles\"; the same design is described in tqLLM's `NOTICE`] Read in source 14 Dec: the bf16 tiles dequantise each K step into a half stage and run `matmul2d` on it [S `runtime/metal/kernels/common/gguf_staged_tile.h:11-25`]. **On an M5, prefill chunks above 64 rows are not dequantised at all:** activations are rounded to int8 per row and 64-input group, the weights' 4-bit codes go straight into int8 `matmul2d` fragments with int32 sums, and each group's affine scale and zero are folded in once in fp32 [S `kernels/prefill/gguf_prefill_int8.metal:1-24, 45-60`, `kernels/common/gguf_prefill_int8_tile.h:20, 58-66, 101-107`]; the experts take the same tile once a chunk's routes average six or more an expert, 192 rows at 8 of 256 experts [S `kernels/shared/moe_int8.metal:1-12`, `runtime/ops/KernelSelection.hpp:110`]. Its makers: the int8 tile 1.13 to 2.4 times faster than the bf16 tile, the expert passes 9 % less time per 2,048-row chunk on an M5 Max, time to the first token 12 to 13 % lower on an M5 Pro and next-token KL 2.3e-3 against bf16 prefill (most likely token unchanged at all 24 prefixes), both for Qwen3.6-35B-A3B MLX 4-bit, a model of this one's expert shape, not this model; off with `--activations bf16` [D `docs/internals.md:1471-1575`]",
     {
-     "t": "`matmul2d` on the GPU's accelerator; an int8-activation path whose schedule is adapted from an oMLX kernel [D `docs/internals.md`; S `THIRD_PARTY_NOTICES`] For this model the Neural Engine does not read prompts: its status reports that path off, \"the target's FFN layers are not all dense\" [M 12 Dec, M5 Max, Appendix A.16]; its documents split prefill onto the Neural Engine for dense FFNs only [D `docs/internals.md`, \"Neural Engine prefill\"].",
-     "folded": "results of 12 Dec 2026, folded in on 12 Dec"
+     "t": "`matmul2d` on the GPU's accelerator; an int8-activation path whose schedule is adapted from an oMLX kernel [D `docs/internals.md`; S `THIRD_PARTY_NOTICES`] For this model the Neural Engine does not read prompts: its status reports that path off, \"the target's FFN layers are not all dense\" [M 12 Dec, M5 Max, Appendix A.16]; its documents split prefill onto the Neural Engine for dense FFNs only [D `docs/internals.md`, \"Neural Engine prefill\"]. Read in source 14 Dec: every prefill product is on `matmul2d`: dense and expert projections (bf16 staged tiles, or the int8 tile above 64 rows) and attention, 32 query rows a threadgroup over 128-key tiles with one fp32 output tensor live [S `kernels/common/gguf_staged_tile.h:11-25`, `kernels/shared/dense_attention.metal:1-18`]; no prefill kernel uses `simdgroup` 8x8 matrices (counted over `runtime/metal/kernels`).",
+     "folded": "results of 12 Dec 2026, folded in on 12 Dec; source read 14 Dec 2026"
     },
     {
-     "t": "its release archive holds the engine as a binary and a compiled Metal library, no kernel source; the library names `prefill_gdn_scan` and `prefill_gdn_gate` kernels (with variants for 32 and 64 value heads and a bf16 state), MoE kernels `moe_gather_int8` and `moe_expert_int8_*`, dense `dense_linear_m64n128s4` and `m64n64s8` tiles, and integer-accumulating `matmul2d` cooperative tensors [S names in `engine/splash.metallib`, 1.8.0, read 14 Dec; I: an int8 multiply on the accelerator, from the names]",
-     "marks": [
-      {
-       "st": "pending",
-       "what": "how its GDN prefill and its int8 prefill work",
-       "basis": "Only names in the compiled library were read; the engine's source is not in the archive."
-      }
-     ]
+     "t": "~~its release archive holds the engine as a binary and a compiled Metal library, no kernel source; the library names `prefill_gdn_scan` [...] [S names in `engine/splash.metallib`, 1.8.0, read 14 Dec; I: an int8 multiply on the accelerator, from the names]~~ (corrected 14 Dec: the engine's source is public in its repository under Apache-2.0; only the release archive lacks it, and the first reading wrongly took the archive for the whole) **Not chunked:** one threadgroup carries 16 rows of a value head's 128x128 state through the whole chunk in fp32, token by token, with blocks of 16 tokens of q, k, v, decay and beta staged in threadgroup memory while the next block is prefetched; no `matmul2d` [S `runtime/metal/kernels/prefill/gdn.metal:6-19`, `runtime/metal/abi/ExecutionGeometry.h:82`, `9075511`]",
+     "folded": "source read 14 Dec 2026"
     }
    ],
    "engines": [
@@ -3009,9 +3003,9 @@
    "cells": [
     "Splash",
     "dequantises weights into threadgroup memory for `matmul2d`; an int8 path feeds `matmul2d` fragments, on a schedule adapted from an oMLX kernel. Also the only engine here that documents reading prompts on the Neural Engine, through a private framework and for dense models",
-    "[D Splash 1.8.0 `docs/internals.md`; S `THIRD_PARTY_NOTICES`; M 12 Dec, one first start on an M5 Max: the Neural Engine path was off for this model, as the documents say for a mixture of experts (Appendix A.16)]"
+    "[D Splash 1.8.0 `docs/internals.md`; S `THIRD_PARTY_NOTICES`; M 12 Dec, one first start on an M5 Max: the Neural Engine path was off for this model, as the documents say for a mixture of experts (Appendix A.16)] Source read 14 Dec at `9075511`: on an M5 every prefill product, dense, expert and attention, is a `matmul2d` kernel, and above 64 rows dense and expert projections run int8 x int8 with int32 sums, the 4-bit weight codes fed in undecoded [S `kernels/common/gguf_prefill_int8_tile.h:58-66, 101-107`]"
    ],
-   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+   "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec; source read 14 Dec 2026"
   },
   {
    "cells": [
