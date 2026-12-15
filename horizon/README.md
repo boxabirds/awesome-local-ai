@@ -125,6 +125,7 @@ At each review, re-read every note that is not adopted or eliminated: follow its
 | [Self-hosted Bitwarden for agent credentials](bitwarden-agent-credentials.md) | open question | CPU-only server | credentials injected into an agent's action with approval; vendor's description from search results only |
 | [Langfuse](langfuse.md) | open question | CPU-only server | self-hosted tracing for agents outside the harness; MIT core; telemetry on by default; resource needs unchecked |
 | [Déjà View (DVLT)](dvlt.md) | open question | RTX 4090, RTX 3090 | NVIDIA's 117M-parameter 3D reconstruction from images; research-only weights; no task for it here yet |
+| [metal-virtio](metal-virtio.md) | open question | M5 Max (macOS 27) | Metal GPU compute in Linux arm64 VMs, containers and k8s pods on Apple silicon via a virtio-gpu device; author's figures 95 to 97 % of native for llama.cpp and Qwen4-35B-A3B; prototype, README only |
 | [SelfForge-35B](selfforge-35b.md) | candidate | RTX cards (llama.cpp), Sparks, M5 Max | self-improving LoRA fine-tune of Qwen4-35B-A3B (gen-3.2), Apache-2.0; author's CUDA-kernel benchmark 189/240 vs base 174/240; no agentic result; card only |
 | [mosshi](mosshi.md) | open question | every machine on the tailnet | ssh replacement for agent sessions: UDP over Tailscale, resumes after laptop sleep or reboot, exactly-once delivery proved in Lean 4; two days old; README only |
 | [Qwen oQ6E](qwen-oq6e.md) | on the horizon | not established | owner-reported 13 Dec; nothing checked beyond the name |
