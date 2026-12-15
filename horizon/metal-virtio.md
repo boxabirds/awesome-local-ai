@@ -29,17 +29,17 @@ prototype: wire format, tools and patches will change, and it is not part of app
 
 ## Why it matters here
 
-- **Nomad and the Mac.** Our rule is that every workload is a Nomad job, but quintus runs its engines natively (MTPLX,
+- **Nomad and the Mac.** Our rule is that every workload is a Nomad job, but our M5 Max runs its engines natively (MTPLX,
   splash, qwen4-metal4) outside any container, and Nomad on macOS has no GPU isolation. If Linux engine images could use
-  the Mac's GPU from a container, quintus could take GPU jobs the same way the NVIDIA nodes do: images from our registry,
+  the Mac's GPU from a container, the Mac could take GPU jobs the same way the NVIDIA nodes do: images from our registry,
   one driver, holds by Nomad. That is the gap this could close.
 - **Mac-native engines are not covered.** MTPLX, splash and qwen4-metal4 are macOS programs; this helps only engines with
   a Linux arm64 Metal path (llama.cpp, MLX, TensorFold as listed). Our fastest Mac engines would stay native.
-- **Fits:** quintus (M5 Max 128 GB) runs macOS 27.2.1 (read 15 Dec 2026), the same as the author's tested machine.
+- **Fits:** our M5 Max (128 GB) runs macOS 27.2.1 (read 15 Dec 2026), the same as the author's tested machine.
 
 ## Checks before a trial
 
-1. Build the patched apple/container 1.7.1 and the guest kernel on a Mac other than quintus first, or on quintus only in a
+1. Build the patched apple/container 1.7.1 and the guest kernel on a spare Mac first, or on the benchmark Mac only in a
    pause between dbench runs: it replaces the user's container services while it runs.
 2. llama.cpp on Qwen4-35B-A3B UD-IQ4_XS in a container against native on the same Mac: our grid at 8K / 34K / 128K,
    prefill and decode, one caller.
