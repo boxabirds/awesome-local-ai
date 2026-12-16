@@ -1,0 +1,13 @@
+# name|ctx|max_batch|prefill_chunk|need_mib|basis|summary
+#
+# ctx            the context window (--max-ctx)
+# max_batch      how many requests the engine serves at once (--max-batch)
+# prefill_chunk  tokens read per step (--prefill-chunk; 8192 in the makers' V8 script)
+#
+# need_mib is the drop in MemAvailable (/proc/meminfo) between before the
+# start and the server answering, on a DGX Spark doing nothing else, with the
+# weight files' cached pages released (the launcher does it). basis:
+# MEASURED-<date> = read that way, started by this launcher; MAKERS-SCRIPT =
+# read with the makers' own start script (window 1M, 8 streams).
+coding|131072|1|8192|62212|MEASURED-2026-12-16|default; 128k window, one stream
+full|1048576|8|8192|67399|MAKERS-SCRIPT-2026-12-16|the makers' own start script's window and streams

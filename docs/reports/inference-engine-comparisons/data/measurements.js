@@ -878,6 +878,21 @@
   },
   {
    "cells": [
+    "Aldrise 8.1.0 (`f48d9e3`), RadixArk NVFP4 checkpoint + its makers' V8 files (osaq295 experts)",
+    "makers' start script: window 1M, batch 8, KV fp8, 12 experts in thinking; thinking off for the grid",
+    "13,230 / 14,340 / 14,980 / 11,610",
+    "140 / 134 / 122 / 75",
+    "0.04 s / 0.05 s / 0.11 s",
+    "140 / not run / 202 / 221 (8K fill, 1M window)",
+    "1M with one caller. 4 callers passed at 138K each and failed at 262K each, 8 passed at 34K and failed at 131K each: both where the callers together reach the 1M window; the failed streams carried no text and no error",
+    "16 Dec"
+   ],
+   "engines": [
+    "aldrise"
+   ]
+  },
+  {
+   "cells": [
     "Magnitude 0.3.22, its NVFP4 pack (first requests by hand, 11 Dec)",
     {
      "t": "makers' defaults Observed at first start: everything was resident and nothing was streamed in 128 GB, so its low-resource design was not exercised; it tuned kernels against a time box and persisted them; it ran background measurement jobs; it compacts context at 90 % of the window; it checks for updates online; thinking defaults to high [M 11 Dec, observed].",

@@ -1,0 +1,28 @@
+READ THIS FIRST -- THIS IS NOT THE UNMODIFIED MODEL
+  ALDRISE Engine V8.1 (tag v8.1.0) serves Qwen4-35B-A3B from RadixArk's
+  NVFP4 checkpoint plus its makers' own "sidecar" files, with its makers'
+  default settings. A score from this install carries all of this:
+
+  * THE WEIGHTS: the NVFP4 checkpoint, with the routed experts served from
+    the makers' re-encoded files (the osaq295 pair), a 4-bit per-layer token
+    table, 8-bit dense layers, and four drafting models.
+  * MORE EXPERTS INSIDE THINKING: thinking tokens go to 12 experts per
+    layer, answers to the model's 8 (MOE_DECODE_TOPK=12, their default).
+  * THE ENGINE ENDS THINKING ITSELF at half of a reply's token limit, and on
+    a loop it detects (at most twice a reply). Its fixed 12,288-token cap is
+    off in their settings.
+  * SAMPLING IS THE MODEL'S OWN when a request names none: temperature 1.0,
+    top_p 0.95, top_k 20.
+
+  This install gives a request that names no reasoning effort the level
+  REASONING_EFFORT (default low); the model's own is high.
+
+  ONE STREAM KEEPS ONE CONVERSATION: served with one stream (this
+  install's default), the engine reuses only the most recent request's
+  prompt. A request from another conversation in between (another level of
+  effort, another client) makes the next turn read its whole prompt again
+  (measured on one DGX Spark, 2026-12-16: 0 of 5,400 tokens reused after
+  such a request, 5,364 of 5,415 without one).
+
+  NOT MEASURED by this repo: any setting other than the makers' defaults
+  (KV_DTYPE=bf16, MOE_DECODE_TOPK=8, other expert files).

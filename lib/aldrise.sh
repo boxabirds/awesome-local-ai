@@ -127,6 +127,8 @@ backend_manifest_extra() {
            ALDRISE_ENGINE_ARGS ALDRISE_BATCH_STATE_ARGS ALDRISE_BATCH_STATE_MIN ALDRISE_HTTP_ARGS \
            ALDRISE_CPU_MATCH ALDRISE_CPUSET ALDRISE_SNAPSHOTS_DEFAULT ALDRISE_TRIM_CUT_THINKING_DEFAULT ALDRISE_CUT_THINKING_NOTE_DEFAULT \
            ALDRISE_ENGINE_START_TIMEOUT_S \
+           ALDRISE_BASE_WEIGHTS_REL ALDRISE_BASE_WEIGHT_FILES ALDRISE_BASE_MOUNT ALDRISE_TOKENIZER_DIR \
+           ALDRISE_HTTP_GPU ALDRISE_HTTP_ENV ALDRISE_DOCKER_EXTRA ALDRISE_CACHE_SEED_FILES ALDRISE_EVICT_WEIGHTS_AT_START \
            ALDRISE_SHIM_REL ALDRISE_SHIM_SHA256 ACCEL_ARCHS_VERIFIED; do
     printf '%s=%q\n' "$v" "${!v:-}"
   done
@@ -309,12 +311,12 @@ aldrise_sha() {
 #      resumes partial ones), then each listed file must have its listed size
 #      and sha256; only then is the marker written
 
-_aldrise_records() {
+_aldrise_records() { # [list, default ALDRISE_MODEL_FILES]
   local line
   while IFS= read -r line; do
     line="${line//[[:space:]]/}"
     [[ -n "$line" ]] && printf '%s\n' "$line"
-  done <<< "$ALDRISE_MODEL_FILES"
+  done <<< "${1-$ALDRISE_MODEL_FILES}"
   return 0
 }
 
@@ -322,22 +324,22 @@ _aldrise_file_bytes() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
 
 # Every listed file is in <dir> at its listed size. Prints what is not and
 # returns 1, or returns 0 with nothing printed.
-_aldrise_sizes_match() {
-  local dir="$1" path bytes sha bad=""
+_aldrise_sizes_match() { # dir [list]
+  local dir="$1" list="${2-$ALDRISE_MODEL_FILES}" path bytes sha bad=""
   while IFS='|' read -r path bytes sha; do
     if [[ ! -f "${dir}/${path}" ]]; then bad+="${bad:+, }${path} (absent)"
     elif [[ "$(_aldrise_file_bytes "${dir}/${path}")" != "$bytes" ]]; then bad+="${bad:+, }${path} (not ${bytes} bytes)"
     fi
-  done < <(_aldrise_records)
+  done < <(_aldrise_records "$list")
   [[ -z "$bad" ]] || { printf '%s' "$bad"; return 1; }
 }
 
 # Refuse before a download that cannot fit, counting what is already there.
-_aldrise_require_disk() {
-  local dir="$1" path bytes sha need_kb=0 have_kb free_kb
+_aldrise_require_disk() { # dir [list]
+  local dir="$1" list="${2-$ALDRISE_MODEL_FILES}" path bytes sha need_kb=0 have_kb free_kb
   while IFS='|' read -r path bytes sha; do
     need_kb=$(( need_kb + bytes / ALDRISE_BYTES_PER_KB + 1 ))
-  done < <(_aldrise_records)
+  done < <(_aldrise_records "$list")
   have_kb="$(du -sk "$dir" 2>/dev/null | cut -f1)"; have_kb="${have_kb:-0}"
   free_kb="$(df -k "$dir" 2>/dev/null | awk 'NR==2 {print $4}')"; free_kb="${free_kb:-0}"
   (( free_kb + have_kb >= need_kb )) || err \
@@ -389,6 +391,8 @@ backend_fetch_model() {
     ALDRISE_WEIGHTS_WHERE="this backend's cache (ALDRISE_MODEL_CACHE)"
   fi
 
+  _aldrise_fetch_base
+
   MODEL_ARTIFACT="$dir"
   # For the run records only (identity.py finds the folder under
   # $HOME/<MODEL_SUBDIR>/<MODEL_FILE>). The launcher looks in the two places
@@ -403,6 +407,45 @@ backend_fetch_model() {
   fi
   MODEL_CACHE_ENV_VAR=""
   MMPROJ=""; MTP_HEAD=""
+}
+
+# A second, separate set of weights (V8 and later): the base checkpoint the
+# engine's own files sit beside (ALDRISE_BASE_MODEL_REPO, _REVISION, _FILES,
+# in the same path|bytes|sha256 form). Looked for and fetched as the first set
+# is, in the same two places; the launcher mounts it read-only at
+# ALDRISE_BASE_MOUNT. A combination without it changes nothing.
+ALDRISE_BASE_WEIGHTS_REL=""
+ALDRISE_BASE_WEIGHT_FILES=""
+_aldrise_fetch_base() {
+  [[ -n "${ALDRISE_BASE_MODEL_REPO:-}" ]] || return 0
+  local repo="$ALDRISE_BASE_MODEL_REPO" rev="${ALDRISE_BASE_MODEL_REVISION:-}" list="${ALDRISE_BASE_MODEL_FILES:-}"
+  [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || err "ALDRISE_BASE_MODEL_REVISION must be a full commit, got: ${rev}"
+  [[ -n "$list" ]] || err "ALDRISE_BASE_MODEL_FILES is empty: the base checkpoint's files must be listed."
+  ALDRISE_BASE_WEIGHTS_REL="${repo}@${rev:0:$ALDRISE_SHORT_REV_LEN}"
+  ALDRISE_BASE_WEIGHT_FILES="$(_aldrise_records "$list" | cut -d'|' -f1 | tr '\n' ' ' | sed 's/ $//')"
+  info "Ensuring the base checkpoint (${repo} @ ${rev:0:8})..."
+  local models_dir="${ALDRISE_MODELS_DIR:-${HOME}/${ALDRISE_MODELS_DIR_REL}}"
+  local cache="${ALDRISE_MODEL_CACHE:-${HOME}/${ALDRISE_MODEL_CACHE_REL}}"
+  local found="${models_dir}/${ALDRISE_BASE_WEIGHTS_REL}" dir="${cache}/${ALDRISE_BASE_WEIGHTS_REL}" gap
+  if _aldrise_sizes_match "$found" "$list" >/dev/null; then
+    ok "Found in ${found} at the listed sizes -- using them there, nothing downloaded."
+    return 0
+  fi
+  mkdir -p "$dir"
+  if _aldrise_sizes_match "$dir" "$list" >/dev/null && [[ -f "$dir/.aldrise-verified" ]]; then
+    ok "Already downloaded and verified at this revision: ${ALDRISE_BASE_WEIGHTS_REL}"
+    return 0
+  fi
+  _aldrise_require_disk "$dir" "$list"
+  ensure_hf
+  hf download "$repo" --revision "$rev" --local-dir "$dir" || err "Download failed for ${repo}@${rev}. Re-run to resume."
+  gap="$(_aldrise_sizes_match "$dir" "$list")" || err "${repo} downloaded but is not as listed: ${gap}. Re-run to resume."
+  local path bytes sha
+  while IFS='|' read -r path bytes sha; do
+    [[ "$(_aldrise_sha256 "$dir/$path")" == "$sha" ]] || err "${dir}/${path} does not have its listed sha256."
+  done < <(_aldrise_records "$list")
+  : > "$dir/.aldrise-verified"
+  ok "Downloaded and verified: ${ALDRISE_BASE_WEIGHTS_REL}"
 }
 
 # ---- serving --------------------------------------------------------------

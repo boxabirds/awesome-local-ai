@@ -557,4 +557,67 @@ assert_fails "the snapshots written during that start are gone" test -e "$SNAP"
 assert_fails "the socket and cache are gone" test -e "$SHM/$NAME"
 kill "$lpid" 2>/dev/null; pkill -f "sleep 30" 2>/dev/null || true
 
+# ---- V8.x (aldrise8-pi): a second weight set, a server on the GPU, a seeded cache --
+echo
+echo "V8.1 combination (aldrise8-pi)"
+CFG8="$REPO_ROOT/combinations/qwen/4/35b-a3b/ubuntu/dgx-spark/aldrise8-pi/config.sh"
+assert_ok "V8.1: the engine, both weight sets and the server file are pinned" bash -c "
+  . '$CFG8'; [[ \$ALDRISE_COMMIT =~ ^[0-9a-f]{40}\$ && \$ALDRISE_MODEL_REVISION =~ ^[0-9a-f]{40}\$ \
+    && \$ALDRISE_BASE_MODEL_REVISION =~ ^[0-9a-f]{40}\$ && \$ALDRISE_SERVER_SHA256 =~ ^[0-9a-f]{64}\$ ]]"
+assert_ok "V8.1: every file of both sets is listed as path|bytes|sha256" bash -c "
+  . '$CFG8'; for l in \$ALDRISE_MODEL_FILES \$ALDRISE_BASE_MODEL_FILES; do
+    [[ \"\$l\" =~ ^[^|[:space:]]+\\|[0-9]+\\|[0-9a-f]{64}\$ ]] || { echo \"\$l\"; exit 1; }; done"
+assert_ok "V8.1: every /weights path on the engine's command line is a pinned sidecar or its folder" bash -c "
+  . '$CFG8'
+  for w in \$(tr ' ,=' '\n\n\n' <<< \"\$ALDRISE_ENGINE_ARGS\"); do
+    [[ \"\$w\" == /weights/* ]] || continue
+    grep -q \"^\${w#/weights/}[|/]\" <<< \"\$ALDRISE_MODEL_FILES\" || { echo \"\$w\"; exit 1; }
+  done"
+assert_ok "V8.1: the seeded cache file is a pinned sidecar" bash -c ". '$CFG8'; grep -q \"^\$ALDRISE_CACHE_SEED_FILES|\" <<< \"\$ALDRISE_MODEL_FILES\""
+for owned in --cache-dir --max-ctx --max-batch --prefill-chunk --ipc-sock; do
+  assert_fails "V8.1: the launcher owns $owned, so the combination does not pass it" bash -c ". '$CFG8'; [[ ' \$ALDRISE_ENGINE_ARGS ' == *' $owned '* ]]"
+done
+H8="$WORK/fhome8"; mkdir -p "$H8/.local/share/x" "$H8/bin"; cp "$FAKE_HOME"/bin/* "$H8/bin/"
+BASE8="$(
+  set -e; . "$CFG8"; . "$REPO_ROOT/lib/aldrise.sh"
+  ALDRISE_WEIGHTS_REL="${ALDRISE_MODEL_REPO}@${ALDRISE_MODEL_REVISION:0:$ALDRISE_SHORT_REV_LEN}"
+  ALDRISE_WEIGHT_FILES="$(_aldrise_records | cut -d'|' -f1 | tr '\n' ' ' | sed 's/ $//')"
+  ALDRISE_BASE_WEIGHTS_REL="${ALDRISE_BASE_MODEL_REPO}@${ALDRISE_BASE_MODEL_REVISION:0:$ALDRISE_SHORT_REV_LEN}"
+  ALDRISE_BASE_WEIGHT_FILES="$(_aldrise_records "$ALDRISE_BASE_MODEL_FILES" | cut -d'|' -f1 | tr '\n' ' ' | sed 's/ $//')"
+  m="$H8/$ALDRISE_MODELS_DIR_REL"
+  for f in $ALDRISE_WEIGHT_FILES; do mkdir -p "$(dirname "$m/$ALDRISE_WEIGHTS_REL/$f")"; echo x > "$m/$ALDRISE_WEIGHTS_REL/$f"; done
+  for f in $ALDRISE_BASE_WEIGHT_FILES; do mkdir -p "$(dirname "$m/$ALDRISE_BASE_WEIGHTS_REL/$f")"; echo x > "$m/$ALDRISE_BASE_WEIGHTS_REL/$f"; done
+  {
+    printf 'INSTALL_ID=%q\nDISPLAY_NAME=%q\nBACKEND=aldrise\nACCEL=cuda\n' "$INSTALL_ID" "$DISPLAY_NAME"
+    printf 'MODEL_ALIAS_DEFAULT=%q\nDEFAULT_PROFILE=%q\nDEFAULT_PORT=8080\n' "$MODEL_ALIAS_DEFAULT" "$DEFAULT_PROFILE"
+    printf 'REASONING_EFFORT_DEFAULT=%q\nREASONING_EFFORTS=%q\nSERVER_CMD=test-server\n' "$REASONING_EFFORT_DEFAULT" "$REASONING_EFFORTS"
+    backend_manifest_extra
+  } > "$H8/.local/share/x/install.env"
+  cp "$(dirname "$CFG8")/profiles.tsv" "$(dirname "$CFG8")/help.txt" "$H8/.local/share/x/"
+  mkdir -p "$H8/.local/share/x/aldrise"; cp "$SHIM" "$H8/.local/share/x/aldrise/"
+  printf '%s|%s' "$m/$ALDRISE_WEIGHTS_REL" "$m/$ALDRISE_BASE_WEIGHTS_REL"
+)"
+SIDE8="${BASE8%%|*}"; BASE8="${BASE8#*|}"
+NAME8="qwen4-35b-a3b-aldrise8-39999"
+: > "$WORK/docker.log"; rm -f "$ARGV" "$ARGV".*
+env -i PATH="$H8/bin:/usr/bin:/bin" HOME="$H8" LOCAL_AI_INSTALL_REL=.local/share/x \
+    DOCKER_LOG="$WORK/docker.log" DOCKER_ARGV="$ARGV" ALDRISE_SHM_BASE="$SHM" PORT=39999 \
+    bash "$LAUNCHER" >"$WORK/launch8.out" 2>&1
+assert_ok "V8.1: the sidecars are mounted read-only at /weights" has_pair -v "$SIDE8:/weights:ro"
+assert_ok "V8.1: the base checkpoint is found in the models folder and mounted read-only at /base" has_pair -v "$BASE8:/base:ro"
+assert_ok "V8.1: ...in the HTTP server's container too" has_pair -v "$BASE8:/base:ro" "$H"
+assert_ok "V8.1: the server reads its tokenizer from the base checkpoint" has_pair --tokenizer /base "$H"
+assert_ok "V8.1: the server is given the GPU for its vision model" has_pair --gpus all "$H"
+assert_ok "V8.1: ...and its makers' environment for it" has_pair -e Q4_REQUIRE_VISION_GPU=1 "$H"
+assert_ok "V8.1: the makers' memory limit (no swap) is on both containers" bash -c "grep -qxF -- '--memory-swap=120g' '$ARGV' && grep -qxF -- '--memory-swap=120g' '$H'"
+assert_eq "V8.1: the engine's cache held the seeded sidecar when it started" "q4_lt_algos_sm121.bin" "$(cat "$ARGV.cache-at-start")"
+assert_ok "V8.1: coding: --max-ctx 131072 --max-batch 1 --prefill-chunk 8192" bash -c "
+  grep -A1 -xF -- --max-ctx '$ARGV' | grep -qx 131072 && grep -A1 -xF -- --max-batch '$ARGV' | grep -qx 1 && grep -A1 -xF -- --prefill-chunk '$ARGV' | grep -qx 8192"
+assert_ok "V8.1: the weight files' cached pages are released at start" grep -q "cached pages released" "$WORK/launch8.out"
+rm -rf "$BASE8"
+env -i PATH="$H8/bin:/usr/bin:/bin" HOME="$H8" LOCAL_AI_INSTALL_REL=.local/share/x \
+    DOCKER_LOG="$WORK/docker.log" DOCKER_ARGV="$ARGV" ALDRISE_SHM_BASE="$SHM" PORT=39999 \
+    bash "$LAUNCHER" >"$WORK/launch8.out" 2>&1
+assert_ok "V8.1: no base checkpoint: the launcher refuses and names it" grep -q "base checkpoint RadixArk/Qwen4-35B-A3B-NVFP4@7d83fac3c8f0 was not found" "$WORK/launch8.out"
+
 finish

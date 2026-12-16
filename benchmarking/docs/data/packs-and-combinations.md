@@ -308,9 +308,22 @@ Not yet run on a node through this installer (10 Dec 2026): the adapter, launche
 are covered by `tests/qwen4_fast-test.sh` against stubs only. The ThinkingCap combination has not been run
 at all: whether the engine's packer accepts its single-file GGUF is unproven.
 
-`aldrise` (ALDRISE Engine; one combination, `qwen/4/35b-a3b/ubuntu/dgx-spark/aldrise-pi`, install id
-`qwen4-35b-a3b-aldrise`; added 11 Dec 2026, committed 12 Dec 2026) is what a
-repairer needs to know as follows. It was installed and run through this installer on one DGX Spark that day.
+`aldrise` (ALDRISE Engine; two combinations: `qwen/4/35b-a3b/ubuntu/dgx-spark/aldrise-pi`, install id
+`qwen4-35b-a3b-aldrise`, V5.9.2, added 11 Dec 2026, committed 12 Dec 2026; and `.../aldrise8-pi`, install id
+`qwen4-35b-a3b-aldrise8`, V8.1, added 16 Dec 2026) is what a repairer needs to know as follows. Each was
+installed and run through this installer on one DGX Spark on the day it was added.
+
+- **V8.x differs in four places, each switched on by the combination** (`aldrise8-pi`'s `config.sh`): a second
+  set of weights, the base checkpoint (`ALDRISE_BASE_MODEL_REPO`, `_REVISION`, `_FILES`), found and fetched as
+  the first set is and mounted read-only at `ALDRISE_BASE_MOUNT` (`/base`) in both containers, with the
+  sidecars at `/weights`; the HTTP server given the GPU (`ALDRISE_HTTP_GPU=1`, `ALDRISE_HTTP_ENV`) because it
+  preloads a vision model there; a sidecar copied into the engine's cache folder before it starts
+  (`ALDRISE_CACHE_SEED_FILES`); and the weight files' cached pages released every 2 s during the start and once
+  when the server answers (`ALDRISE_EVICT_WEIGHTS_AT_START=1`; without it V8.0's first start ran the HTTP
+  server out of memory while the page cache held the weights). Its makers ship no image: the lab builds one
+  from the runtime image their README names, the binaries built at the tag, their `server/` and their
+  environment file as ENV lines. Served with one stream, V8.1 keeps only the most recent conversation's
+  prompt: a request from another conversation in between makes the next turn read everything again.
 
 - **Two containers per server**, both from the image named by `ALDRISE_IMAGE` in `install.env`:
   `<INSTALL_ID>-<PORT>` is the engine (`/app/bin/q4_engine`; the model and every engine setting are on its
@@ -365,7 +378,7 @@ Backend extras (`backend_manifest_extra`):
 | gufo fork | `GUFO_FORK_REPO GUFO_FORK_COMMIT GUFO_FORK_BIN_REL GUFO_FORK_CPATH_REL GUFO_MODEL_REL GUFO_FORK_BASE_ARGS GUFO_FORK_SAMPLING_INSTRUCT` |
 | sglang | `SGLANG_IMAGE SGLANG_CONTAINER_MODEL_DIR SGLANG_CONTAINER_PORT SGLANG_SHM_SIZE SGLANG_BASE_ARGS SGLANG_ENV ACCEL_ARCHS_VERIFIED` |
 | qwen4_fast | `Q4F_IMAGE Q4F_TRACK Q4F_BUILD_DEFAULT Q4F_WEIGHTS_KIND Q4F_WEIGHTS_REL Q4F_WEIGHT_FILES Q4F_TABLE_REL Q4F_TABLE_FILE_REL Q4F_MODELS_DIR_REL Q4F_MODEL_CACHE_REL ACCEL_ARCHS_VERIFIED` |
-| aldrise | `ALDRISE_IMAGE ALDRISE_VERSION ALDRISE_COMMIT ALDRISE_WEIGHTS_REL ALDRISE_WEIGHT_FILES ALDRISE_MODELS_DIR_REL ALDRISE_MODEL_CACHE_REL ALDRISE_ENGINE_BIN ALDRISE_SERVER_PY ALDRISE_ENGINE_ARGS ALDRISE_BATCH_STATE_ARGS ALDRISE_BATCH_STATE_MIN ALDRISE_HTTP_ARGS ALDRISE_CPU_MATCH ALDRISE_CPUSET ALDRISE_SNAPSHOTS_DEFAULT ALDRISE_ENGINE_START_TIMEOUT_S ALDRISE_SHIM_REL ALDRISE_SHIM_SHA256 ACCEL_ARCHS_VERIFIED` |
+| aldrise | `ALDRISE_IMAGE ALDRISE_VERSION ALDRISE_COMMIT ALDRISE_WEIGHTS_REL ALDRISE_WEIGHT_FILES ALDRISE_MODELS_DIR_REL ALDRISE_MODEL_CACHE_REL ALDRISE_ENGINE_BIN ALDRISE_SERVER_PY ALDRISE_ENGINE_ARGS ALDRISE_BATCH_STATE_ARGS ALDRISE_BATCH_STATE_MIN ALDRISE_HTTP_ARGS ALDRISE_CPU_MATCH ALDRISE_CPUSET ALDRISE_SNAPSHOTS_DEFAULT ALDRISE_ENGINE_START_TIMEOUT_S ALDRISE_BASE_WEIGHTS_REL ALDRISE_BASE_WEIGHT_FILES ALDRISE_BASE_MOUNT ALDRISE_TOKENIZER_DIR ALDRISE_HTTP_GPU ALDRISE_HTTP_ENV ALDRISE_DOCKER_EXTRA ALDRISE_CACHE_SEED_FILES ALDRISE_EVICT_WEIGHTS_AT_START ALDRISE_SHIM_REL ALDRISE_SHIM_SHA256 ACCEL_ARCHS_VERIFIED` |
 | strata | `STRATA_VERSION STRATA_COMMIT STRATA_CONTEXT STRATA_VRAM_RESERVE_MIB STRATA_MIN_RAM_MIB STRATA_FAMILY STRATA_QUANT STRATA_SETUP_CONFIG STRATA_ENV OUTPUT_LIMIT STRATA_DIR_REL` |
 | mlxserve | `MLXSERVE_BIN_REL MLXSERVE_BIN_SYS MLXSERVE_VERSION MLXSERVE_OS_RESERVE_GIB MLXSERVE_PREFLIGHT_HEADROOM_MIB` |
 | tensorfold | `TENSORFOLD_BIN_REL TENSORFOLD_VERSION TENSORFOLD_COMMIT TENSORFOLD_MEMORY_LIMIT_GB TENSORFOLD_PARALLEL TENSORFOLD_PLE_ON_SSD OUTPUT_LIMIT` |

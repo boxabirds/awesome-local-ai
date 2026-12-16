@@ -214,8 +214,8 @@
    "cells": [
     "Aldrise",
     "`Aldrise/aldrise-qwen4-spark`",
-    "`v5.9.2` (`42ec68eb`)",
-    "5.9.2"
+    "`v5.9.2` (`42ec68eb`); `v8.1.0` (`f48d9e3e`, read 16 Dec)",
+    "5.9.2; 8.1.0"
    ],
    "engines": [
     "aldrise"

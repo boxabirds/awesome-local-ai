@@ -98,16 +98,24 @@ fi
 
 # The weights are looked for where the installer looked, in the same order: the
 # machine's models folder, then this backend's cache. MODEL=<dir> names the
-# folder outright.
-weights_in() { # dir -> 0 when every pinned file is in it
+# folder outright. A combination with a separate base checkpoint (V8 and
+# later: ALDRISE_BASE_WEIGHTS_REL) has it found the same way, or named by
+# BASE_MODEL=<dir>.
+weights_in() { # dir [files] -> 0 when every pinned file is in it
   local f
-  for f in $ALDRISE_WEIGHT_FILES; do [[ -s "$1/$f" ]] || return 1; done
+  for f in ${2-$ALDRISE_WEIGHT_FILES}; do [[ -s "$1/$f" ]] || return 1; done
 }
 MODELS_DIR="${ALDRISE_MODELS_DIR:-$HOME/$ALDRISE_MODELS_DIR_REL}"
 MODEL_CACHE="${ALDRISE_MODEL_CACHE:-$HOME/$ALDRISE_MODEL_CACHE_REL}"
 if [[ -z "${MODEL:-}" ]]; then
   for base in "$MODELS_DIR" "$MODEL_CACHE"; do
     if weights_in "$base/$ALDRISE_WEIGHTS_REL"; then MODEL="$base/$ALDRISE_WEIGHTS_REL"; break; fi
+  done
+fi
+if [[ -n "${ALDRISE_BASE_WEIGHTS_REL:-}" && -z "${BASE_MODEL:-}" ]]; then
+  for base in "$MODELS_DIR" "$MODEL_CACHE"; do
+    if weights_in "$base/$ALDRISE_BASE_WEIGHTS_REL" "$ALDRISE_BASE_WEIGHT_FILES"; then
+      BASE_MODEL="$base/$ALDRISE_BASE_WEIGHTS_REL"; break; fi
   done
 fi
 
@@ -163,6 +171,13 @@ if [[ -z "${MODEL:-}" ]] || ! weights_in "$MODEL"; then
   else echo "  $MODELS_DIR/$ALDRISE_WEIGHTS_REL" >&2; echo "  $MODEL_CACHE/$ALDRISE_WEIGHTS_REL" >&2; fi
   echo "Set ALDRISE_MODELS_DIR or ALDRISE_MODEL_CACHE if they live elsewhere, or MODEL for a specific" >&2
   echo "directory, or re-run the install script to (re)download." >&2
+  exit 1
+fi
+
+if [[ -n "${ALDRISE_BASE_WEIGHTS_REL:-}" ]] && { [[ -z "${BASE_MODEL:-}" ]] || ! weights_in "$BASE_MODEL" "$ALDRISE_BASE_WEIGHT_FILES"; }; then
+  echo "${SERVER_CMD}: the base checkpoint ${ALDRISE_BASE_WEIGHTS_REL} was not found in" >&2
+  echo "  ${BASE_MODEL:-$MODELS_DIR/$ALDRISE_BASE_WEIGHTS_REL and $MODEL_CACHE/$ALDRISE_BASE_WEIGHTS_REL}" >&2
+  echo "Set BASE_MODEL to its folder, or re-run the install script." >&2
   exit 1
 fi
 
@@ -363,7 +378,7 @@ ENGINE_ARGS+=(--ipc-sock "$SOCK")
 # shellcheck disable=SC2206
 HTTP_ARGS=(
   --ipc-sock "$SOCK"
-  --tokenizer "${ALDRISE_CONTAINER_WEIGHTS}/base_dense_bf16"
+  --tokenizer "${ALDRISE_TOKENIZER_DIR:-${ALDRISE_CONTAINER_WEIGHTS}/base_dense_bf16}"
   --served-model-name "$MODEL_ALIAS"
   $ALDRISE_HTTP_ARGS
   --max-batch "$MAX_BATCH" --max-ctx "$CTX"
@@ -378,6 +393,7 @@ if [[ -n "${ALDRISE_CPU_MATCH:-}" ]] && lscpu 2>/dev/null | grep -qi "$ALDRISE_C
   [[ -n "$cores" && "$cores" != "none" ]] && CPUSET=(--cpuset-cpus="$cores")
 fi
 
+# shellcheck disable=SC2206
 COMMON=(
   --rm
   -u "$(id -u):$(id -g)" -e HOME=/tmp
@@ -385,7 +401,10 @@ COMMON=(
   --ipc=host --network=host
   -v "${MODEL}:${ALDRISE_CONTAINER_WEIGHTS}:ro"
   -v "${ALDRISE_SHM_BASE}:${ALDRISE_SHM_BASE}"
+  ${ALDRISE_DOCKER_EXTRA:-}
 )
+# The base checkpoint, when the combination has one (V8 and later).
+[[ -n "${ALDRISE_BASE_WEIGHTS_REL:-}" ]] && COMMON+=(-v "${BASE_MODEL}:${ALDRISE_BASE_MOUNT}:ro")
 ENGINE_DOCKER=(
   run --name "$ENGINE_NAME" "${COMMON[@]}"
   --gpus "${GPU_DEVICE:+device=}${GPU_DEVICE:-all}" --ulimit memlock=-1
@@ -398,6 +417,10 @@ HTTP_DOCKER=(
   # The tokenizer is read from the mounted weights; nothing is fetched.
   -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1
 )
+# V8's server preloads a vision model on the GPU (ALDRISE_HTTP_GPU=1), with
+# the environment its makers' script gives it (ALDRISE_HTTP_ENV).
+[[ "${ALDRISE_HTTP_GPU:-0}" == "1" ]] && HTTP_DOCKER+=(--gpus "${GPU_DEVICE:+device=}${GPU_DEVICE:-all}")
+for kv in ${ALDRISE_HTTP_ENV:-}; do HTTP_DOCKER+=(-e "$kv"); done
 if (( ${#SHIM_ARGS[@]} )); then
   HTTP_DOCKER+=(-v "${SHIM}:${ALDRISE_CONTAINER_SHIM}:ro" --entrypoint python3 "$ALDRISE_IMAGE"
     "$ALDRISE_CONTAINER_SHIM" "${SHIM_ARGS[@]}" "$ALDRISE_SERVER_PY")
@@ -428,11 +451,47 @@ clear_state() {
 snapshot_report "left by an earlier start (removed now)"
 clear_state
 mkdir -p "${SHM_DIR}/cache"
+# Files the engine expects in its cache folder at start (V8: its makers' script
+# copies q4_lt_algos_sm121.bin there from the sidecars).
+for f in ${ALDRISE_CACHE_SEED_FILES:-}; do cp "${MODEL}/${f}" "${SHM_DIR}/cache/"; done
+
+# Page cache. A GB10's page cache and the GPU's memory are one pool, and the
+# kernel does not hand cached file pages back to a new CUDA context in time:
+# V8's first start failed with the HTTP server out of memory while 52 to 70 GiB
+# were cached weight files (one DGX Spark, 2026-12-14). With
+# ALDRISE_EVICT_WEIGHTS_AT_START=1 the weight files' own cached pages are
+# dropped (posix_fadvise DONTNEED; no root) every EVICT_EVERY_S during the start
+# and once when the server answers. The engine has its own copy by then.
+EVICT_EVERY_S=2
+evict_weights() {
+  python3 - "$MODEL" ${BASE_MODEL:+"$BASE_MODEL"} <<'EOP' 2>/dev/null || true
+import os, sys
+for top in sys.argv[1:]:
+    for d, _, files in os.walk(top):
+        for f in files:
+            try:
+                fd = os.open(os.path.join(d, f), os.O_RDONLY)
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                os.close(fd)
+            except OSError:
+                pass
+EOP
+}
+evicter_pid=""
+if [[ "${ALDRISE_EVICT_WEIGHTS_AT_START:-0}" == "1" ]] && command -v python3 >/dev/null 2>&1; then
+  ( while :; do evict_weights; sleep "$EVICT_EVERY_S"; done ) & evicter_pid=$!
+fi
+stop_evicter() {
+  [[ -n "$evicter_pid" ]] || return 0
+  kill "$evicter_pid" 2>/dev/null || true; wait "$evicter_pid" 2>/dev/null || true; evicter_pid=""
+  evict_weights
+}
 [[ "$SNAPSHOTS" == "1" ]] && mkdir -p "$SNAP_DIR"
 
 engine_pid=""; http_pid=""
 stop_all() { # exit status
   trap - TERM INT HUP
+  [[ -n "$evicter_pid" ]] && { kill "$evicter_pid" 2>/dev/null || true; }
   echo "${SERVER_CMD}: stopping containers ${HTTP_NAME}, ${ENGINE_NAME}..." >&2
   # Both removed outright and at once, as the makers' script stops them (its line 14). Neither is asked to
   # stop first: the engine handles no signal, and the HTTP server's process outlives its own shutdown, so a
@@ -458,6 +517,7 @@ until [[ -S "$SOCK" ]]; do
   if ! kill -0 "$engine_pid" 2>/dev/null; then
     rc=0; wait "$engine_pid" || rc=$?
     echo "${SERVER_CMD}: the engine exited while loading (status ${rc})." >&2
+    [[ -n "$evicter_pid" ]] && { kill "$evicter_pid" 2>/dev/null || true; }
     engine_pid=""; clear_state
     (( rc != 0 )) || rc=1
     exit "$rc"
@@ -472,6 +532,19 @@ echo "${SERVER_CMD}: engine ready after ${waited}s; starting the HTTP server" >&
 
 docker "${HTTP_DOCKER[@]}" "${HTTP_ARGS[@]}" &
 http_pid=$!
+
+# With the evicter on, keep it going until the server answers (its vision model
+# is the last thing to load), then stop it.
+if [[ -n "$evicter_pid" ]]; then
+  waited=0
+  until curl -sf --max-time "$PROBE_TIMEOUT_S" "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; do
+    kill -0 "$http_pid" 2>/dev/null && kill -0 "$engine_pid" 2>/dev/null || break
+    (( waited >= timeout_s )) && break
+    sleep "$WATCH_POLL_S"; waited=$(( waited + WATCH_POLL_S ))
+  done
+  stop_evicter
+  echo "${SERVER_CMD}: weight files' cached pages released" >&2
+fi
 
 # Either container ending ends the server: an HTTP server without its engine
 # answers /health and nothing else.
