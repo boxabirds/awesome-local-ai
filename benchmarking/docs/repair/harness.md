@@ -371,8 +371,12 @@ that process ends. `the invalid-run list ... can't be read` : fix or omit `--inv
 - **Checks:** `du -sh ~/.w/*`; match each to a run through `ls -l ~/.vidi-bench/work`.
 - **Fix:** for a finished and scored run:
   `cd <harness> && uv run finalize.py <run> --release-work`. Deletes everything in the work folder except
-  `workspace/.git`. It does nothing for unfinished or unscored runs. Do not delete `workspace/.git` before the
-  lake holds the run's code.
+  `workspace/.git`. For a finished run that is not scored, it deletes only `node_modules` and `.npm`
+  directories. It does nothing for a stopped or failed run, which resumes in its folder. Do not delete
+  `workspace/.git` before the lake holds the run's code.
+- Runs from before the give-back existed are not visited by the sweep again. Remove their installed packages
+  by hand only for a finished run that the lake holds as complete (`collection.json` `complete: true`) and that
+  no queued job names.
 
 ---
 

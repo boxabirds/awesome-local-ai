@@ -145,14 +145,13 @@ def release_work(run: Path) -> str | None:
     """Give back a finished, scored run's work dir (1.4 to 3.1 GB) except the run's own repository (workspace/.git):
     the node serves the run's code from it (GET /v1/runs/code, story 23) and the lake keeps it, so the checked-out
     files, node_modules and build output are only weight. Kept whole for a run that has not finished (a stopped or
-    failed run resumes in it) or whose final score is not recorded. Only the harness's own path for the run is touched
+    failed run resumes in it); a finished run whose final score is not recorded gives back only its installed
+    packages (release_installed). Only the harness's own path for the run is touched
     (drive.work_dir_for), never whatever work_dir.txt says, and the long-name link to it stays. A note on what it did,
     else None (nothing left to give back)."""
     import drive
     own = drive.work_dir_for(run)
     if not own.is_dir() or read_run_status(run).get("state") != "finished":
-        return None
-    if read_status(run).get("rescore") != "done":
         return None
     try:
         named = Path((run / "work_dir.txt").read_text().strip()).expanduser()
@@ -160,6 +159,8 @@ def release_work(run: Path) -> str | None:
         return None
     if named.resolve() != own.resolve():
         return None
+    if read_status(run).get("rescore") != "done":
+        return release_installed(own)
     repo = own / WORK_REPO
     weight = [p for p in own.iterdir() if p.name != WORK_REPO.parts[0]]
     if (own / WORK_REPO.parts[0]).is_dir():
@@ -176,6 +177,33 @@ def release_work(run: Path) -> str | None:
             p.unlink()
     kept = "its repository (workspace/.git) is kept" if repo.is_dir() else "it had no repository"
     return f"gave back its work dir ({gone / 2**30:.1f} GB); {kept}"
+
+
+INSTALLED = {"node_modules", ".npm"}     # installed packages and the agent's npm cache: a clean install rebuilds them
+
+
+def release_installed(own: Path) -> str | None:
+    """For a finished run whose final score is not recorded yet: give back only its installed packages (INSTALLED,
+    at any depth, never inside .git, links never followed). Its retry re-scores from the repository in a clean clone
+    of its own (rescore.py), so it never reads them; the checked-out files stay for a person. A note, else None."""
+    gone, dirs = 0, 0
+    for d, subdirs, _ in os.walk(own):
+        keep = []
+        for name in subdirs:
+            p = Path(d) / name
+            if name == WORK_REPO.name or p.is_symlink():
+                continue
+            if name in INSTALLED:
+                gone += sum(f.lstat().st_size for f in p.rglob("*") if f.is_file() and not f.is_symlink())
+                shutil.rmtree(p)
+                dirs += 1
+            else:
+                keep.append(name)
+        subdirs[:] = keep
+    if not dirs:
+        return None
+    return f"gave back its installed packages ({gone / 2**30:.1f} GB, {dirs} dirs); its final score is not recorded " \
+           f"yet, so the rest of the work dir stays"
 
 
 def read_run_status(run: Path) -> dict:

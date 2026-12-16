@@ -267,6 +267,12 @@ Deletes everything in `<work>` except `workspace/.git`. Only when `run-status.js
 `done`, and `work_dir.txt` names the harness's own work folder for that run. The agent's sessions, home,
 dependencies and build output are lost; the event logs in the run folder stay.
 
+A `finished` run whose score is not `done` (spoiled, flagged, a tool missing, waiting for a person) gives back only
+its installed packages (`release_installed`): every `node_modules` and `.npm` directory in `<work>`, at any depth,
+never inside `.git`, links not followed. The checked-out files stay for a person. A retry does not need them: it
+re-scores from the run's repository in a clean clone of its own. A run that is `stopped` or `failed` keeps
+everything, because it resumes there. The sweep calls `release_work` after each run it finalizes.
+
 ## 9. The sweep (`finalize_pending.py`)
 
 ```bash

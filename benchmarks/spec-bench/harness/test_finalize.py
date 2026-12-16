@@ -892,11 +892,34 @@ def test_a_run_that_has_not_finished_keeps_its_work_dir_because_it_resumes_there
     assert (own / "workspace" / ".git").is_dir()
 
 
-def test_a_run_whose_final_score_was_not_recorded_keeps_its_work_dir(tmp_path, monkeypatch):
+def test_a_finished_run_whose_final_score_was_not_recorded_keeps_its_work_dir_but_not_its_installed_packages(
+        tmp_path, monkeypatch):
+    """A re-score not recorded (spoiled, flagged, a tool missing) is retried from the run's repository in a clean clone
+    of its own, and a person may want the checked-out files: those stay. node_modules and the agent's npm cache are
+    only weight that a clean install rebuilds (16 Dec 2026: a flagged run on one node held 1.2 GB of them since Nov)."""
     run, own, out = scored_run(tmp_path, monkeypatch, fault="runner crashed")
     assert out["rescore"] != "done"
-    assert finalize.release_work(run) is None
+    for cache in (own / "workspace" / "node_modules" / "x", own / "workspace" / "tests" / "node_modules" / "y",
+                  own / "agent-home" / ".npm" / "_cacache"):
+        cache.mkdir(parents=True)
+        (cache / "blob").write_text("weight")
+    (own / "workspace" / "README.md").write_text("the agent's checkout")
+    note = finalize.release_work(run)
+    assert note and "installed packages" in note
+    assert not (own / "workspace" / "node_modules").exists()
+    assert not (own / "workspace" / "tests" / "node_modules").exists()
+    assert not (own / "agent-home" / ".npm").exists()
+    assert (own / "workspace" / "README.md").read_text() == "the agent's checkout"
     assert (own / "workspace" / ".git").is_dir()
+    assert finalize.release_work(run) is None                     # nothing left to give back: no note
+    assert finalize.code_of(run) == own / "workspace"             # the retry still finds the run's code
+
+
+def test_a_run_that_has_not_finished_keeps_its_installed_packages_too(tmp_path, monkeypatch):
+    run, own, _ = scored_run(tmp_path, monkeypatch, state="stopped", fault="runner crashed")
+    (own / "workspace" / "node_modules" / "x").mkdir(parents=True)
+    assert finalize.release_work(run) is None
+    assert (own / "workspace" / "node_modules" / "x").is_dir()
 
 
 @pytest.mark.parametrize("bundle", [b"not a bundle", None])

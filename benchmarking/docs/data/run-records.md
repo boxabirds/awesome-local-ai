@@ -387,7 +387,7 @@ still be open for appending. Lines appended between the read and the write could
 
 | Path | Content | After `--release-work` |
 |---|---|---|
-| `workspace/` (`.git`, `spec/`, `PROGRESS.md`, app) | the agent's repository. Branch `main`; tags `story-NN`. | only `.git` |
+| `workspace/` (`.git`, `spec/`, `PROGRESS.md`, app) | the agent's repository. Branch `main`; tags `story-NN`. | only `.git` (score not `done`: all but `node_modules`) |
 | `agent-home/`, `tmp/`, `browsers/` | agent's home, temp, browser links | removed |
 | `pi-agent/`, `pi-sessions/`, `claude-config/` | client state | removed |
 
