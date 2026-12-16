@@ -1193,7 +1193,7 @@
     {
      "t": "one caller only",
      "st": "not-measured",
-     "note": "Its default scheduler is serial; its concurrent modes were not tried."
+     "note": "~~Its default scheduler is serial~~ (wrong: Qwen4 requests are batched in 3.0.1 too, source read 15 Dec); several callers on 3.0.1 are measured in the 3.1.0 row beside it."
     },
     "1,048,576 passed to a 565K fill (reading 2,343, writing 95, next turn 0.82 s); the probe's last step, a fill of the whole window, returned no text. At 524,288 a 504K fill read at 2,526",
     "12 Dec"
@@ -1202,6 +1202,22 @@
     "mtplx"
    ],
    "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
+  },
+  {
+   "cells": [
+    "MTPLX 3.1.0, \"Optimized Quality\" pack (8-bit), the same pack file as the 3.0.1 row (loads unchanged)",
+    "as the 3.0.1 row: turbo profile, `--speculation auto`, session cache off, thinking off; 131,072 window",
+    "macOS High Power mode, read at each start; measured three days after the 3.0.1 row on the same machine",
+    "5,009 / 4,516 at 34K / 4,282 at 127K",
+    "117 / 110 at 34K / 124 at 127K",
+    "0.28 s / 0.46 s at 127K (slower than 3.0.1 at every fill)",
+    "117 / 159 / 219 / 240 at an 8K fill (3.0.1 on the same day: - / 146 / 203 / 223). Simultaneous requests are batched in both releases; with 4 or 8 callers at fills of 34K to 127K both fall to 9 to 43 in total",
+    "1,048,576 passed to a 1,024K fill (reading 1,499, writing 55, next turn 2.86 s), where 3.0.1 returned no text. A fine-tune forged into the same pack format was refused at that fill for memory (a 507 naming 17 GiB short) and passed 565K",
+    "15 Dec"
+   ],
+   "engines": [
+    "mtplx"
+   ]
   },
   {
    "cells": [

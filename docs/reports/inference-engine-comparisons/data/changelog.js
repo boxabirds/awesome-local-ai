@@ -292,6 +292,13 @@
     "**Aldrise V8.0.1 started on a DGX Spark; the loop request replayed; not swept and not in dbench.** V8 is a different install from 5.9.2: RadixArk's NVFP4 checkpoint plus 34 new sidecar files (standard mode) instead of the 3.25-bit bundle, served in `vllm/vllm-openai:qwen4` with binaries built on the machine; window 1M and 8 requests at once are fixed in its start script [S `scripts/start_aldrise_v8.sh` at `ede4e1b`]. Its Dockerfile cannot build at the release (its `.dockerignore` still names the renamed folder) [M]. First start: the HTTP server's CUDA context ran out of memory while 52 to 70 GiB of just-read weight files sat in the page cache; with those files' pages evicted during the start it was ready in 258 s and took 67,711 MiB [M]. Tool calls, a second turn's reuse (11,866 of 11,885 tokens) and a top-level `reasoning_effort` all work (the last did not on 5.9.2; struck in the thinking-control table). The captured request from inside the 5.9.2 loop gave the loop's tool call 20 of 20 at effort low and at the default, as it did on 5.9.2 and on qwen4_fast with the plain model; so that replay does not test V8's fix for cut thinking, and the sweep and dbench series wait on a decision. Graft table unchanged: nothing here changes a design decision",
     "Our first start, smoke checks and replay of 14 Dec 2026 on a DGX Spark (V8.0.1 source `ede4e1b`, checkpoint `7d83fac3c8f0`, sidecars `c3ec3195aad0`)"
    ]
+  },
+  {
+   "cells": [
+    "15 Dec 2026",
+    "**MTPLX 3.1.0 against 3.0.1 on one M5 Max 128 GB (High Power).** The 3.0.1 packs load unchanged. One caller: reading and writing within a few percent of 3.0.1, next turn slower (0.28 against 0.15 s at 8K, 1.44 against 0.82 s at 565K); the base pack now passes a 1,024K fill at the 1M window, where 3.0.1 returned no text **[M 15 Dec]**. Several callers: Qwen4 requests are batched in 3.0.1 as well as 3.1.0, whatever the scheduler setting **[S `mtplx/server/openai.py` `_Qwen4ConcurrencyGate`, 3.0.1 and 3.1.0]**; at an 8K fill the totals at 2, 4 and 8 callers rose from 146, 203 and 223 to 159, 219 and 240 tokens/s; at fills of 34K and up with 4 or 8 callers both collapse **[M 15 Dec]**. 3.1.0's headline batching change concerns clients that send neutral sampling fields (`min_p`, `repetition_penalty`, `logit_bias`) **[S `mtplx/server/request_policy.py` `_resolve_client_controls`]**; our client sends none, so it was not tested. The earlier note that its scheduler is serial was wrong and is corrected in A.5",
+    "Our grid of 15 Dec; source reading of both releases"
+   ]
   }
  ]
 };
