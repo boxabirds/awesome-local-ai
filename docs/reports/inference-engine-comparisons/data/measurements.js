@@ -1083,6 +1083,38 @@
   },
   {
    "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit",
+    "DFlash2 (RadixArk, 4-bit), defaults otherwise; High Power",
+    "cool to 278K",
+    "5,580 / 4,592 / 4,039",
+    "145 / 158 / 122",
+    "0.27 s / 0.95 s",
+    "145 / 196 / 193 / 222",
+    "1M: 2,605 read, 43 write, **next turn 373 s** (still a re-read); draft acceptance 61 %",
+    "17 Dec"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit",
+    "defaults, no drafter; High Power",
+    "hot",
+    "3,554 / 4,210 / 4,201",
+    "142 / 138 / 128",
+    "0.31 s / 0.83 s",
+    "142 / 195 / 296 / 334",
+    "1M: 2,691 read, 41 write, next turn 384 s",
+    "17 Dec"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
     "sushi 1.9.3, its STQ 4 bpw pack",
     "`--mtp --kv-quant 8`, disk prefix cache 20 GB",
     "cool",
@@ -2682,6 +2714,42 @@
   },
   {
    "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit, RadixArk's DFlash2 (loaded 4-bit by oMLX's default)",
+    "17 Dec; High Power; no thermal warning to 278K, heavy at 565K and 1.02M",
+    "5,580 / 145 / 0.27",
+    "4,875 / 170 / 0.36",
+    "4,592 / 158 / 0.42",
+    "4,399 / 140 / 0.55",
+    "4,039 / 122 / 0.95",
+    "3,861 / 125 / 1.54",
+    "3,329 / 46 / 5.06",
+    "2,605 / 43 / 373",
+    "a release candidate, the first oMLX line with DFlash. Draft acceptance 61 % over this line's 27 requests (the engine's own per-request log). Against 0.8.5 (no drafter, power mode unrecorded): reads 4 % (8.3K) to 56 % (16.7K) faster at every fill; the next turn at 1.02M is still a re-read (373 s against 552 s). Writing collapses past 278K (46 and 43), as in the plain line"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit, no drafter (DFlash and MTP off)",
+    "17 Dec; High Power; thermal heavy at 8.3K to 33.7K and from 565K, moderate between",
+    "3,554 / 142 / 0.31",
+    "3,984 / 141 / 0.39",
+    "4,210 / 138 / 0.45",
+    "4,421 / 121 / 0.40",
+    "4,201 / 128 / 0.83",
+    "3,939 / 110 / 1.67",
+    "3,262 / 42 / 5.20",
+    "2,691 / 41 / 384",
+    "the same release and file without a drafter, the line after the DFlash2 line on the same day. DFlash2 wrote 2 to 20 % more at 8.3K to 68.6K and nothing at 138K or beyond (122 against 128); the two lines ran in different thermal states (this one hot from its first cell, the drafter line cool to 278K), so the gap at small fills is not the drafter's alone, and the plain line's low reading at 8.3K (3,554) is the heat's"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
     "splash 1.8.0, mlx-community 4-bit, its own DFlash2 draft (incoai), 4 lanes",
     "14 Dec; High Power; thermal heavy in every cell",
     "5,426 / 198 / 0.05",
@@ -2720,7 +2788,7 @@
 };
   IEC.data.tables["m-m5-callers"] = {
  "id": "m-m5-callers",
- "title": "A.21 Several callers on the M5 Max (128 GB): splash 1.8.0 with 8 lanes",
+ "title": "A.21 Several callers on the M5 Max (128 GB): splash 1.8.0 with 8 lanes; oMLX 0.8.6rc2 with and without its drafter",
  "columns": [
   "Engine, version, file, drafter",
   "Callers, window, fills",
@@ -2732,7 +2800,7 @@
  "engineCol": 0,
  "evidence": {
   "tag": "M",
-  "note": "14 Dec 2026, macOS High Power mode, thermal heavy in every cell; the grid's conditions (head of Appendix A): one sample per cell, thinking off, prose at temperature 1; `--max-concurrent-requests 8` (its default is 4) so that 8 callers are all answered together. Each caller has its own conversation at the fill. Draft acceptance 45 to 46 % in these configurations (its own status page), against 29 to 36 % with one caller"
+  "note": "splash rows: 14 Dec 2026, macOS High Power mode, thermal heavy in every cell; the grid's conditions (head of Appendix A): one sample per cell, thinking off, prose at temperature 1; `--max-concurrent-requests 8` (its default is 4) so that 8 callers are all answered together. Each caller has its own conversation at the fill. Draft acceptance 45 to 46 % in these configurations (its own status page), against 29 to 36 % with one caller. oMLX 0.8.6rc2 rows: 17 Dec 2026, High Power, thermal heavy in most cells (moderate in a few), the same grid conditions, `--max-concurrent-requests 8` (the job's setting); draft acceptance 57 to 58 % with several callers (the engine's own per-request log). With several callers its drafter costs writing: plain wrote more in total in all 12 cells with 8 callers and 10 of 12 with 4"
  },
  "rows": [
   {
@@ -2850,6 +2918,84 @@
    ],
    "engines": [
     "splash"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit, RadixArk's DFlash2 (4-bit), up to 8 at once (its default)",
+    "2 / 4 / 8 callers, 128K window, fill 8.3K",
+    "4,222 / 4,588 / 3,411",
+    "196 / 193 / 222",
+    "103 / 53 / 29",
+    "0.28 / 0.38 / 0.27"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit, no drafter, up to 8 at once (its default)",
+    "2 / 4 / 8 callers, 128K window, fill 8.3K",
+    "3,440 / 4,706 / 4,611",
+    "195 / 296 / 334",
+    "101 / 80 / 44",
+    "0.31 / 0.28 / 0.32"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit, RadixArk's DFlash2 (4-bit), up to 8 at once (its default)",
+    "2 / 4 / 8 callers, 128K window, fill 33.7K",
+    "4,573 / 4,293 / 4,495",
+    "191 / 148 / 188",
+    "103 / 57 / 30",
+    "0.42 / 0.48 / 0.44"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit, no drafter, up to 8 at once (its default)",
+    "2 / 4 / 8 callers, 128K window, fill 33.7K",
+    "3,479 / 4,539 / 4,104",
+    "180 / 222 / 328",
+    "96 / 84 / 47",
+    "0.43 / 0.42 / 0.50"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit, RadixArk's DFlash2 (4-bit), up to 8 at once (its default)",
+    "2 / 4 / 8 callers, 128K window, fill 134K",
+    "4,138 / 4,055 / 4,173",
+    "108 / 87 / **31**",
+    "65 / 33 / 10",
+    "0.97 / 0.83 / **32.2**"
+   ],
+   "engines": [
+    "omlx"
+   ]
+  },
+  {
+   "cells": [
+    "oMLX 0.8.6rc2, mlx-community 4-bit, no drafter, up to 8 at once (its default)",
+    "2 / 4 / 8 callers, 128K window, fill 134K",
+    "4,013 / 3,434 / 3,807",
+    "140 / 121 / **34**",
+    "83 / 49 / 11",
+    "0.94 / 0.83 / **32.2**"
+   ],
+   "engines": [
+    "omlx"
    ]
   }
  ]

@@ -203,7 +203,7 @@
      "t": "**sushi**: 2,285 tok/s reading at 1M, and the only Mac engine with a short next turn there (3.3 s) [M 10 Dec] MTPLX 3.0.1: 2,526 reading at a 504K fill and 2,343 at 565K in a 1M window, next turn 0.8 s [M 12 Dec]. splash 1.8.0: 2,562 reading at a 1,023,882 fill, 132 writing, next turn 0.29 s; qwen4-metal4: 1,766, 177, 0.21 [M 13 to 14 Dec, A.20].",
      "folded": "results of 11 to 12 Dec 2026, folded in on 12 Dec"
     },
-    "oMLX reaches 1M with a 552 s next turn"
+    "oMLX reaches 1M with a ~~552 s~~ 373 s next turn (0.8.5 [M 9 Dec], then 0.8.6rc2 with DFlash2 [M 17 Dec]: still a full re-read)"
    ]
   },
   {
