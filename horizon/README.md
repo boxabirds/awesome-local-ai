@@ -59,6 +59,7 @@ At each review, re-read every note that is not adopted or eliminated: follow its
 | [MTPLX](mtplx.md) | back in the suite | M5 Max | quarantined 16 Oct to 9 Nov 2026 for MTPLX issue 605 (HTTP 500 on valid requests, 2.12.2); fixed in 2.12.3 |
 | [Rapid-MLX](rapid-mlx.md) | gated | M5 Max | a third MLX server, built for reliable tool calling; supports Flash-Next, but its own docs say 192 GB is the practical tier, 128 GB "tight and not tested", and its speed claims are measured greedy |
 | [BeeLlama.cpp](beellama.md) | candidate | RTX 4090 (Ubuntu) | llama.cpp fork: KV cache in fewer bits for the same context; MTP/DFlash speculation |
+| [AX Engine SGLang](ax-engine-sglang.md) | gated | Jetson Thor or RTX 5090 | CUDA replay add-on for SGLang; project Thor result 81.24 to 91.48 aggregate output tok/s at four concurrent requests with 20/20 exact outputs |
 | [TurboQuant](turboquant.md) | candidate | RTX 4090 (Ubuntu) | llama.cpp fork: turbo KV cache (no re-quant) and Config I TQ4_1S weights (re-quant; merge with Unsloth Dynamic 3.0 to test) |
 | [Strata](strata.md) | gated | RTX 4090 | Flash-Next (125B MoE) on one 4090 by offloading experts to RAM; engine checks passed at 131k context, harness backend next |
 | [Surface Laptop Ultra (RTX Spark)](surface-laptop-ultra.md) | open question | none we own | which combination per memory tier on a 300 GB/s Blackwell Arm laptop; 128 GB is Flash-Next 4-bit, and the 64 GB tier asks the question our Strata arm is already answering |
